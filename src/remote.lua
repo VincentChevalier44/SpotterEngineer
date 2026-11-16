@@ -346,6 +346,9 @@ function M.new(onRelease)
   if kind~='update' or not ready then return true end
   local cur,bak=roots.current,roots.backup
   if not complete(cur) then
+   -- current/ absent (promotion déjà faite : reprise) : rien à faire. Présent mais illisible un instant : refusé
+   -- (avertissement au journal, repris au lancement suivant), jamais un faux succès.
+   if listOf(cur) or list(cur) and #list(cur)>0 then return false,M.list end
    if complete(bak) then clear(old) end
    return true
   end

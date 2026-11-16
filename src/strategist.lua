@@ -332,12 +332,25 @@ function M.tyreParts(t,id,lead,parts)
  return parts
 end
 -- Composé du prochain arrêt du plan, quand le plan en choisit un (plusieurs composés possibles).
+-- « Box » engagé (t.boxLap) : composé figé au premier appel après l'engagement (celui dit avec « box au prochain
+-- tour »), publié tel quel jusqu'à l'arrêt même si le plan recalculé en choisit un autre (relecture du 16/11/2026,
+-- deuxième tour : radio « les durs », pitplan « M »).
 function M.nextTyre(t)
  local plan=t.plan
- if plan and plan.ok and plan.compounds and plan.tyres then return plan.tyres[1] end
- return nil
+ local tyre=nil
+ if plan and plan.ok and plan.compounds and plan.tyres then tyre=plan.tyres[1] end
+ if not t.boxLap then t.boxTyreLap=nil; return tyre end
+ if t.boxTyreLap~=t.boxLap then t.boxTyreLap=t.boxLap; t.boxTyre=tyre end
+ return t.boxTyre
 end
 local say=Say.as('engineer')
+-- Voie des stands : le « box » engagé est fait et libéré ; arrêt tenu pour le plan publié (state=done), même si le
+-- plan recalculé n'a plus d'arrêt (relecture du 16/11/2026, deuxième tour : state=none en plein arrêt).
+function M.laneSeen(t,me)
+ if not me.pitlane then return end
+ if t.boxLap and not t.stopDone then t.stopDone=me.laps+1 end
+ t.boxLap=false
+end
 -- Chaque image. Renvoie vrai quand un nouveau calcul a été fait.
 function M.step(t,ctx)
  local F=ctx.F; local cfg=ctx.cfg; local me=F.cars[F.player]; local d=ctx.link.d
@@ -421,7 +434,7 @@ function M.step(t,ctx)
  local pitExit=t.wasPit and not me.pitlane; t.wasPit=me.pitlane
  if pitExit then t.exitAt=ctx.now end
  -- Voie des stands : le « box » engagé est fait, il est libéré (voir boxCalls).
- if me.pitlane then t.boxLap=false end
+ M.laneSeen(t,me)
  local due=d and d.pitDue or 0
  local dueChanged=t.pitDueSeen~=false and due~=t.pitDueSeen; t.pitDueSeen=due
  local need=lapDone or pitExit or dueChanged or t.solvedLap<0 or neutral~=t.neutral or ctx.now-t.solvedAt>30
@@ -578,7 +591,8 @@ function M.announce(t,ctx,lapDone)
  end
  -- Plus d'arrêt à faire alors qu'un arrêt était prévu (1.3.0) : dit une fois par course.
  if plan.optimal then t.hadStop=true
- elseif t.hadStop and not t.noMoreSaid and cfg.strategyTalk and cfg.boxCalls and not (me and me.pitlane) and not t.boxLap and not justOut then
+ -- Jamais quand l'arrêt obligatoire reste dû sans pouvoir être fait (plan.mandatoryLost : AdvancedIA le rappelle encore).
+ elseif t.hadStop and not t.noMoreSaid and cfg.strategyTalk and cfg.boxCalls and not (me and me.pitlane) and not t.boxLap and not justOut and not plan.mandatoryLost then
   t.noMoreSaid=true; say(ctx,'noMore',4,{'noMoreStops'},{ttl=20})
  end
 end

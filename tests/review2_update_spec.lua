@@ -214,4 +214,29 @@ tests.REMOTE_BETA_TWO_DIGIT_MINOR=function()
   assert(installed(f)=='2.9' and f.files[f.root..'/SpotterEngineer.lua']=='main Beta 2.9')
  end)
 end
+-- Deuxième tour (16/11/2026) : backup/ ancien d'un retour arrière (1.33 par-dessus 1.40) et promotion de 1.33 -> 1.34
+-- manquée (liste de current/ illisible un instant, ou backup/ intouchable) : le retour arrière automatique reprend
+-- current/ (1.33 par-dessus 1.34), jamais ce backup/ (version mêlée).
+function tests.STALE_BACKUP_NOT_TAKEN_FOR_AUTO_ROLLBACK()
+ local function run(setup)
+  withFake(function(f)
+   f.app('1.33'); f.release('1.34')
+   local b=f.work..'/backup/'
+   f.files[b..'manifest.ini']='[ABOUT]\nVERSION=1.33\n'; f.files[b..'SpotterEngineer.lua']='main 1.33'
+   f.files[b..'.files']='SpotterEngineer.lua\nmanifest.ini'; f.files[b..'.over']='1.40'
+   local p=Remote.new(function() end)
+   local u=Up.new('1.33'); Up.start(u,p,Up.recover(p))
+   Up.check(u,p,0); Up.install(u,p,true); assert(u.phase=='ready',u.phase)
+   setup(f,p)
+   Up.tick(u,p,true,10); assert(u.phase=='restarting',u.phase)
+   f.noload={}; f.failDirMove=nil; f.failCopy=nil; f.failDelete=nil
+   local function launch() return Up.recover(Remote.new(function() end)) end
+   launch(); launch(); local r=launch()
+   assert(r and r.outcome=='autorollback',tostring(r and r.outcome))
+   assert(f.files[f.root..'/src/ui.lua']=='ui 1.33' and f.files[f.root..'/src/update.lua']=='update 1.33','mixed version: '..tostring(f.files[f.root..'/src/ui.lua']))
+  end)
+ end
+ run(function(f,p) local place=p.place; p.place=function(...) local a,b,c=place(...); f.noload[f.work..'/current/.files']=true; return a,b,c end end)
+ run(function(f) f.failDirMove=true; f.failDelete='SpotterEngineer-update/backup/'; f.failCopy='SpotterEngineer-update/backup/' end)
+end
 return tests

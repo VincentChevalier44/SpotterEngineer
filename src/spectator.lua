@@ -165,7 +165,7 @@ function M.step(st,ctx,i,playerSpotter)
    -- Retour au joueur : rien de ce qui a changé pendant ce temps n'est redit (chaque détecteur de son spotter repart de
    -- l'état du moment : Spotter.resync) ; délais des annonces de l'autre voiture oubliés (une position dite pour elle ne
    -- bloque pas celle du joueur).
-   if playerSpotter then Spotter.resync(playerSpotter) end
+   if playerSpotter then Spotter.resync(playerSpotter,true) end
    restore(st,ctx.voice)
    st.s=nil; st.eng={}
    return false

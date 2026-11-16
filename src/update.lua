@@ -288,6 +288,15 @@ local targets={update='next',rollback='backup'}
 -- pas à jour. Vrai pour un tel current/ par-dessus installed (want : sa version attendue ; nil : toute version plus
 -- ancienne qu'installed ; jamais la copie d'un retour arrière, d'une version plus récente). Lu seulement avec
 -- sourceOver (port d'avant ce repère : jamais).
+-- backup/ posé par-dessus la version voulue (.over) : un ancien backup/ d'un retour arrière (posé par-dessus une autre
+-- version) ne remet que les fichiers que celle-ci avait remplacés : jamais pris pour la version installée (relecture du
+-- 16/11/2026, deuxième tour : version mêlée après un retour arrière automatique). Sans .over (copie d'avant ce repère,
+-- ou port qui ne le lit pas) : accepté comme avant.
+local function overOk(port,src,want)
+ if not has(port,'sourceOver') then return true end
+ local o=port.sourceOver(src)
+ return o==nil or o==want
+end
 local function unpromoted(port,installed,want)
  if installed==nil or not has(port,'sourceOver') then return false end
  local v=port.sourceVersion('current')
@@ -305,7 +314,7 @@ local function bootCheck(port,installed)
  if count<M.bootTries then port.bootSet(version,from,count+1); return nil end
  port.bootClear()
  local result={kind='rollback',from=installed,to=from,file=port.markerFile(),auto=true}
- local function kept() return from~=nil and port.sourceVersion('backup')==from and port.sourceComplete('backup') end
+ local function kept() return from~=nil and port.sourceVersion('backup')==from and port.sourceComplete('backup') and overOk(port,'backup',installed) end
  local source=kept() and 'backup' or nil
  if not source and from~=nil and unpromoted(port,installed,from) then
   port.promote('update')
@@ -351,7 +360,7 @@ function M.recover(port)
  if not port.mark(kind..' '..from..' -> '..to..'\ntries '..(tries+1)) then result.outcome='failed'; result.failed='repere'; return result end
  local source=targets[kind]
  -- Retour arrière automatique copié depuis current/ (promotion refusée, voir bootCheck) : repris de même.
- if kind=='rollback' and not (port.sourceVersion(source)==to and port.sourceComplete(source)) and unpromoted(port,from,to) then source='current' end
+ if kind=='rollback' and not (port.sourceVersion(source)==to and port.sourceComplete(source) and overOk(port,source,from)) and unpromoted(port,from,to) then source='current' end
  if port.sourceVersion(source)==to and port.sourceComplete(source) then
   local ok,failed=port.place(source)
   if ok then

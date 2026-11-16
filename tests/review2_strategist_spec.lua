@@ -265,4 +265,33 @@ function T.laps_left_without_plan_uses_strategist_total()
  check(Position.lapsLeft(F,me,{total=25},t)==15,'plan total wins')
  check(Position.lastLap(F,me,nil,nil,t)==false,'not the last lap')
 end
+-- Deuxième tour de relecture (16/11/2026).
+-- Composé dit avec « box au prochain tour » figé jusqu'à l'arrêt ; « box » engagé sans arrêt au plan : état done à
+-- l'entrée dans la voie.
+function T.committed_box_freezes_compound_and_ends_done()
+ local t,ctx,v,F=bare(9,0.65,{neutral=false,pitsClosed=false})
+ t.car={compounds={[0]={short='M',long='Medium'},[1]={short='H',long='Hard'}},compoundCount=2}
+ F.clock=100; ctx.now=100; ctx.real=100
+ t.plan={ok=true,optimal=11,window={10,12},cost=1000,costs={1000,1001},compounds=true,tyres={1}}
+ St.boxCalls(t,ctx)
+ check(t.boxLap==11 and St.nextTyre(t)==1,'box next lap on the hards')
+ t.plan={ok=true,optimal=11,window={10,12},cost=990,costs={990,991},compounds=true,tyres={0}}
+ F.cars[0].laps=10; F.cars[0].spline=0.3
+ local pp=St.pitplan(t,ctx,true)
+ check(pp:find('compound=H',1,true),'published compound stays the one said: '..pp)
+ t.plan={ok=true,optimal=nil,cost=900,costs={}}
+ F.cars[0].pitlane=true
+ St.laneSeen(t,F.cars[0])
+ pp=St.pitplan(t,ctx,true)
+ check(pp:find('state=done',1,true),'stop made for the committed box: done: '..pp)
+end
+-- Arrêt obligatoire devenu impossible : jamais « plus d'arrêt prévu » (AdvancedIA le rappelle encore).
+function T.no_more_stops_not_said_when_mandatory_lost()
+ local t,ctx,v,F=bare(19,0.3,{neutral=false,pitsClosed=false})
+ t.hadStop=true
+ t.plan={ok=true,optimal=nil,cost=900,costs={},mandatoryLost=true}
+ St.announce(t,ctx,true)
+ for k=1,30 do Voice.step(v,100+k) end
+ check(said(v,'noMore')==0,"no « plus d'arrêt prévu »")
+end
 return T

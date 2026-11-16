@@ -44,7 +44,9 @@ local function scene(cars,opts)
 end
 local function at(ctx,t) ctx.now=t; ctx.real=t; ctx.link.d.serial=ctx.link.d.serial+1 end
 -- Une image du joueur : son spotter, puis la radio (Voice.step, comme dans l'app, horloge de la radio).
-local function frame(s,ctx,t) at(ctx,t); Spotter.step(s,ctx); ctx.voice.clock=t end
+-- Horloge de la radio avancée comme Voice.step (v.clock, et v.steady : 0,25 s au plus par image).
+local function tick(v,t) local dt=t-v.clock; if dt>0 then v.steady=(v.steady or 0)+math.min(dt,0.25) end; v.clock=t end
+local function frame(s,ctx,t) at(ctx,t); Spotter.step(s,ctx); tick(ctx.voice,t) end
 local function count(v,key) local n=0; for _,q in ipairs(v.queue) do if q.key==key then n=n+1 end end return n end
 local function keys(v) local t={}; for _,q in ipairs(v.queue) do t[#t+1]=q.key end; return table.concat(t,' ') end
 local function with(module,name,fn,body)
@@ -61,9 +63,9 @@ function T.no_stale_calls_after_the_watched_car_radio()
  local s=Spotter.new()
  frame(s,ctx,1); frame(s,ctx,1.1); v.queue={}
  local st=Spectator.new(); ctx.F.focus=1
- Spectator.step(st,ctx,1,s); ctx.voice.clock=2
+ Spectator.step(st,ctx,1,s); tick(ctx.voice,2)
  ctx.link.cars[1].timeAdded=5; ctx.F.cars[2].retired=true; ctx.link.cars[1].mistakeId=3; ctx.F.me.cuts=2
- for k=1,60 do at(ctx,2+k); Spectator.step(st,ctx,1,s); ctx.voice.clock=2+k end
+ for k=1,60 do at(ctx,2+k); Spectator.step(st,ctx,1,s); tick(ctx.voice,2+k) end
  at(ctx,62.5); Spectator.step(st,ctx,-1,s); v.queue={}
  for k=1,5 do frame(s,ctx,62.5+k*0.1) end
  check(#v.queue==0,'back to the player: nothing stale: '..keys(v))
@@ -80,7 +82,7 @@ function T.gap_seen_on_the_radio_clock()
  v.started['side:left']=0.5; v.queue={}
  -- 60 s sans le spotter (la radio tourne) : la voiture est partie loin derrière, le rival a pris une pénalité.
  ctx.F.cars[1].z=-2000; ctx.F.cars[1].spline=0; ctx.link.cars[1].timeAdded=5
- for k=1,600 do ctx.voice.clock=1+k*0.1 end
+ for k=1,600 do tick(ctx.voice,1+k*0.1) end
  for k=1,10 do frame(s,ctx,61+k*0.1) end
  check(#v.queue==0,'after the gap: no « clear » nor stale penalty: '..keys(v))
  -- À-coup de 2 s (aucune image de radio entre-temps) : le changement est dit.

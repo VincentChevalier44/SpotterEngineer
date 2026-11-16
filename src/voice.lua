@@ -218,7 +218,11 @@ function startPart(v,now)
  return false
 end
 -- À chaque image : fin du clip en cours, clip suivant de la phrase, annonce suivante de la file.
+-- v.steady : temps de radio où chaque image compte au plus 0,25 s (une image longue, un à-coup du jeu, n'est jamais
+-- prise pour une absence : Spotter.step).
 function M.step(v,now)
+ local dt=now-(v.clock or now)
+ if dt>0 then v.steady=(v.steady or 0)+math.min(dt,0.25) end
  v.clock=now
  if v.current then
   -- Coupure par une annonce plus urgente : priorité 1 sur 2 et plus, priorité 2 sur 3 et plus.

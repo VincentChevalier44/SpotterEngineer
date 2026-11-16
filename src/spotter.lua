@@ -1168,8 +1168,12 @@ end
 -- « pénalité pour la voiture devant », « la voiture derrière abandonne », « tu es passé » dits 60 s plus tard au retour,
 -- comparés à l'état d'avant l'absence). Gardés : délais des annonces, ce qui est appris sur le circuit, côtés inversés.
 M.GAP=1
-function M.resync(s)
- s.prev=nil
+-- dropPrev : l'image de référence de la direction de course est aussi oubliée (retour de la radio de la voiture regardée,
+-- comme avant) ; sinon gardée : drapeaux et neutralisations comparés à l'état d'avant l'absence (relecture du
+-- 16/11/2026, deuxième tour : la voiture de sécurité et le delta redits après un à-coup ou une suspension courte
+-- d'AdvancedIA, et le rouge ou la pénalité de l'image suivante perdus).
+function M.resync(s,dropPrev)
+ if dropPrev then s.prev=nil end
  s.prox=Proximity.new(); s.wasL=false; s.wasR=false; s.sideCarL=-1; s.sideCarR=-1; s.slowAt=nil
  U.wipe(s.rivalState); U.wipe(s.mistakes); U.wipe(s.closing); U.wipe(s.fastPending); U.wipe(s.incomingSince)
  -- Entrées dans la voie des stands : une sortie faite pendant l'absence n'apprend pas une sortie au mauvais endroit.
@@ -1183,8 +1187,8 @@ end
 function M.step(s,ctx)
  -- Absence : la radio (Voice.step à chaque image, horloge sans les pauses du jeu : v.clock) a tourné plus de GAP s
  -- sans ce spotter. Un à-coup du jeu (une seule image longue) n'en est pas une : la radio n'a pas tourné entre-temps.
- local last=s.stepAt; s.stepAt=ctx.real
- local radio=ctx.voice and ctx.voice.clock
+ local radio=ctx.voice and ctx.voice.steady
+ local last=s.stepSteady; s.stepSteady=radio
  if last and radio and radio-last>M.GAP then M.resync(s) end
  race(s,ctx)
  M.finish(s,ctx)

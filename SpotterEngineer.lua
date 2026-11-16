@@ -557,6 +557,9 @@ local function step(dt)
   app.focus=Focus.new(); app.spectator=Spectator.new()
   Side.reset(side); TyreRule.reset(tyrerule,not ctx.resumed); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
   if ctx.resumed then Voice.heardLoad(voice,Port.keep.load('heard'),radio) end
+  -- Avis d'AdvancedIA du moment pris tout de suite comme référence (pont lisible) : un vrai avis publié à la première
+  -- image active qui suit n'est jamais avalé ; sinon à la première image où le pont l'est.
+  if tyrerule.prime and link.d then tyrerule.prime=false; tyrerule.message=link.d.messageId end
   jlog(string.format('séance %s : %s, %d voitures, circuit de %.0f m, joueur voiture %d%s',tostring(F.session),F.isRace and 'course' or 'hors course',F.count or 0,
    tonumber(F.trackLength) or 0,F.player or -1,restarted and ' (redémarrage)' or switched and ' (autre voiture)' or ''))
   lapLogged=nil
