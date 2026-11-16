@@ -24,6 +24,37 @@ The engineer now compares the car's compounds instead of assuming the fitted one
 
 - **Strategy with too much fuel on board**: a stop never removes fuel, but the plan assumed the stint after the first stop started with only the fuel it needed. With a full tank on a short race, it could advise an early stop to "lighten" the car. The fuel left at the first stop now weighs on the next stint. In 56 of 600 random races, the stop laps change; only this fix changes them (without it, all 600 plans are identical).
 
+**Adversarial review of the whole app (16 November 2026)**, in three rounds, with a test for each fix (379 checks in all):
+
+- **Strategy**
+  - When a mandatory stop can no longer be made, the plan is no longer dropped: fuel and tyre stops stay planned and called, and the Strategy overlay header says the mandatory stop is impossible. "No more stops" is not said then.
+  - A compound with a single axle curve no longer borrows the other axle from the fitted compound. A cooling track no longer makes projected wear go backwards.
+  - The rejoin position and the pit loss use the plan's own stop.
+  - A rival whose planned stop is already past counts as unknown in undercut and overcut.
+  - The solver is about four times faster with several compounds and the F1 rule, with the same plans.
+- **Engineer radio**
+  - Under a neutralisation, "Box this lap" is never followed by a contradictory "Box next lap".
+  - "Stay out, overcut" is never said on the lap you box.
+  - Once a box is called, it is kept: called, published and marked done even if the plan is redone. The compound said with "Box next lap" is the one published until the stop.
+  - "The car behind is pitting" and its rejoin call now work with the default settings.
+  - The tyre plan is no longer repeated every lap by a hesitating plan.
+- **Radio queue**: a call cut by a side-by-side call (box this lap, red flag) is now heard to the end instead of being dropped. The spotter's last-lap "attack" call is in the spotter's voice (2 new files, 1702 in all).
+- **Spotter**
+  - After the watched-car radio or AdvancedIA suspended for a while, nothing stale is said: no late rival penalty, no "car behind retired", no "you're clear" for a car long gone. A game hitch is never taken for such an absence.
+  - The blue-flag advice is no longer repeated after another panel, and a track-limit warning is no longer repeated after a missing frame.
+- **Robustness**
+  - An error in SuperHUD, SetupLab, side or timing data no longer silences the spotter and the engineer.
+  - The AdvancedIA keys are not aged by the time the app waited.
+  - An unreadable SetupLab state counts as unknown. A frozen AdvancedIA heartbeat is never taken for a live one.
+- **Updater**
+  - A failed promotion never deletes the only copy of the previous version, and the automatic rollback can always find it. It never restores an old backup made for another version.
+  - An AdvancedIA without a bridge is reported as too old, not missing.
+- **Overlays**
+  - The Engineer panel has its exact height (camera on another car, radio lines).
+  - The cost chart stops at the last possible stop lap.
+  - The Strategy page of the settings shows the same values as the overlay.
+  - "1:60.000" and "-0.0" are no longer printed.
+
 ### Other
 
 - App icon: the helmet now reads « SpotterEngineer » (`icon_v2.png`, from the retouched `docs/icon-512.png`). It has a new file name, so an in-game update never has to replace an image the game holds open. The old `icon.png` is no longer used.

@@ -349,7 +349,7 @@ local say=Say.as('engineer')
 function M.laneSeen(t,me)
  if not me.pitlane then return end
  if t.boxLap and not t.stopDone then t.stopDone=me.laps+1 end
- t.boxLap=false
+ t.boxLap=false; t.boxTyreLap=nil
 end
 -- Chaque image. Renvoie vrai quand un nouveau calcul a été fait.
 function M.step(t,ctx)
@@ -442,7 +442,7 @@ function M.step(t,ctx)
  if not cfg.strategyOn then
   -- Stratégie coupée en course : plus de plan ni de « box » engagé (le dernier plan restait la cible du carburant, du
   -- temps au tour et des tours restants) ; remise en marche : recalcul tout de suite.
-  if t.plan or t.boxLap then t.plan=nil; t.ready=false; t.boxLap=false; t.duel=nil; t.rejoin=nil; t.solvedLap=-1; t.status='learning' end
+  if t.plan or t.boxLap then t.plan=nil; t.ready=false; t.boxLap=false; t.boxTyreLap=nil; t.duel=nil; t.rejoin=nil; t.solvedLap=-1; t.status='learning' end
   return false
  end
  if me.laps<1 and not lapDone and t.solvedLap>=0 then return false end
@@ -609,7 +609,7 @@ function M.boxCalls(t,ctx)
  if t.boxLap and lap>t.boxLap and cfg.boxCalls and t.boxSaid[t.boxLap..'t'] and not t.stopDone and F.isRace then
   say(ctx,'missedBox',3,{'missedBox'},{ttl=10})
  end
- if t.boxLap and (lap>t.boxLap or not cfg.boxCalls) then t.boxLap=false end
+ if t.boxLap and (lap>t.boxLap or not cfg.boxCalls) then t.boxLap=false; t.boxTyreLap=nil end
  -- Un « box » engagé est tenu même quand un recalcul ne prévoit plus d'arrêt (revue du 16/11/2026 : « box au prochain
  -- tour » dit, puis ni « box ce tour-ci » ni rien alors que le plan publié restait boxnow) : seul le plan sans arrêt
  -- ni « box » engagé ne dit rien.

@@ -361,7 +361,7 @@ function M.recover(port)
  local source=targets[kind]
  -- Retour arrière automatique copié depuis current/ (promotion refusée, voir bootCheck) : repris de même.
  if kind=='rollback' and not (port.sourceVersion(source)==to and port.sourceComplete(source) and overOk(port,source,from)) and unpromoted(port,from,to) then source='current' end
- if port.sourceVersion(source)==to and port.sourceComplete(source) then
+ if port.sourceVersion(source)==to and port.sourceComplete(source) and (kind~='rollback' or overOk(port,source,from)) then
   local ok,failed=port.place(source)
   if ok then
    port.promote(kind)
