@@ -156,4 +156,28 @@ function T.learned_pace_per_compound()
  near(d.baseBy[1]-d.baseBy[0],0.8,0.05,'learned offset')
  near(d.base,100.8,0.05,'base of the fitted compound')
 end
+-- Clé AdvancedIA.tyres : textes exacts d'AdvancedIA Beta 2.0.3 (src/tyreskey.lua, banc de sa session, 16/11/2026),
+-- réécrite au changement et au moins toutes les 5 s ; à la fermeture du pont, rule=0 puis plus rien.
+function T.tyres_key_from_advancedia_203()
+ local R=require('src/tyrerule')
+ local v=R.parse('v=1;rule=1;used=S,M;stamp=10.6')
+ check(v and v.rule==true and v.used.S and v.used.M and v.stamp==10.6,'real sample')
+ local off=R.parse('v=1;rule=0;used=-;stamp=42.25')
+ check(off and off.rule==false and next(off.used)==nil,'rule off, nothing used')
+ check(R.parse('v=2;rule=1;used=-;stamp=1')==nil and R.parse('v=1;rule=x;stamp=1')==nil,'unknown version or rule')
+ local store={}
+ local function read(k) return store[k] end
+ local s=R.new()
+ local t=0
+ local function run(to,text)
+  while t<to do t=t+0.5; if text then store[R.key]=string.format(text,math.floor(t/5)*5+0.6) end; R.step(s,read,t) end
+ end
+ run(20,'v=1;rule=1;used=S,M;stamp=%.1f')
+ check(s.ruleNow==true and s.source=='key' and s.usedNow.S,'live key: rule on')
+ -- Pont fermé : rule=0 écrit une dernière fois, puis la clé ne bouge plus.
+ store[R.key]='v=1;rule=0;used=-;stamp=20.6'; run(25)
+ check(s.ruleNow==false and s.source=='key','closing line read')
+ run(60)
+ check(s.source=='app' and s.ruleNow==false,'stale key: back to what the app sees')
+end
 return T
