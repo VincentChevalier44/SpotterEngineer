@@ -126,14 +126,17 @@ function M.digest(text,zipName)
 end
 -- Chemin relatif sûr sous Windows : sans « \ » ni « : », segments non vides, ni « . » ni « .. », jamais finis par un
 -- point ou une espace (Windows les retire : « manifest.ini. » écraserait le manifeste), sans caractère de contrôle ni
--- interdit, jamais un nom réservé (CON, NUL, COM1…, avec ou sans extension).
-local reserved={con=true,prn=true,aux=true,nul=true}
+-- interdit, jamais un nom réservé (CON, NUL, COM1…, CONIN$, CONOUT$, COM¹…, avec ou sans extension).
+local reserved={con=true,prn=true,aux=true,nul=true,['conin$']=true,['conout$']=true}
 for i=1,9 do reserved['com'..i]=true; reserved['lpt'..i]=true end
+for _,digit in ipairs({'\194\185','\194\178','\194\179'}) do reserved['com'..digit]=true; reserved['lpt'..digit]=true end
+-- Minuscules des seules lettres ASCII (string.lower suit la langue du système : octets UTF-8 changés sous cp1252).
+local function lowerAscii(s) return (s:gsub('[A-Z]',function(c) return string.char(c:byte()+32) end)) end
 function M.safeRel(rel)
  if type(rel)~='string' or rel=='' or rel:find('[\\:%c<>"|%?%*]') then return false end
  for segment in (rel..'/'):gmatch('([^/]*)/') do
   local last=segment:sub(-1)
-  if segment=='' or last=='.' or last==' ' or reserved[(segment:match('^[^%.]*'):gsub(' +$','')):lower()] then return false end
+  if segment=='' or last=='.' or last==' ' or reserved[lowerAscii((segment:match('^[^%.]*'):gsub(' +$','')))] then return false end
  end
  return true
 end
@@ -183,9 +186,12 @@ function M.requires(entries,read)
  return true
 end
 -- Version écrite dans un manifeste (clé VERSION en début de ligne, jamais une autre clé qui finirait par VERSION).
+-- Marque d'ordre UTF-8 en tête (manifeste réenregistré par un éditeur) ignorée ; les versions installées d'avant la
+-- lisent comme une clé inconnue : tools/package.py refuse un manifeste qui en porte une.
+local function unmarked(text) return (text:gsub('^\239\187\191','')) end
 function M.manifestVersion(text)
  if type(text)~='string' then return nil end
- return M.label(('\n'..text):match('\n[ \t]*VERSION[ \t]*=[ \t]*([^\r\n]+)'))
+ return M.label(('\n'..unmarked(text)):match('\n[ \t]*VERSION[ \t]*=[ \t]*([^\r\n]+)'))
 end
 -- À l'arrêt seulement : pause, ou voiture du joueur arrêtée à son emplacement des stands (pas dans la voie). frame :
 -- image lue par src/port.lua (valid, paused) ; player : sa voiture (valid, inPit, kmh). Une image ou une voiture que
@@ -203,17 +209,18 @@ end
 -- Clé d'un manifeste (en début de ligne), ou nil : REQUIRES_ADVANCEDIA, version d'AdvancedIA requise par un paquet.
 function M.manifestKey(text,key)
  if type(text)~='string' then return nil end
- local v=('\n'..text):match('\n[ \t]*'..key..'[ \t]*=[ \t]*([^\r\n]+)')
+ local v=('\n'..unmarked(text)):match('\n[ \t]*'..key..'[ \t]*=[ \t]*([^\r\n]+)')
  return v and v:gsub('%s+$','') or nil
 end
 -- Compatibilité d'une version de SpotterEngineer (texte de son src/bridge_layout.lua) avec AdvancedIA installé (texte du
--- sien, nil s'il est absent) : true, ou false et la raison : 'aaiMissing' (AdvancedIA absent), 'aaiOld' (pont
--- d'AdvancedIA plus ancien : « Mettez d'abord AdvancedIA à jour »), 'aaiNewer' (pont d'AdvancedIA plus récent, inconnu
--- de cette version), 'layout' (fichier du pont illisible).
+-- sien, nil s'il est absent, '' s'il est installé sans pont) : true, ou false et la raison : 'aaiMissing' (AdvancedIA
+-- absent), 'aaiOld' (pont d'AdvancedIA plus ancien, ou absent d'un AdvancedIA installé : « Mettez d'abord AdvancedIA à
+-- jour »), 'aaiNewer' (pont d'AdvancedIA plus récent, inconnu de cette version), 'layout' (fichier du pont illisible).
 function M.compatible(mine,theirs)
  local a=M.bridgeVersion(mine)
  if not a then return false,'layout' end
  if theirs==nil then return false,'aaiMissing' end
+ if theirs=='' then return false,'aaiOld' end
  local b=M.bridgeVersion(theirs)
  if not b then return false,'layout' end
  if a>b then return false,'aaiOld' end
@@ -276,8 +283,21 @@ end
 -- Source de la version visée par une copie : paquet extrait (mise à jour) ou version précédente (retour arrière).
 local targets={update='next',rollback='backup'}
 
+-- Promotion refusée à l'installation (renommage et copie vérifiée en échec, src/remote.lua p.promote) : current/ garde,
+-- complet, les fichiers que la mise à jour a remplacés (version de départ, .over = version installée) et backup/ n'est
+-- pas à jour. Vrai pour un tel current/ par-dessus installed (want : sa version attendue ; nil : toute version plus
+-- ancienne qu'installed ; jamais la copie d'un retour arrière, d'une version plus récente). Lu seulement avec
+-- sourceOver (port d'avant ce repère : jamais).
+local function unpromoted(port,installed,want)
+ if installed==nil or not has(port,'sourceOver') then return false end
+ local v=port.sourceVersion('current')
+ if v==nil or not M.newer(installed,v) or want~=nil and v~=want then return false end
+ return port.sourceComplete('current') and port.sourceOver('current')==installed
+end
 -- Démarrage surveillé : une version installée par mise à jour qui n'a pas atteint sa première image deux lancements de
--- suite est défaite (version précédente complète remise en place). Renvoie le compte rendu, ou nil.
+-- suite est défaite : les fichiers qu'elle a remplacés (version précédente gardée dans backup/) sont remis en place.
+-- Promotion refusée à l'installation : current/ est promu d'abord (port.promote, de la 1.1.0), sinon copié tel quel
+-- (reprise d'une copie coupée : voir M.recover). Renvoie le compte rendu, ou nil.
 local function bootCheck(port,installed)
  local version,count,from=port.boot()
  if not version then return nil end
@@ -285,9 +305,15 @@ local function bootCheck(port,installed)
  if count<M.bootTries then port.bootSet(version,from,count+1); return nil end
  port.bootClear()
  local result={kind='rollback',from=installed,to=from,file=port.markerFile(),auto=true}
- if not from or port.sourceVersion('backup')~=from or not port.sourceComplete('backup') then result.outcome='bootfailed'; return result end
+ local function kept() return from~=nil and port.sourceVersion('backup')==from and port.sourceComplete('backup') end
+ local source=kept() and 'backup' or nil
+ if not source and from~=nil and unpromoted(port,installed,from) then
+  port.promote('update')
+  source=kept() and 'backup' or unpromoted(port,installed,from) and 'current' or nil
+ end
+ if not source then result.outcome='bootfailed'; return result end
  if not port.mark('rollback '..installed..' -> '..from) then result.outcome='failed'; result.failed='repere'; return result end
- local ok,failed=port.place('backup')
+ local ok,failed=port.place(source)
  if not ok then result.outcome='failed'; result.failed=failed; return result end
  port.report('rollback '..installed..' -> '..from..' auto')
  if port.clearMarker() then result.outcome='autorollback'; result.restart=true else result.outcome='failed'; result.failed='repere' end
@@ -324,6 +350,8 @@ function M.recover(port)
  -- Essai compté d'abord : un repère qui ne se réécrit pas (lecture seule) arrête là, sans copie ni redémarrage.
  if not port.mark(kind..' '..from..' -> '..to..'\ntries '..(tries+1)) then result.outcome='failed'; result.failed='repere'; return result end
  local source=targets[kind]
+ -- Retour arrière automatique copié depuis current/ (promotion refusée, voir bootCheck) : repris de même.
+ if kind=='rollback' and not (port.sourceVersion(source)==to and port.sourceComplete(source)) and unpromoted(port,from,to) then source='current' end
  if port.sourceVersion(source)==to and port.sourceComplete(source) then
   local ok,failed=port.place(source)
   if ok then
@@ -369,7 +397,9 @@ end
 -- elle vaut, écrite avec elle). Sauvegarde d'avant ce repère (1.3.1 et plus anciennes) : gardée seulement quand le
 -- compte rendu de ce lancement prouve que la mise à jour vient d'installer cette version depuis elle (proven : sa
 -- version de départ) ; le repère est alors écrit. Sans preuve, rien n'est proposé.
-local function previous(u,port,proven)
+-- Promotion refusée à l'installation (voir unpromoted) : current/ est promu (port.promote), puis backup/ relu ; jamais
+-- avec un repère (copie à reprendre : M.recover seul y touche).
+local function kept(u,port,proven)
  local backup=port.sourceVersion('backup')
  if not backup or backup==u.installed or not port.sourceComplete('backup') or not has(port,'sourceOver') then return nil end
  local over=port.sourceOver('backup')
@@ -378,6 +408,13 @@ local function previous(u,port,proven)
   over=u.installed
  end
  return over==u.installed and backup or nil
+end
+local function previous(u,port,proven)
+ local v=kept(u,port,proven)
+ if v==nil and has(port,'promote') and port.marker()==nil and unpromoted(port,u.installed) then
+  port.promote('update'); v=kept(u,port,proven)
+ end
+ return v
 end
 -- Au lancement : compte rendu de la reprise (M.recover) et de la dernière opération, version précédente proposée (voir
 -- previous), abandon d'une reprise précédente rappelé tant que la même version reste installée.
@@ -469,7 +506,7 @@ local function place(u,port,kind,to,now)
   return
  end
  local promoted,why=port.promote(kind)
- if not promoted then event(u,'WARN','mise a jour: version precedente non gardee ('..tostring(why)..'), retour arriere indisponible') end
+ if not promoted then event(u,'WARN','mise a jour: version precedente non gardee ('..tostring(why)..'), retour arriere indisponible pour l instant (reessaye au lancement suivant)') end
  if not port.clearMarker() then event(u,'WARN','mise a jour: repere non efface ('..tostring(port.markerFile())..'), termine au lancement suivant') end
  -- Beta 1.47 : compte rendu avec la version qui tournait (le repère et le démarrage surveillé gardent celle du
  -- disque, seule juge de la reprise) : après un cache de CSP périmé, « Beta 1.44 -> Beta 1.45 » et non

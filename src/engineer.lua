@@ -93,7 +93,7 @@ local function positionDue(e,ctx,me)
  if Link.neutralised(d) then return false end
  local pos=tonumber(me.position) or 0
  if pos<=0 or pos==e.posSaid then return false end
- return not (Position.lastLap(F,me,d,e.strategist.plan) and Position.spotterSaysLastLap(ctx.cfg))
+ return not (Position.lastLap(F,me,d,e.strategist.plan,e.strategist) and Position.spotterSaysLastLap(ctx.cfg))
 end
 -- Annonce de position : position, « Bien joué » si une voiture a été dépassée en piste depuis la ligne précédente,
 -- puis la consigne. État nouveau : jamais écarté comme une redite (src/voice.lua, fresh).
@@ -224,7 +224,7 @@ local function pace(e,ctx,lapDone)
   -- Pas de consigne cette ligne : la position, avec un conseil seulement s'il est justifié. Voiture devant
   -- rattrapable avant l'arrivée (écart rattrapé au rythme actuel dans les tours restants) ; sinon pneus à ménager
   -- (surchauffe ou usure anormale constatée, une fois par relais) quand personne ne menace derrière.
-  local left=Position.lapsLeft(F,me,plan)
+  local left=Position.lapsLeft(F,me,plan,e.strategist)
   local gain=mine and pa and pa-mine or 0
   local advice=nil
   if ga and (ga<GAP.attack or ga<GAP.chase and gain>PACE.reach and (not left or ga/gain<=left)) then advice='posReach'

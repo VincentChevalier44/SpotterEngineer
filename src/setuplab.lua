@@ -57,7 +57,9 @@ function M.feed(s,text,now,session)
  if not first and text==(s.seen or nil) then return end
  s.seen=text or false
  local v=M.parse(text)
- if not v then return end
+ -- Texte illisible (contrat : inconnu) : plus de valeur acceptée ; compteurs gardés (s.last), comparés au prochain
+ -- texte lisible.
+ if not v then s.value=nil; s.live=false; return end
  local prev=s.last
  s.last=v
  -- Hausse des compteurs vue dans la séance (jamais sur le texte trouvé au départ) : gardée jusqu'à M.take.

@@ -8,7 +8,7 @@ the content, not the extension). For another voice, record files with the same n
 nothing, the call is then only written on the overlay radio.
 This list is rebuilt by `python tests/run.py` from `src/catalog.lua`.
 
-1700 files in all (2 languages).
+1702 files in all (2 languages).
 
 ## Calls
 

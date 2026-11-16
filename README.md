@@ -164,7 +164,7 @@ SpotterEngineer only works with AdvancedIA, so it never installs a version that 
 | Situation | Result |
 |---|---|
 | Same bridge version | Installed. |
-| AdvancedIA older than the package expects | Refused: *Update AdvancedIA first: x expects a newer bridge (AdvancedIA … or later).* |
+| AdvancedIA older than the package expects, or installed without a bridge file | Refused: *Update AdvancedIA first: x expects a newer bridge (AdvancedIA … or later).* |
 | AdvancedIA newer than the package knows | Refused: *The installed AdvancedIA publishes a newer bridge than x knows: wait for a SpotterEngineer version that supports it.* |
 | AdvancedIA not installed | Refused: *AdvancedIA not found: SpotterEngineer only works with it. Install AdvancedIA, then try again.* |
 
@@ -185,6 +185,8 @@ For a first install, or when the in-app update is unavailable:
 - **Settings migrate automatically.** When a default changes, values still on the old default follow the new one; a value you set yourself is kept:
   - settings version 2: **DRS by voice** off by default (AdvancedIA already has its beep and its panel);
   - settings version 3: **Master volume** 170 % and **Car sound during the radio** 85 % (from 100 % and 40 %).
+- **Files a new version no longer ships stay in the app folder.** The in-app update only adds and replaces files, it never deletes one: a file dropped from the package (an old clip, a renamed module) is left where it was. The app never loads a file it no longer uses, so this is harmless; to get a clean folder, delete `assettocorsa/apps/lua/SpotterEngineer` and install by hand (see [Updating by hand](#updating-by-hand)): your settings are elsewhere and stay.
+- **Files a new version adds stay after a Roll back.** The backup only holds the files the update replaced, so rolling back puts those back and leaves the new files in place, unused by the older version.
 
 ## Uninstalling and resetting the settings
 
@@ -516,7 +518,7 @@ So that you are never flooded with messages (tab **Radio & voice**, section **Me
 
 ### Voices and radio
 
-The clips are in `vox/FR` and `vox/EN`: 287 calls (23 of them alternative wordings), 100 numbers (0 to 99; 100 to 999 are said with the *"hundred"* clip), 100 durations (0.0 to 9.9 s) and 61 positions (*"You're P1."* to *"You're P61."*) per language. **Two voices** (Beta 2.0.0): the engineer keeps the male voice (Henri in French, Guy in English); the spotter speaks with a female voice (Denise in French, Jenny in English). The spotter's own 120 calls are recorded in the female voice in place; the 41 calls both roles use, and the numbers, durations and positions, also have a female copy in `vox/FR/F` and `vox/EN/F`. 1700 files in all. Numbers 114 and 193 are unused. These numbers and bounds are defined once, in `src/catalog.lua`. The **Home** tab shows how many are present.
+The clips are in `vox/FR` and `vox/EN`: 287 calls (23 of them alternative wordings), 100 numbers (0 to 99; 100 to 999 are said with the *"hundred"* clip), 100 durations (0.0 to 9.9 s) and 61 positions (*"You're P1."* to *"You're P61."*) per language. **Two voices** (Beta 2.0.0): the engineer keeps the male voice (Henri in French, Guy in English); the spotter speaks with a female voice (Denise in French, Jenny in English). The spotter's own 120 calls are recorded in the female voice in place; the 42 calls both roles use, and the numbers, durations and positions, also have a female copy in `vox/FR/F` and `vox/EN/F`. 1702 files in all. Numbers 114 and 193 are unused. These numbers and bounds are defined once, in `src/catalog.lua`. The **Home** tab shows how many are present.
 
 - **Agreement**: the unit follows the value said, singular below 2 in French (« 0,5 tour », « 1,2 seconde ») and for 1 only in English ("1 lap", "0.5 laps"); "one minute" has its own clip (feminine in French). The text written on the radio is built from the same clips as the voice: it says exactly what is heard ("1 lap", never "1.0 laps").
 - **Punctuation**: when a sentence starts with a capital letter after a number or another sentence, a full stop separates them in writing (*"Gap ahead: 1.2 seconds. You're closing."*).

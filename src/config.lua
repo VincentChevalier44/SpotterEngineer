@@ -253,8 +253,12 @@ function M.load(raw)
   if from<4 then for _,o in ipairs(M.overlays) do t[o..'Accent']=false end end
   if from<5 then t.spectatorRadio=true end
   -- Marge restée à l'ancien défaut : 2 L et un tour de réserve ; marge réglée à la main : gardée telle quelle, sans
-  -- tour de réserve ajouté par-dessus (relecture du 15/11/2026).
-  if from<6 then if math.abs(t.fuelMargin-1.0)<1e-6 then t.fuelMargin=2.0 else t.fuelReserve=0 end end
+  -- tour de réserve ajouté par-dessus (relecture du 15/11/2026). Marge absente (jamais enregistrée : défaut) ou déjà à
+  -- 2 L (le nouveau défaut) : traitée comme le défaut, le tour de réserve reste (relecture du 16/11/2026).
+  if from<6 then
+   if raw.fuelMargin==nil or math.abs(t.fuelMargin-1.0)<1e-6 then t.fuelMargin=2.0
+   elseif math.abs(t.fuelMargin-2.0)>1e-6 then t.fuelReserve=0 end
+  end
  end
  t.schema=M.version
  return t

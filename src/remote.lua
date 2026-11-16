@@ -18,7 +18,7 @@
 -- current/ puis backup/ gardent aussi la version par-dessus laquelle ils valent (.over) : ils ne portent que les fichiers
 -- qu'une copie a remplacés, et ne défont que cette copie-là (voir previous dans src/update.lua).
 -- Ce module peut tourner un lancement avec le src/update.lua d'une autre version (copie interrompue) : il n'en lit que
--- prefix, manifestVersion et parseReport (présents depuis la 1.1.0) ; companion n'est lu que par p.companionLayout,
+-- prefix, manifestVersion, parseReport et newer (présents depuis la 1.1.0) ; companion n'est lu que par p.companionLayout,
 -- appelé par le seul src/update.lua qui le définit.
 -- Rappel facultatif posé par le script principal sur le port : port.beforeCopy(), appelé juste avant la copie finale
 -- (fichiers de l'app tenus ouverts à rendre : clips de voix préchargés).
@@ -216,14 +216,20 @@ function M.new(onRelease)
  -- Journal de CSP (custom_shaders_patch.log) : la reprise au chargement y est dite même si l'app ne charge pas ensuite.
  function p.log(text) if ac and callable(ac.log) then pcall(ac.log,'SpotterEngineer: '..tostring(text)) end end
  -- Pont d'AdvancedIA installé (texte de son src/bridge_layout.lua, lecture seule), ou nil s'il est absent : premier
- -- dossier connu qui a un manifeste (Update.companion).
+ -- dossier connu qui a un manifeste (Update.companion). AdvancedIA d'avant le pont (manifeste sans ce fichier) : texte
+ -- vide, plus ancien que tout pont (Update.compatible : 'aaiOld', « mettez d'abord AdvancedIA à jour ») ; fichier là
+ -- mais illisible : nil, comme avant.
  function p.companionLayout()
   if not app then return nil end
   local parent=app:match('^(.*)/[^/]+$')
   if not parent then return nil end
   for _,name in ipairs(Update.companion.folders) do
    local dir=parent..'/'..name
-   if exists(dir..'/manifest.ini') then return load(dir..'/'..Update.companion.layout) end
+   if exists(dir..'/manifest.ini') then
+    local file=dir..'/'..Update.companion.layout
+    if not exists(file) then return '' end
+    return load(file)
+   end
   end
   return nil
  end
@@ -331,7 +337,11 @@ function M.new(onRelease)
  end
  -- Installation réussie : current/ devient backup/ par renommage des dossiers (backup -> backup.old, current -> backup,
  -- backup.old effacé) ; rejouée sans dégât (current déjà promu : rien à faire) ; à défaut de renommage, copie vérifiée.
- -- Renvoie true, ou false et la raison.
+ -- Renvoie true, ou false et la raison. backup/ n'est jamais vidé sans current/ complet : renommé mais pas relu
+ -- (liste illisible un instant : antivirus, disque), backup/ porte la seule copie de la version de départ ; il est
+ -- remis dans current/ avant la copie vérifiée, sinon laissé tel quel (relu au lancement suivant).
+ -- Promotion refusée : current/ reste complet (version de départ, .over = version installée), repris par le retour
+ -- arrière (voir unpromoted dans src/update.lua).
  function p.promote(kind)
   if kind~='update' or not ready then return true end
   local cur,bak=roots.current,roots.backup
@@ -343,7 +353,12 @@ function M.new(onRelease)
   local moved=false
   if listOf(bak) or list(bak) and #list(bak)>0 then local ok,r=pcall(io.move,bak,old,false); moved=ok and r~=false end
   local ok,r=pcall(io.move,cur,bak,false)
-  if ok and r~=false and complete(bak) then clear(old); return true end
+  if ok and r~=false then
+   if complete(bak) then clear(old); return true end
+   local back,r2=pcall(io.move,bak,cur,false)
+   if not back or r2==false then return false,M.list end
+  end
+  if not complete(cur) then return false,M.list end
   -- Renommage refusé : copie des fichiers, vérifiée, puis current vidé (l'ancienne version précédente est remplacée).
   if moved then clear(old) end
   clear(bak); pcall(io.createDir,bak)
@@ -365,8 +380,15 @@ function M.new(onRelease)
   local function gone(path) if exists(path) then pcall(io.deleteFile,path); if not exists(path) then n=n+1 end end end
   local dirs={work..'/next'}
   -- Copie d'une installation finie et ancienne version précédente : effacées seulement avec une version précédente
-  -- complète dans backup/ (après une promotion refusée, elles peuvent porter la seule copie de cette version).
-  if complete(roots.backup) then dirs[2]=roots.current; dirs[3]=old end
+  -- complète dans backup/ (après une promotion refusée, elles peuvent porter la seule copie de cette version). current/
+  -- encore à promouvoir (complet, version plus ancienne que l'installée, .over = version installée) : gardé, même avec
+  -- une sauvegarde plus ancienne complète dans backup/ ; la copie d'un retour arrière (version plus récente) est effacée.
+  if complete(roots.backup) then
+   local installed=p.installedVersion(); local v=p.sourceVersion('current')
+   local unpromoted=installed~=nil and v~=nil and Update.newer(installed,v) and p.sourceOver('current')==installed and complete(roots.current)
+   dirs[#dirs+1]=old
+   if not unpromoted then dirs[#dirs+1]=roots.current end
+  end
   for _,dir in ipairs(dirs) do
    for _,rel in ipairs(list(dir) or {}) do gone(dir..'/'..rel) end
    clear(dir)

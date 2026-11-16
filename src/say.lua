@@ -31,9 +31,9 @@ function M.pick(s,id,tone)
   end
  end
  -- Un ton demandé garde aussi les variantes neutres (relecture du 15/11/2026 : sinon la formulation neutre de base ne
- -- jouait plus jamais dès qu'un ton était passé, « position gagnée » par exemple) ; sans ton : neutres et calmes.
+ -- jouait plus jamais dès qu'un ton était passé, « position gagnée » par exemple) ; sans ton : neutres et calmes. Aucune
+-- variante présente : le clip lui-même.
  fill(function(x) return x==want or x=='neutral' or want=='neutral' and x=='calm' end)
- if #list==0 then fill(function(x) return x=='neutral' end) end
  if #list==0 then return id end
  local last=s.lastPick[id]
  if #list>1 and last then for k=1,#list do if list[k]==last then table.remove(list,k); break end end end

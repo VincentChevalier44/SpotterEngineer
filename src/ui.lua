@@ -8,7 +8,36 @@ local Config=require('src/config')
 local L=require('src/lang')
 local Layout=require('src/bridge_layout')
 local U=require('src/util')
+local Engineer=require('src/engineer')
+local Overlays=require('src/overlays')
+local Editor=require('src/editor')
 local M={}
+-- Textes refaits seulement quand une valeur change (aucune chaîne neuve par image) : une case par identifiant, format
+-- et jusqu'à sept valeurs (comme les overlays). Un texte de la langue passe par son format ou ses valeurs. str : une
+-- valeur quelconque écrite par tostring.
+local texts={}
+local function fmt(id,f,a,b,c,d,e,g,h)
+ local m=texts[id]; if not m then m={}; texts[id]=m end
+ if m.f~=f or m.a~=a or m.b~=b or m.c~=c or m.d~=d or m.e~=e or m.g~=g or m.h~=h then
+  m.f,m.a,m.b,m.c,m.d,m.e,m.g,m.h=f,a,b,c,d,e,g,h; m.s=string.format(f,a,b,c,d,e,g,h)
+ end
+ return m.s
+end
+local function str(id,v)
+ local m=texts[id]; if not m then m={}; texts[id]=m end
+ if m.s==nil or m.a~=v then m.a=v; m.s=tostring(v) end
+ return m.s
+end
+-- Identifiants préfixés (« tab_home », « sec_fuel »…), faits une fois par préfixe et par nom.
+local ids={}
+local function idOf(prefix,name)
+ local t=ids[prefix]; if not t then t={}; ids[prefix]=t end
+ local s=t[name]; if not s then s=prefix..name; t[name]=s end
+ return s
+end
+-- « Bureau n » dans la langue affichée (format de la langue : refait quand elle change).
+local function desktopName(n) return fmt(idOf('desk_',n),L.t.ovui.desktopN,n) end
+local EMPTY={}
 function M.new() return {tab='home',section={},scroll={},heights={},fonts=false,confirmReset=-1e9} end
 local function modifiedIn(app,keys) local n=0; for _,k in ipairs(keys) do local s=Config.index[k]; if s and app.cfg[k]~=s[2] then n=n+1 end end; return n end
 local function resetKeys(app,keys) for _,k in ipairs(keys) do local s=Config.index[k]; if s then app.set(k,s[2]) end end end
@@ -31,7 +60,7 @@ local function txt(group,key) local t=L.t[group]; return t and t[key] or key end
 function M.linkChip(link)
  local kind=link.state=='connected' and 'g' or (link.state=='absent' or link.state=='version' or link.state=='nobridge') and 'r' or 'a'
  local text=txt('link',link.state)
- if link.state=='suspended' and link.reason~='' then text=text..' · '..(L.t.reason[link.reason] or link.reason) end
+ if link.state=='suspended' and link.reason~='' then text=fmt('linkChip','%s · %s',text,L.t.reason[link.reason] or link.reason) end
  return text,kind
 end
 -- Libellé d'un réglage : table des clés, sinon réglage d'un overlay (suffixe : Show, Scale, Background…).
@@ -42,20 +71,34 @@ local function labelOf(key)
  return suffix and L.t.okeys[suffix] or {key,''}
 end
 -- Position d'un overlay ou du bouton d'édition en jeu (X ou Y) : bornes de l'écran, -1 = automatique.
-local function positionAxis(key) local o,axis=key:match('^(%l+)([XY])$'); if o and (Config.index[o..'Show'] or o=='editor') then return axis end return nil end
-local function valueText(key,v)
- local s=Config.index[key]
- if positionAxis(key) and v<0 then return L.t.ovui.auto end
- if type(v)=='number' and (key:match('Volume$') or key=='volume' or key=='duckLevel' or key:match('Opacity$') or key:match('Content$')) then
-  return string.format('%d %%',math.floor(v*100+0.5))
+-- Réponse gardée par clé (false : pas une position) ; o : overlay ou « editor ».
+local axes,axisOwner={},{}
+local function positionAxis(key)
+ local a=axes[key]
+ if a==nil then
+  local o,axis=key:match('^(%l+)([XY])$')
+  a=o and (Config.index[o..'Show'] or o=='editor') and axis or false
+  axes[key]=a; axisOwner[key]=a and o or false
  end
- if type(v)=='number' and key:match('Scale$') then return U.fixed(v,2,L.mark())..'×' end
- if type(v)=='number' then
+ return a or nil,axisOwner[key] or nil
+end
+-- Texte de la valeur, refait seulement quand la valeur ou la langue changent (une case par réglage).
+local values={}
+local function valueText(key,v)
+ local m=values[key]; if not m then m={}; values[key]=m end
+ if m.v==v and m.lang==L.lang then return m.s end
+ m.v=v; m.lang=L.lang
+ local s=Config.index[key]
+ if positionAxis(key) and v<0 then m.s=L.t.ovui.auto
+ elseif type(v)=='number' and (key:match('Volume$') or key=='volume' or key=='duckLevel' or key:match('Opacity$') or key:match('Content$')) then
+  m.s=string.format('%d %%',math.floor(v*100+0.5))
+ elseif type(v)=='number' and key:match('Scale$') then m.s=U.fixed(v,2,L.mark())..'×'
+ elseif type(v)=='number' then
   local step=s[5] or 1
   local dec=step>=1 and 0 or step>=0.1 and 1 or step>=0.01 and 2 or 3
-  return U.fixed(v,dec,L.mark())
- end
- return tostring(v)
+  m.s=U.fixed(v,dec,L.mark())
+ else m.s=tostring(v) end
+ return m.s
 end
 -- Tables et identifiants de chaque ligne faits une fois (par libellé, par langue) : rien n'est alloué à chaque image.
 local rowOpts=setmetatable({},{__mode='k'})
@@ -73,7 +116,9 @@ local function row(app,key,x,y,w)
   if label[2]~='' then opts=rowOpts[label]; if not opts then opts={note=label[2]}; rowOpts[label]=opts end end
   local h=W.toggleHeight(opts)
   if W.visible(y,h) then
-   local clicked,right=W.toggle(rowId(key),label[1],x,y,w,v,label[2],false,modified,opts)
+   -- Description en deuxième ligne : en infobulle seulement si elle y est coupée (jamais deux fois le même texte).
+   local tip=opts and W.width(label[2],11)>w-62 and label[2] or nil
+   local clicked,right=W.toggle(rowId(key),label[1],x,y,w,v,tip,false,modified,opts)
    if clicked then app.set(key,not v) elseif right then app.set(key,s[2]) end
   end
   return h
@@ -101,8 +146,15 @@ local function row(app,key,x,y,w)
   W.cell(label[1],x+(modified and 14 or 2),y+5,w*0.6,12,c.body)
   W.right(valueText(key,v),x+w-2,y+5,12,modified and c.cyanText or c.text,'mono')
   local lo,hi=s[3],s[4]
-  local axis=positionAxis(key)
-  if axis then local sc=app.screen and app.screen(); hi=sc and math.floor(axis=='X' and sc.x or sc.y) or Config.screenDefault[axis=='X' and 'x' or 'y'] end
+  local axis,owner=positionAxis(key)
+  if axis then
+   -- Borne : l'écran moins la taille de l'overlay (ou du bouton d'édition), comme le placement en jeu.
+   local sc=app.screen and app.screen()
+   local full=sc and math.floor(axis=='X' and sc.x or sc.y) or Config.screenDefault[axis=='X' and 'x' or 'y']
+   local ow,oh
+   if owner=='editor' then ow,oh=Editor.LW,Editor.LH else ow,oh=Overlays.size(owner,cfg) end
+   hi=math.max(0,math.floor(full-(axis=='X' and ow or oh)))
+  end
   local nv,right=W.slider(rowId(key),x+2,y+24,w-4,math.min(v,hi),lo,hi,s[5],label[2]~='' and label[2] or nil,s[2])
   if nv then app.set(key,nv) elseif right then app.set(key,s[2]) end
   W.rect(x,y+h-1,w,1,c.ruleSoft)
@@ -120,26 +172,26 @@ local function linkPanel(app,x,y,w)
  local why=L.t.linkWhy[link.state] or L.t.reason[link.reason] or (link.reason~='' and link.reason) or L.t.linkWhy.other
  W.paragraph(why,x+16,y+36,w-32,12,c.muted)
  local rel=link.remoteRelease~='' and link.remoteRelease or link.release
- W.text(rel~='' and string.format(L.t.home.release,rel,link.remoteVersion>0 and link.remoteVersion or Layout.version) or L.t.home.noRelease,x+16,y+74,11,c.label,'mono')
+ W.text(rel~='' and fmt('homeRelease',L.t.home.release,rel,link.remoteVersion>0 and link.remoteVersion or Layout.version) or L.t.home.noRelease,x+16,y+74,11,c.label,'mono')
  return 96
 end
 local function tile(app,id,key,title,desc,x,y,w)
  local on=app.cfg[key]
- local clicked=W.tile('tile_'..id,title,on and 'ON' or 'OFF',on and 'g' or 'n',desc,x,y,w,70,on)
+ local clicked=W.tile(idOf('tile_',id),title,on and 'ON' or 'OFF',on and 'g' or 'n',desc,x,y,w,70,on)
  if clicked then app.set(key,not on) end
 end
 -- Clips manquants (avertissement) et essai de la voix : page Accueil et page Radio et voix.
 local function missingClips(app,x,y,w)
  local missing=(app.voiceTotal or 0)-(app.voicePresent or 0)
- if missing>0 then y=y+W.message(string.format(L.t.home.missing,missing),x,y,w,'wn')+6 end
+ if missing>0 then y=y+W.message(fmt('missing',L.t.home.missing,missing),x,y,w,'wn')+6 end
  return y
 end
 local function voiceTest(app,x,y,prefix)
  if W.visible(y,26) then
   W.label(L.t.home.test,x,y+6)
   local lw=W.labelWidth(L.t.home.test)+14
-  if W.button(prefix..'test_spotter',L.t.home.testSpotter,x+lw,y,120,26) then app.test('spotter') end
-  if W.button(prefix..'test_engineer',L.t.home.testEngineer,x+lw+130,y,120,26) then app.test('engineer') end
+  if W.button(idOf(prefix,'test_spotter'),L.t.home.testSpotter,x+lw,y,120,26) then app.test('spotter') end
+  if W.button(idOf(prefix,'test_engineer'),L.t.home.testEngineer,x+lw+130,y,120,26) then app.test('engineer') end
  end
 end
 -- Mise à jour depuis GitHub (src/update.lua), en tête de l'onglet Diagnostic (comme AdvancedIA ; l'en-tête porte le
@@ -168,11 +220,18 @@ local function updateText(app,u,view)
  if (u.detail or '')~='' and (view=='errWrite' or view=='errHash' or view=='errNet') then text=text..string.format(U2.detail,u.detail) end
  return text
 end
+-- Bouton d'action de la mise à jour, à la suite des précédents (fonction de module : aucune fermeture par image) ;
+-- renvoie l'abscisse du suivant.
+local function updButton(app,id,label,action,style,bx,y)
+ local bw=math.max(120,W.width(label,12,'cond')+28)
+ if W.button(id,label,bx,y,bw,26,false,nil,style) then app.updateAct(action) end
+ return bx+bw+10
+end
 local function updateBlock(app,x,y,w)
  local U2=L.t.upd; local u,port=app.updater,app.updatePort
  if not u or not port then return y end
  local c=W.colors()
- W.heading(U2.heading,x,y,w,string.format(U2.installed,app.version or '?')); y=y+30
+ W.heading(U2.heading,x,y,w,fmt('updInstalled',U2.installed,app.version or '?')); y=y+30
  if not port.ready then return y+W.message(U2.unavailable,x,y,w,'mut')+8 end
  local Update=require('src/update')
  local view=Update.view(u,app.updateStopped)
@@ -182,23 +241,18 @@ local function updateBlock(app,x,y,w)
  y=y+W.message(updateText(app,u,view),x,y,w,kind)+6
  local r=u.release
  if r and Update.offered(u) then
-  W.text(string.format(U2.availableFull,r.version,r.published or ''),x,y,12,c.cyanText,'cond'); y=y+18
+  W.text(fmt('updAvailable',U2.availableFull,r.version,r.published or ''),x,y,12,c.cyanText,'cond'); y=y+18
   for k=1,math.min(UPDATE_NOTES,#(r.notes or {})) do if r.notes[k]~='' then y=y+W.paragraph(r.notes[k],x+8,y,w-8,11,c.muted)+2 end end
   y=y+4
  end
  -- Actions : une seule ligne de boutons.
  local bx=x
- local function button(id,label,action,style)
-  local bw=math.max(120,W.width(label,12,'cond')+28)
-  if W.button(id,label,bx,y,bw,26,false,nil,style) then app.updateAct(action) end
-  bx=bx+bw+10
- end
- if Update.offered(u) and view~='aaiOld' and view~='aaiNewer' and view~='aaiMissing' then button('upd_install',U2.button,'install',not app.updateStopped and 'disabled' or nil) end
- if Update.cancelable[u.phase] and u.phase~='available' then button('upd_cancel',U2.cancel,'cancel') end
+ if Update.offered(u) and view~='aaiOld' and view~='aaiNewer' and view~='aaiMissing' then bx=updButton(app,'upd_install',U2.button,'install',not app.updateStopped and 'disabled' or nil,bx,y) end
+ if Update.cancelable[u.phase] and u.phase~='available' then bx=updButton(app,'upd_cancel',U2.cancel,'cancel',nil,bx,y) end
  if not Update.busy(u) then
-  button('upd_check',(view:sub(1,3)=='err' or view:sub(1,3)=='aai') and U2.retry or U2.check,'check')
-  if r then button('upd_notes',U2.notes,'notes') end
-  if u.previous then button('upd_rollback',string.format(U2.rollback,u.previous),'rollback',not app.updateStopped and 'disabled' or nil) end
+  bx=updButton(app,'upd_check',(view:sub(1,3)=='err' or view:sub(1,3)=='aai') and U2.retry or U2.check,'check',nil,bx,y)
+  if r then bx=updButton(app,'upd_notes',U2.notes,'notes',nil,bx,y) end
+  if u.previous then updButton(app,'upd_rollback',fmt('updRollback',U2.rollback,u.previous),'rollback',not app.updateStopped and 'disabled' or nil,bx,y) end
  end
  y=y+36
  y=y+row(app,'updateCheck',x,y,w)
@@ -223,7 +277,7 @@ local function home(app,x,y,w)
   W.dotChip(all and L.t.home.lockedState or L.t.home.editState,x+bw+12,y+8,all and 'n' or 'a')
   y=y+46
  end
- W.heading(L.t.home.voices,x,y,w,string.format(L.t.home.voicesOf,app.voicePresent or 0,app.voiceTotal or 0)); y=y+30
+ W.heading(L.t.home.voices,x,y,w,fmt('voicesOf',L.t.home.voicesOf,app.voicePresent or 0,app.voiceTotal or 0)); y=y+30
  -- Volumes et son de la voiture pendant la radio : seulement dans l'onglet Radio (demande du pilote, 15/11/2026).
  y=missingClips(app,x,y+8,w)
  y=y+W.message(L.t.home.silent,x,y,w,'mut')+10
@@ -242,9 +296,9 @@ local function desktopPanel(app,x,y,w)
   local bx=x+(n-1)*(tw+10); local on=n==d
   W.rect(bx,y,tw,46,on and c.select or c.block)
   if on then W.frameRect(bx,y,tw,46,c.cyan) end
-  W.text(W.upper(string.format(O.desktopN,n)),bx+10,y+6,13,on and c.cyanText or c.soft,'cond')
+  W.text(W.upper(desktopName(n)),bx+10,y+6,13,on and c.cyanText or c.soft,'cond')
   local k=counts[n] or -1
-  W.text(k<0 and O.desktopEmpty or string.format(O.desktopShown,k),bx+10,y+25,11,c.label,'body')
+  W.text(k<0 and O.desktopEmpty or fmt(idOf('deskShown_',n),O.desktopShown,k),bx+10,y+25,11,c.label,'body')
  end
  y=y+56
  local bw=(w-10)/2
@@ -252,7 +306,52 @@ local function desktopPanel(app,x,y,w)
  if W.button('desk_clear',O.clearDesk,x+bw+10,y,bw,28) then app.clearDesktop() end
  return y+38
 end
--- Résumé du plan (page Stratégie).
+-- Résumé du plan (page Stratégie), avec les valeurs et les mots de l'overlay Stratégie : perte au tour sur des pneus
+-- neufs maintenant et au tour d'arrêt ; perte aux stands et carburant en tours (Engineer.fuelStatus : marge déduite, à
+-- l'arrêt prévu ou à l'arrivée), sur la ligne suivante (les deux ensemble dépassent le volet en français). Lignes
+-- refaites seulement quand une valeur montrée (arrondie) ou la langue change.
+local summary={}
+local function round(v,dec) return v and math.floor(v*10^dec+0.5) or false end
+local SEP='   ·   '
+local function summaryLines(app,t,plan,o,mark)
+ local m=summary
+ local fs=Engineer.fuelStatus(app.engineer,app.F,app.cfg)
+ local w1,w2=plan.window and plan.window[1] or false,plan.window and plan.window[2] or false
+ local a,b,l,d=round(plan.degNow or 0,2),round(plan.degAtStop or 0,2),round(t.loss or 0,1),fs and round(fs.delta,1) or false
+ if m.lang~=L.lang or m.opt~=(plan.optimal or false) or m.w1~=w1 or m.w2~=w2 or m.stops~=plan.stops then
+  m.lang=L.lang; m.opt=plan.optimal or false; m.w1=w1; m.w2=w2; m.stops=plan.stops; m.a=nil
+  if plan.optimal and w1 then
+   m.line1=string.format('%s %s'..SEP..'%s T%d'..SEP..'%s %d',o.window,U.lapRange(w1,w2),o.optimal,plan.optimal,o.stops,plan.stops)
+  else m.line1=o.noStop end
+ end
+ if m.a~=a or m.b~=b or m.l~=l or m.d~=d or m.lang2~=L.lang then
+  m.a,m.b,m.l,m.d,m.lang2=a,b,l,d,L.lang
+  m.line2=string.format('%s +%s → +%s s %s',o.deg,U.fixed(a/100,2,mark),U.fixed(b/100,2,mark),o.vsNew)
+  local line=string.format('%s %s s',o.pitLoss,U.fixed(l/10,1,mark))
+  if d then line=line..SEP..string.format('%s %s %s',o.fuel,U.gap(d/10,1,mark),o.laps) end
+  m.lineLoss=line
+ end
+ -- Ressortie prévue et duels (comme l'overlay Stratégie).
+ local r=t.rejoin; local du=t.duel
+ local pos=r and r.position or false
+ local uc,oc,th=du and (du.undercut and 1 or 0) or false,du and (du.overcut and 1 or 0) or false,du and du.threat and true or false
+ if m.lang3~=L.lang or m.pos~=pos or m.uc~=uc or m.oc~=oc or m.th~=th then
+  m.lang3=L.lang; m.pos=pos; m.uc=uc; m.oc=oc; m.th=th
+  local line=pos and string.format('%s %s',o.rejoin,string.format(o.position,pos)) or ''
+  if du then
+   local duels=string.format('%s %s'..SEP..'%s %s',o.undercut,du.undercut and o.possible or o.no,o.overcut,du.overcut and o.possible or o.no)
+   if th then duels=duels..SEP..o.threat end
+   line=line~='' and line..SEP..duels or duels
+  end
+  m.line3=line
+ end
+ return m.line1,m.line2,m.lineLoss,m.line3
+end
+-- Lignes du résumé (tests : mêmes valeurs que l'overlay Stratégie).
+function M.planLines(app)
+ local t=app.engineer.strategist
+ return summaryLines(app,t,t.plan,L.t.ov,L.mark())
+end
 local function planSummary(app,x,y,w)
  local c=W.colors(); local t=app.engineer and app.engineer.strategist; local plan=t and t.plan
  local o=L.t.ov
@@ -261,25 +360,11 @@ local function planSummary(app,x,y,w)
   y=y+W.message(plan and (o.reasons[plan.reason] or plan.reason) or o.waitingLink,x,y,w,'mut')+10
   return y
  end
- local line
- if plan.optimal then
-  local win=U.lapRange(plan.window[1],plan.window[2])
-  line=string.format('%s %s   ·   %s T%d   ·   %s %d',o.window,win,o.optimal,plan.optimal,o.stops,plan.stops)
- else line=o.noStop end
- W.text(line,x,y,14,c.text,'cond'); y=y+24
- local mark=L.mark()
- W.text(string.format('%s %s s%s   ·   %s %s s   ·   %s %s L',o.deg,U.fixed(plan.degNow or 0,2,mark),o.perLap,o.pitLoss,U.fixed(t.loss or 0,1,mark),o.fuel,U.gap(plan.fuelSpare or 0,1,mark)),x,y,12,c.muted,'mono')
- y=y+20
- -- Ressortie prévue et duels (comme l'overlay Stratégie).
- local r=t.rejoin; local du=t.duel
- local parts={}
- if r then parts[#parts+1]=string.format('%s %s',o.rejoin,string.format(o.position,r.position)) end
- if du then
-  parts[#parts+1]=string.format('%s %s',o.undercut,du.undercut and o.possible or o.no)
-  parts[#parts+1]=string.format('%s %s',o.overcut,du.overcut and o.possible or o.no)
-  if du.threat then parts[#parts+1]=o.threat end
- end
- if #parts>0 then W.text(table.concat(parts,'   ·   '),x,y,12,c.muted,'mono'); y=y+20 end
+ local line1,line2,lineLoss,line3=summaryLines(app,t,plan,o,L.mark())
+ W.text(line1,x,y,14,c.text,'cond'); y=y+24
+ W.text(line2,x,y,12,c.muted,'mono'); y=y+20
+ W.text(lineLoss,x,y,12,c.muted,'mono'); y=y+20
+ if line3~='' then W.text(line3,x,y,12,c.muted,'mono'); y=y+20 end
  return y+10
 end
 local function radioLog(app,x,y,w)
@@ -299,33 +384,43 @@ local function radioLog(app,x,y,w)
  end
  return y+10
 end
+-- Lignes du diagnostic : tables gardées d'une image à l'autre (libellé, valeur), textes refaits quand ils changent.
+local diagRows={}
+local function diagRow(n,label,value)
+ n=n+1
+ local r=diagRows[n]; if not r then r={}; diagRows[n]=r end
+ r[1]=label; r[2]=value
+ return n
+end
 local function diag(app,x,y,w)
  local c=W.colors(); local link=app.link; local d=link.d; local D=L.t.diag
- local lines={
-  {D.state,link.state..(link.reason~='' and (' · '..link.reason) or '')},
-  {D.beat,tostring(link.lastBeat)},{D.release,(link.remoteRelease~='' and link.remoteRelease or link.release)..' · v'..tostring(link.remoteVersion)},
- }
+ local n=0
+ n=diagRow(n,D.state,link.reason~='' and fmt('dState','%s · %s',link.state,link.reason) or link.state)
+ n=diagRow(n,D.beat,str('dBeat',link.lastBeat))
+ n=diagRow(n,D.release,fmt('dRelease','%s · v%s',link.remoteRelease~='' and link.remoteRelease or link.release,str('dRemoteV',link.remoteVersion)))
  if d then
-  lines[#lines+1]={D.session,string.format(D.sessionFmt,d.session,d.sessionType,d.profile)}
-  lines[#lines+1]={D.player,string.format(D.playerFmt,d.player,d.carCount)}
-  lines[#lines+1]={D.panel,string.format('%s / %s · %s',d.panelDecided,d.panelKind,d.panelTitle)}
+  n=diagRow(n,D.session,fmt('dSession',D.sessionFmt,d.session,d.sessionType,d.profile))
+  n=diagRow(n,D.player,fmt('dPlayer',D.playerFmt,d.player,d.carCount))
+  n=diagRow(n,D.panel,fmt('dPanel','%s / %s · %s',d.panelDecided,d.panelKind,d.panelTitle))
  end
  local t=app.engineer and app.engineer.strategist
  if t and t.model then
   local m=t.model
-  lines[#lines+1]={D.model,string.format(D.modelFmt,m.base,m.fuelPerLap,m.kmF,m.kmR,m.gripK,m.degLinear,m.pitLane)}
-  lines[#lines+1]={D.cost,string.format('%.2f ms · %s',t.costMs or 0,t.status or '')}
+  n=diagRow(n,D.model,fmt('dModel',D.modelFmt,m.base,m.fuelPerLap,m.kmF,m.kmR,m.gripK,m.degLinear,m.pitLane))
+  n=diagRow(n,D.cost,fmt('dCost','%.2f ms · %s',t.costMs or 0,t.status or ''))
  end
- lines[#lines+1]={D.radio,string.format(D.radioFmt,#app.voice.queue,app.voicePresent or 0,app.radioMuted and L.t.ui.mutedChip or 'OK')}
- lines[#lines+1]={D.bridge,app.bridgeWhy and tostring(app.bridgeWhy) or 'ac.connect OK'}
- lines[#lines+1]={D.errors,string.format('%d%s',app.errors and app.errors.count or 0,app.errors and app.errors.last~='' and (' · '..app.errors.last) or '')}
- lines[#lines+1]={D.duck,string.format('%.0f %%',(app.duckLevel and app.duckLevel() or 1)*100)}
- lines[#lines+1]={D.fonts,app.fontDir and 'Barlow / JetBrains Mono' or 'Segoe UI / Consolas'}
- lines[#lines+1]={D.desktop,app.desktopAvailable and string.format(D.desktopFmt,app.desktop or 1,Config.desktopCount) or D.desktopUnread}
- lines[#lines+1]={D.settings,string.format(D.settingsFmt,Config.version,#Config.schema)}
+ n=diagRow(n,D.radio,fmt('dRadio',D.radioFmt,#app.voice.queue,app.voicePresent or 0,app.radioMuted and L.t.ui.mutedChip or 'OK'))
+ n=diagRow(n,D.bridge,app.bridgeWhy and str('dBridge',app.bridgeWhy) or 'ac.connect OK')
+ local last=app.errors and app.errors.last or ''
+ n=diagRow(n,D.errors,last~='' and fmt('dErrors','%d · %s',app.errors.count or 0,last) or fmt('dErrors0','%d',app.errors and app.errors.count or 0))
+ n=diagRow(n,D.duck,fmt('dDuck','%.0f %%',(app.duckLevel and app.duckLevel() or 1)*100))
+ n=diagRow(n,D.fonts,app.fontDir and 'Barlow / JetBrains Mono' or 'Segoe UI / Consolas')
+ n=diagRow(n,D.desktop,app.desktopAvailable and fmt('dDesktop',D.desktopFmt,app.desktop or 1,Config.desktopCount) or D.desktopUnread)
+ n=diagRow(n,D.settings,fmt('dSettings',D.settingsFmt,Config.version,#Config.schema))
  y=updateBlock(app,x,y,w)+6
  W.heading(D.title,x,y,w); y=y+30
- for _,l in ipairs(lines) do
+ for i=1,n do
+  local l=diagRows[i]
   if W.visible(y,18) then W.text(W.upper(l[1]),x,y+1,11,c.label,'label'); W.cell(l[2],x+130,y,w-130,12,c.text,'mono') end
   y=y+20
  end
@@ -369,7 +464,7 @@ function CUSTOM.editor(app,x,y,w)
   if W.button('ed_home',O.editorHome,x+bw+10,y,bw,28,false,nil,(cfg.editorX<0 and cfg.editorY<0) and 'disabled' or nil) then app.set('editorX',-1); app.set('editorY',-1) end
  end
  y=y+38
- local where=(cfg.editorX<0 and cfg.editorY<0) and O.editorAt or string.format(O.editorMoved,math.max(0,cfg.editorX),math.max(0,cfg.editorY))
+ local where=(cfg.editorX<0 and cfg.editorY<0) and O.editorAt or fmt('editorMoved',O.editorMoved,math.max(0,cfg.editorX),math.max(0,cfg.editorY))
  return y+W.message(where,x,y,w,'mut')+6
 end
 function CUSTOM.overlayActions(app,x,y,w)
@@ -387,11 +482,12 @@ function CUSTOM.overlayActions(app,x,y,w)
 end
 function CUSTOM.overlay(app,x,y,w,sec)
  local O=L.t.ovui; local o=sec.overlay
- local locked=app.cfg[o..'Locked']
+ local key=idOf(o,'Locked')
+ local locked=app.cfg[key]
  if W.visible(y,28) then
   local bw=(w-10)/2
-  if W.button('ov_center_'..o,O.recenter,x,y,bw,28) then app.recenter(o) end
-  if W.button('ov_lock_'..o,locked and O.unlock or O.lock,x+bw+10,y,bw,28,not locked) then app.set(o..'Locked',not locked) end
+  if W.button(idOf('ov_center_',o),O.recenter,x,y,bw,28) then app.recenter(o) end
+  if W.button(idOf('ov_lock_',o),locked and O.unlock or O.lock,x+bw+10,y,bw,28,not locked) then app.set(key,not locked) end
  end
  y=y+38
  if not locked then y=y+W.message(O.howto,x,y,w,'ok')+6 end
@@ -404,10 +500,8 @@ local function tabs(app,v,fw)
  for _,tab in ipairs(Config.tabs) do
   local label=W.upper(L.t.nav[tab])
   local w=W.width(label,14,'display')+24
-  local id='tab_'..tab
-  local clicked,hover,pressed=W.hit(id,tx,48,w,34)
+  local clicked,hover,pressed=W.hit(idOf('tab_',tab),tx,48,w,34)
   local cur=v.tab==tab
-  W.frame().active[id]=cur
   local fill=cur and c.cyan or pressed and c.control or hover and c.block or nil
   if fill then W.quad(tx+8,48,tx+w+8,48,tx+w,82,tx,82,fill) end
   W.text(label,tx+12,56,14,cur and c.ink or hover and c.text or c.muted,'display')
@@ -424,19 +518,22 @@ local function column(app,v,tab,x,top,w,bottom)
  local c=W.colors()
  W.panel(x,top,w,bottom-top)
  local on,total=0,0
- for _,sec in ipairs(Config.shownOf(tab,app.has)) do if sec.master then total=total+1; if app.cfg[sec.master] then on=on+1 end end end
+ -- Sections montrées comptées sur place (Config.shown, comme Config.shownOf, sans liste neuve à chaque image).
+ for _,sec in ipairs(Config.sectionsOf[tab] or EMPTY) do
+  if sec.master and Config.shown(sec,app.has) then total=total+1; if app.cfg[sec.master] then on=on+1 end end
+ end
  local role=Config.roles[tab]
  local roleOn=not role or app.cfg[role]==true
- W.label(tab=='overlays' and string.format(L.t.ovui.desktopN,app.desktop or 1) or L.t.nav[tab],x+10,top+10,c.soft)
- local count=string.format(L.t.ui.sectionsOn,on,total)
+ W.label(tab=='overlays' and desktopName(app.desktop or 1) or L.t.nav[tab],x+10,top+10,c.soft)
+ local count=fmt('sectionsOn',L.t.ui.sectionsOn,on,total)
  if role then
   W.right(count,x+w-48,top+10,11,c.label,'mono')
   local t=L.t.keys[role]
-  if W.switch('role_'..tab,x+w-38,top+8,roleOn,t and (t[1]..' · '..t[2])) then app.set(role,not roleOn) end
+  if W.switch(idOf('role_',tab),x+w-38,top+8,roleOn,t and fmt(idOf('roleTip_',tab),'%s · %s',t[1],t[2])) then app.set(role,not roleOn) end
  else W.right(count,x+w-10,top+10,11,c.label,'mono') end
  W.rect(x,top+29,w,1,c.ruleHead)
  local listTop=top+30; local height=bottom-listTop-4
- local key='nav_'..tab
+ local key=idOf('nav_',tab)
  local offset=W.scroll(v.scroll,key,x,listTop,w,height,v.heights[key] or 0)
  W.clip(x,listTop,w,height)
  local y=listTop+2-offset
@@ -456,8 +553,8 @@ local function column(app,v,tab,x,top,w,bottom)
      -- Nom court dans la colonne quand le titre complet n'y tient pas.
      local short=L.t.sec[sec.id] and L.t.sec[sec.id][3]
      local name=short or secText(sec)
-     if W.nav('sec_'..sec.id,name,x,y,w,cur==sec,not secOn or not roleOn,n>0 and tostring(n) or '',nil,28) then v.section[tab]=sec.id end
-     if sec.master and W.switch('sec_sw_'..sec.id,x+w-38,y+6,secOn) then app.set(sec.master,not secOn) end
+     if W.nav(idOf('sec_',sec.id),name,x,y,w,cur==sec,not secOn or not roleOn,n>0 and str(idOf('secN_',sec.id),n) or '',nil,28) then v.section[tab]=sec.id end
+     if sec.master and W.switch(idOf('sec_sw_',sec.id),x+w-38,y+6,secOn) then app.set(sec.master,not secOn) end
     end
     if shown then y=y+28 end
    end
@@ -482,7 +579,7 @@ local function pane(app,v,tab,sec,x,top,w,bottom)
  local rw=0
  if n>0 then
   rw=math.max(130,W.width(W.upper(L.t.ui.reset),13,'display')+34)
-  if W.button('reset_'..sec.id,L.t.ui.reset,x+w-14-rw,top+9,rw,28,false,L.t.ui.resetTip,'outline') then resetKeys(app,keys) end
+  if W.button(idOf('reset_',sec.id),L.t.ui.reset,x+w-14-rw,top+9,rw,28,false,L.t.ui.resetTip,'outline') then resetKeys(app,keys) end
  end
  local limit=x+w-14-(rw>0 and rw+10 or 0)
  local state=sec.master and (on and L.t.ui.active or L.t.ui.inactive) or L.t.ui.always
@@ -490,7 +587,7 @@ local function pane(app,v,tab,sec,x,top,w,bottom)
  -- Étiquette « BUREAU n » : seulement sur les sections propres au bureau (bouton d'édition et évitement de SuperHUD :
  -- communs à tous les bureaux ; relecture du 15/11/2026).
  local scope=tab=='overlays' and sec.id~='hotkeys' and sec.id~='desktops' and sec.id~='editor' and sec.id~='superhudAvoid'
-  and string.format(L.t.ovui.desktopN,app.desktop or 1) or nil
+  and desktopName(app.desktop or 1) or nil
  local chipsW=W.chipWidth(state)+10+(scope and W.chipWidth(scope)+6 or 0)+(sec.master and 40 or 0)
  local upper=W.upper(title)
  local room=math.max(40,limit-ix-10-chipsW)
@@ -501,17 +598,17 @@ local function pane(app,v,tab,sec,x,top,w,bottom)
  cx=cx+W.chip(state,cx,top+14,stateKind)+10
  if sec.master then
   local t=labelOf(sec.master)
-  if W.switch('pane_sw_'..sec.id,cx,top+15,on,t[2]~='' and t[2] or t[1]) then app.set(sec.master,not on) end
+  if W.switch(idOf('pane_sw_',sec.id),cx,top+15,on,t[2]~='' and t[2] or t[1]) then app.set(sec.master,not on) end
  end
  local y=top+44
  local dh=W.paragraph(desc,ix,y,iw,12,c.label)
- if n>0 then dh=dh+W.paragraph(string.format(n==1 and L.t.ui.modifiedOne or L.t.ui.modifiedMany,n),ix,y+dh,iw,12,c.cyanText) end
+ if n>0 then dh=dh+W.paragraph(fmt('modified',n==1 and L.t.ui.modifiedOne or L.t.ui.modifiedMany,n),ix,y+dh,iw,12,c.cyanText) end
  y=y+dh+8
- if not roleOn then y=y+W.message(string.format(L.t.ui.roleOff,L.t.nav[tab]),ix,y,iw,'wn')+6
+ if not roleOn then y=y+W.message(fmt('roleOff',L.t.ui.roleOff,L.t.nav[tab]),ix,y,iw,'wn')+6
  elseif not on then y=y+W.message(sec.overlay and L.t.ui.overlayOff or tab=='overlays' and L.t.ui.overlaysOff or L.t.ui.sectionOff,ix,y,iw,'wn')+6 end
  W.rect(ix,y,iw,1,c.ruleHead); y=y+8
  local height=bottom-8-y
- local key='pane_'..sec.id
+ local key=idOf('pane_',sec.id)
  local offset=W.scroll(v.scroll,key,ix,y,iw+8,height,v.heights[key] or 0)
  W.clip(ix,y,iw+8,height)
  local cy=y-offset; local from=cy
@@ -539,8 +636,13 @@ local function updateHeader(app,v,x,limit)
  local Update=require('src/update')
  local view=u and port and port.ready and Update.view(u,app.updateStopped) or nil
  local offered=view and Update.offered(u) and u.release
- -- « v1.3.8 », mais « Beta 2.0.0 » tel quel (jamais « vBeta 2.0.0 »).
- local version=tostring(app.version or '?'); if version:match('^%d') then version='v'..version end
+ -- « v1.3.8 », mais « Beta 2.0.0 » tel quel (jamais « vBeta 2.0.0 ») ; refait seulement quand la version change.
+ if v.versionOf~=app.version or not v.versionText then
+  v.versionOf=app.version
+  local version=tostring(app.version or '?'); if version:match('^%d') then version='v'..version end
+  v.versionText=version
+ end
+ local version=v.versionText
  local vw=W.width(version,11,'mono')+10
  W.frameRect(x,15,vw,18,offered and c.cyan or c.rule); W.text(version,x+5,17,11,offered and c.cyanText or c.label,'mono')
  x=x+vw+8
@@ -610,7 +712,7 @@ function M.draw(v,app)
  if app.radioMuted then local mw=W.dotChipWidth(L.t.ui.mutedChip); left=left-mw-8; W.dotChip(L.t.ui.mutedChip,left,15,'r') end
  -- Bureau, puis le rôle de l'app : chacun seulement s'il tient avant la partie droite (fenêtre étroite).
  do
-  local label=W.upper(string.format(L.t.ovui.desktopN,app.desktop or 1))
+  local label=W.upper(desktopName(app.desktop or 1))
   local lw=W.width(label,12,'cond')+6
   if x+lw+Config.desktopCount*11<left-16 then
    W.text(label,x,16,12,c.cyanText,'cond')
@@ -625,7 +727,7 @@ function M.draw(v,app)
   -- Accueil et Diagnostic : pleine largeur, contenu qui défile.
   local x0,cw2=16,w-32-10
   local ch=h-top-10
-  local key='page_'..v.tab
+  local key=idOf('page_',v.tab)
   local offset=v.scroll[key] or 0
   W.clip(x0,top,cw2+8,ch)
   local t0=top-offset

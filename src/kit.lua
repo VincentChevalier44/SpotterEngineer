@@ -3,8 +3,7 @@
 -- segments, curseurs avec repère du défaut. Polices livrées (fonts/, OFL) : Barlow, Barlow Condensed, JetBrains Mono ;
 -- sans elles, Segoe UI et Consolas. Canevas virtuel de W.minWidth px au minimum (réduit à l'échelle en dessous).
 local W={}
--- active : dernier état allumé de chaque commande dessinée (surbrillance vérifiable).
-local f={ox=0,oy=0,s=1,w=900,h=700,tip=nil,tipPriority=-1,fontDepth=0,clip=nil,id='spe',active={}}
+local f={ox=0,oy=0,s=1,w=900,h=700,tip=nil,tipPriority=-1,fontDepth=0,clip=nil,id='spe'}
 W.minWidth=760
 local function hex(h,a)
  local r,g,b=h:match('^#(%x%x)(%x%x)(%x%x)$')
@@ -327,8 +326,7 @@ function W.titleFit(str,x,y,w,size,low,col)
  W.cell(text,x,y+(size-s)*0.5,w,s,col or W.colors().text,'display')
  return math.min(width(text,s,'display'),w)
 end
--- Styles de bouton : primary (cyan), outline, danger, resume (rouge plein), disabled ; défaut : contrôle gris, cyan si
--- allumé.
+-- Styles de bouton : primary (cyan), outline, danger, disabled ; défaut : contrôle gris, cyan si allumé.
 local styleCache=setmetatable({},{__mode='k'})
 local function buttonStyle(style,active,hover,pressed)
  local c=W.colors()
@@ -336,7 +334,7 @@ local function buttonStyle(style,active,hover,pressed)
  if not styles then
   styles={primary={c.cyan,c.cyanHover,c.cyanActive,c.ink},default={c.control,c.controlHover,c.controlActive,c.text},
    outline={c.outline,c.outlineHover,c.outlineActive,c.cyanText,c.selectLine},danger={c.dangerBack,c.dangerBackHover,c.dangerBackActive,c.dangerText,c.dangerLine},
-   resume={c.danger,c.dangerHover,c.dangerActive,c.dangerInk},disabled={c.disabled,c.disabled,c.disabled,c.disabledText}}
+   disabled={c.disabled,c.disabled,c.disabled,c.disabledText}}
  end
  styleCache[c]=styles
  local s=styles[style] or (active and styles.primary) or styles.default
@@ -346,7 +344,6 @@ end
 -- icon (Beta 1.38, facultatif) : 'warn', triangle d'alerte devant le libellé (bouton PANIQUE de la maquette).
 function W.button(id,label,x,y,w,h,active,tip,style,icon)
  local clicked,hover,pressed,right=W.hit(id,x,y,w,h)
- f.active[id]=active==true
  if style=='disabled' then clicked=false end
  local fill,ink,edge=buttonStyle(style,active,hover,pressed)
  W.para(x,y,w,h,fill)
@@ -376,27 +373,23 @@ function W.switchShape(x,y,on,hover,disabled)
 end
 function W.switch(id,x,y,on,tip,disabled)
  local clicked,hover=W.hit(id,x-4,y-4,38,24)
- f.active[id]=on==true
  W.switchShape(x,y,on and not disabled,hover,disabled)
  W.help(tip,x-4,y-4,38,24,5)
  return clicked and not disabled
 end
 -- Ligne de réglage à interrupteur (.r, 28 px) : libellé à gauche, interrupteur à droite ; toute la ligne est cliquable.
--- Ligne d'interrupteur ; opts (facultatif, Beta 1.37) : swatch (couleur d'une pastille de 14 px devant le libellé),
--- note (deuxième ligne, discrète), forced (allumé et grisé : réglage toujours actif). Hauteur : W.toggleHeight(opts).
+-- opts (facultatif, Beta 1.37) : note (deuxième ligne, discrète). Hauteur : W.toggleHeight(opts).
 function W.toggleHeight(opts) return opts and opts.note and 42 or 28 end
 function W.toggle(id,label,x,y,w,on,tip,disabled,modified,opts)
  local c=W.colors()
  local h=W.toggleHeight(opts)
  local clicked,hover,_,right=W.hit(id,x,y,w,h)
- f.active[id]=on==true
  if hover and not disabled then W.rect(x,y,w,h-1,c.block) end
  local lx=x+2
  if modified then W.marker(lx,y+11); lx=lx+12 end
- if opts and opts.swatch then W.rect(lx,y+7,14,14,opts.swatch); lx=lx+20 end
- W.cell(label,lx,y+7,w-48-(lx-x),12,disabled and not (opts and opts.forced) and c.label or c.body)
+ W.cell(label,lx,y+7,w-48-(lx-x),12,disabled and c.label or c.body)
  if opts and opts.note then W.cell(opts.note,lx,y+24,w-48-(lx-x),11,c.label) end
- W.switchShape(x+w-32,y+6,opts and opts.forced or on and not disabled,hover,disabled)
+ W.switchShape(x+w-32,y+6,on and not disabled,hover,disabled)
  W.rect(x,y+h-1,w,1,c.ruleSoft)
  W.help(tip,x,y,w,h,5)
  return clicked and not disabled,right
@@ -423,62 +416,35 @@ function W.dotChip(str,x,y,kind)
  W.rect(x,y,w,18,s[1]); W.circle(x+9.5,y+9,3.5,s[2]); W.text(text,x+16,y+2.5,11,s[2],'cond')
  return w
 end
--- Segment (.seg) : cases égales, celle choisie en cyan. ids : un identifiant par case (profils, langues) ; sinon un seul
--- identifiant pour tout le segment : le clic choisit la case sous la souris, ou la suivante (clic sans souris).
--- Renvoie l'indice cliqué ou nil, puis le clic droit (segment à un seul identifiant).
--- Identifiants des cases d'un choix (« id_1 », « id_2 »…) : construits une fois par commande, jamais à chaque image.
-local choiceCache={}
-function W.choiceIds(id,n)
- local list=choiceCache[id]
- if not list then list={}; choiceCache[id]=list end
- for i=#list+1,n do list[i]=id..'_'..i end
- return list
-end
-function W.segment(id,labels,x,y,w,h,selected,tip,ids,tips)
+-- Segment (.seg) : cases égales, celle choisie en cyan ; un seul identifiant pour tout le segment : le clic choisit la
+-- case sous la souris, ou la suivante (clic sans souris). Renvoie l'indice cliqué ou nil, puis le clic droit.
+function W.segment(id,labels,x,y,w,h,selected,tip)
  local c=W.colors(); local n=#labels; local cw=w/n
  W.rect(x,y,w,h,c.bg)
- local picked,right
- if ids then
-  for i=1,n do
-   local cx=x+(i-1)*cw
-   local clicked,hover,pressed=W.hit(ids[i],cx,y,cw,h)
-   f.active[ids[i]]=i==selected
-   if i==selected then W.rect(cx,y,cw,h,c.cyan) elseif pressed then W.rect(cx,y,cw,h,c.controlHover) elseif hover then W.rect(cx,y,cw,h,c.control) end
-   local text=W.upper(labels[i])
-   local tw=math.min(width(text,11,'cond'),cw-6)
-   W.text(fitted(text,cw-6,11,'cond'),cx+(cw-tw)/2,y+(h-13)/2,11,i==selected and c.ink or hover and c.text or c.muted,'cond')
-   W.help(tips and tips[i] or tip,cx,y,cw,h,5)
-   if clicked then picked=i end
-  end
- else
-  local clicked,hover,pressed,rightClick=W.hit(id,x,y,w,h)
-  right=rightClick
-  local mx=hover and W.mouseX() or nil
-  local under=mx and math.floor((mx-x)/cw)+1 or 0
-  for i=1,n do
-   local cx=x+(i-1)*cw
-   if i==selected then W.rect(cx,y,cw,h,c.cyan) elseif under==i then W.rect(cx,y,cw,h,pressed and c.controlHover or c.control) end
-   local text=W.upper(labels[i])
-   local tw=math.min(width(text,11,'cond'),cw-6)
-   W.text(fitted(text,cw-6,11,'cond'),cx+(cw-tw)/2,y+(h-13)/2,11,i==selected and c.ink or under==i and c.text or c.muted,'cond')
-  end
-  W.help(tip,x,y,w,h,5)
-  if clicked then
-   local mxc=W.mouseX(); local at=math.floor((mxc-x)/cw)+1
-   picked=(at>=1 and at<=n) and at or (selected or 0)%n+1
-  end
+ local picked
+ local clicked,hover,pressed,right=W.hit(id,x,y,w,h)
+ local mx=hover and W.mouseX() or nil
+ local under=mx and math.floor((mx-x)/cw)+1 or 0
+ for i=1,n do
+  local cx=x+(i-1)*cw
+  if i==selected then W.rect(cx,y,cw,h,c.cyan) elseif under==i then W.rect(cx,y,cw,h,pressed and c.controlHover or c.control) end
+  local text=W.upper(labels[i])
+  local tw=math.min(width(text,11,'cond'),cw-6)
+  W.text(fitted(text,cw-6,11,'cond'),cx+(cw-tw)/2,y+(h-13)/2,11,i==selected and c.ink or under==i and c.text or c.muted,'cond')
  end
- local list=W.choiceIds(id,n)
- for i=1,n do f.active[list[i]]=i==selected end
+ W.help(tip,x,y,w,h,5)
+ if clicked then
+  local mxc=W.mouseX(); local at=math.floor((mxc-x)/cw)+1
+  picked=(at>=1 and at<=n) and at or (selected or 0)%n+1
+ end
  W.frameRect(x,y,w,h,c.rule)
  return picked,right
 end
 -- Tuile (.tile) : nom, puce à droite, description (la dernière ligne finie par « … » si elle ne tient pas) ; allumée
 -- (cyan foncé, cadre cyan) quand choisie.
-function W.tile(id,name,chip,chipKind,desc,x,y,w,h,pressed,tip)
+function W.tile(id,name,chip,chipKind,desc,x,y,w,h,pressed)
  local c=W.colors()
  local clicked,hover,down=W.hit(id,x,y,w,h)
- f.active[id]=pressed==true
  local fill=pressed and (hover and c.selectHover or c.select) or down and c.blockActive or hover and c.blockHover or c.block
  W.rect(x,y,w,h,fill)
  if pressed then W.frameRect(x,y,w,h,c.cyan) end
@@ -490,7 +456,6 @@ function W.tile(id,name,chip,chipKind,desc,x,y,w,h,pressed,tip)
   local n=math.min(#lines,math.max(1,math.floor((h-30)/16)))
   for i=1,n do W.text(i==n and n<#lines and tail(lines,n,w-20) or lines[i],x+10,y+26+(i-1)*16,12,c.muted) end
  end
- W.help(tip,x,y,w,h,5)
  return clicked
 end
 -- Ligne de la barre latérale (.nav, 28 px ; Beta 1.42 : h plus petit si la liste ne tient pas) : nom, nombre de réglages
@@ -498,7 +463,6 @@ end
 function W.nav(id,label,x,y,w,current,off,count,tip,h)
  local c=W.colors(); h=h or 28
  local clicked,hover=W.hit(id,x,y,w-44,h)
- f.active[id]=current==true
  if current then W.rect(x,y,w,h,c.select); W.rect(x,y,2,h,c.cyan) elseif hover then W.rect(x,y,w,h,c.block) end
  W.cell(label,x+10,y+math.floor((h-14)/2),w-90,12,current and c.cyanText or off and c.off or c.body,'sb')
  if count and count~='' then W.right(count,x+w-48,y+math.floor((h-12)/2),11,c.cyan,'mono') end

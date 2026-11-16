@@ -12,11 +12,11 @@
 -- Sans AdvancedIA connecté, SpotterEngineer ne dit rien et n'affiche que l'état de la liaison.
 local Layout=require('src/bridge_layout')
 local M={}
--- Battement attendu au moins toutes les K.stale secondes (temps réel) ; au-delà : arrêté.
+-- Battement attendu au moins toutes les M.stale secondes (temps réel) ; au-delà : arrêté.
 M.stale=2.5
 function M.new(installed,hasBridge,release)
  return {state='waiting',reason='',installed=installed==true,hasBridge=hasBridge==true,release=release or '',
-  lastBeat=0,beatAt=-1,remoteVersion=0,remoteRelease='',d=nil,cars=nil}
+  lastBeat=nil,beatAt=-1,remoteVersion=0,remoteRelease='',d=nil,cars=nil}
 end
 -- hello, data : structures partagées (ou nil si ac.connect a échoué) ; now : horloge réelle (s).
 local function readRelease(h) return h.release end
@@ -27,13 +27,18 @@ function M.step(k,hello,data,now)
  elseif not hello then state=k.hasBridge and 'waiting' or 'nobridge'
  else
   local beat=tonumber(hello.heartbeat) or 0
-  if beat~=k.lastBeat then k.lastBeat=beat; k.beatAt=now end
+  -- Premier battement vu : seulement une référence (un battement figé, AdvancedIA arrêté sans fermer le pont, n'est
+  -- jamais pris pour vivant) ; il faut un changement réel, une image plus tard.
+  if k.lastBeat==nil then k.lastBeat=beat
+  elseif beat~=k.lastBeat then k.lastBeat=beat; k.beatAt=now end
   local alive=beat~=0 and k.beatAt>=0 and now-k.beatAt<=M.stale
   k.remoteVersion=tonumber(hello.bridgeVersion) or 0
   if hello.closed==true then state='closed'
   elseif not alive then state=k.hasBridge and 'waiting' or 'nobridge'
   elseif k.remoteVersion~=Layout.version then state='version'
-  elseif not data then state='version'
+  -- Données du pont non ouvertes (ac.connect a échoué) avec un hello vivant de la même version : raison « data » au
+  -- journal (l'état reste « version » : textes des états figés).
+  elseif not data then state='version'; reason='data'
   else
    local okRelease,rel=pcall(readRelease,hello)
    if okRelease and type(rel)=='string' then k.remoteRelease=rel end

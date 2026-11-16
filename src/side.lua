@@ -9,6 +9,9 @@
 -- chargement ou à une nouvelle séance est la référence, jamais utilisée ; une clé ne compte (live) qu'une fois son texte
 -- changé sous nos yeux dans la séance (le réglage tourne). at : instant (horloge de l'app) du dernier changement ;
 -- M.age : depuis combien de temps le texte n'a plus changé (une clé figée, réglage coupé en cours de séance, vieillit).
+-- Horloge de M.step : celle de la radio (sans les pauses) ; le temps où l'app est en attente hors pause (liaison
+-- suspendue, rediffusion…) est retiré de l'âge par M.hold, AdvancedIA n'écrivant pas non plus pendant ce temps-là
+-- (relecture du 16/11/2026 : après une pause, la nuance des classes passait aussitôt à l'ordre de laisser passer).
 local M={}
 M.keys={traffic='AdvancedIA.traffic',weather='AdvancedIA.weather'}
 -- Relecture des clés (s) : AdvancedIA les écrit au plus une fois par seconde.
@@ -44,6 +47,11 @@ end
 function M.new() return {traffic={},weather={},readAt=-1e9,now=0} end
 -- Nouvelle séance (ou rechargement) : le texte présent redevient la référence.
 function M.reset(s) s.traffic={}; s.weather={}; s.readAt=-1e9 end
+-- App en attente pendant gap s (M.step arrêté) : ce temps-là ne vieillit pas les clés.
+function M.hold(s,gap)
+ if not s or not (gap and gap>0) then return end
+ for kind in pairs(M.keys) do local k=s[kind]; if k and k.at then k.at=k.at+gap end end
+end
 -- Un texte lu (chaîne, nombre ou nil) pour une clé.
 function M.feed(s,kind,text,now)
  local k=s[kind]

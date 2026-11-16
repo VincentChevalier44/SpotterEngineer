@@ -35,9 +35,15 @@ end
 -- Renvoie vrai quand un tour vient de finir.
 function M.update(d,s)
  if s.now-d.tempAt>=15 then d.tempAt=s.now; U.push(d.temps,{s.now,s.road+0.5*(s.ambient or s.road)}); d.roadTrend=trend(d) end
- -- Pneus changés : km virtuels revenus vers zéro.
- if d.lastKmF and s.kmF<d.lastKmF-0.3 then d.tyreAge=0; d.outLap=true; if d.start then d.start.kmF=s.kmF; d.start.kmR=s.kmR end end
- d.lastKmF=s.kmF
+ -- Pneus changés : km virtuels revenus vers zéro. Dans la voie des stands aussi (revue du 16/11/2026, usure faible :
+ -- moins de 0,3 km virtuel par relais, l'arrêt passait inaperçu et l'âge des pneus continuait) : km virtuels revenus
+ -- sous la moitié, ou composé changé (aucune usure : les km ne bougent pas).
+ local changed=d.lastKmF and s.kmF<d.lastKmF-0.3
+ if not changed and s.pit and d.lastKmF then
+  changed=(d.lastKmF>=0.02 and s.kmF<d.lastKmF*0.5) or (s.compound~=nil and d.lastCompound~=nil and s.compound~=d.lastCompound)
+ end
+ if changed then d.tyreAge=0; d.outLap=true; if d.start then d.start.kmF=s.kmF; d.start.kmR=s.kmR end end
+ d.lastKmF=s.kmF; d.lastCompound=s.compound
  if s.pit then d.lapPit=true end
  if s.neutral then d.lapNeutral=true end
  if s.valid==false then d.lapInvalid=true end

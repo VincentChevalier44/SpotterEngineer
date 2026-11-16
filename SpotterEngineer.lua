@@ -20,7 +20,8 @@ end
 if not updatePort then
  -- Modules de la mise à jour illisibles : l'app se charge sans mise à jour (port inerte, état « non vérifié »).
  local function none() end
- updatePort={ready=false,work='',restart=none,log=none,bootOk=none}
+ -- open : bouton « notes » de la fenêtre (app.updateAct), inerte ici.
+ updatePort={ready=false,work='',restart=none,log=none,bootOk=none,open=none}
  if not okUpdate or type(Update)~='table' then
   Update=setmetatable({new=function(version) return {phase='idle',installed=version,events={},serial=0,askedAt=0} end,
    view=function() return 'unchecked' end,take=function(_,out) return out end,checkGap=60,page='',status=function() return nil end},
@@ -134,6 +135,7 @@ voice.onEvent=function(kind,item,again)
   jlog(string.format('radio %s p%d %s : %s (%s)',tostring(item.role),tonumber(item.prio) or 0,tostring(item.key or item.kind or ''),tostring(item.text or ''),item.spoken and 'dite' or 'écrite'))
  elseif kind=='cut' then jlog(string.format('radio coupée : %s%s',tostring(item.key),again and ', reprise ensuite' or ', abandonnée'))
  elseif kind=='expired' then jlog('radio périmée sans être dite : '..tostring(item.key))
+ elseif kind=='evicted' then jlog('radio chassée de la file pleine : '..tostring(item.key))
  elseif kind=='repeat' then jlog('radio non redite (déjà entendue) : '..tostring(item.key)) end
 end
 local app={cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),
@@ -174,7 +176,12 @@ local function apply()
  if warmLang~=sayer.lang then
   warmLang=sayer.lang
   local hot={}
-  for _,id in ipairs(Catalog.hot) do local c=Catalog.clips[id]; local rel=sayer.lang..'/'..c[sayer.lang]; if files[rel] then hot[#hot+1]=appDir..'/vox/'..rel end end
+  -- Clips communs aux deux rôles : aussi leur version de la voix du spotter (F/, src/say.lua), celle qu'il dit.
+  for _,id in ipairs(Catalog.hot) do
+   local c=Catalog.clips[id]; local rel=sayer.lang..'/'..c[sayer.lang]
+   if files[rel] then hot[#hot+1]=appDir..'/vox/'..rel end
+   if Catalog.isShared[id] then local f=sayer.lang..'/'..Catalog.femaleDir..c[sayer.lang]; if files[f] then hot[#hot+1]=appDir..'/vox/'..f end end
+  end
   if chirp then hot[#hot+1]=chirp end
   Port.warm(hot)
  end
@@ -222,7 +229,11 @@ end
 voice.onHeard=function(item)
  if item.role=='engineer' and not item.cam then Port.keep.store('heard',Voice.heardText(voice,app.radioNow)) end
 end
-if updatePort.ready then Update.start(updater,updatePort,recovered) end
+-- Protégé : une erreur du module de la mise à jour n'empêche jamais le chargement de l'app (comptée et journalisée).
+if updatePort.ready then
+ local ok,err=pcall(Update.start,updater,updatePort,recovered)
+ if not ok then errors.count=errors.count+1; errors.last=tostring(err):sub(1,200); pcall(ac.log,'SpotterEngineer: '..errors.last); jlog('ERREUR : '..errors.last) end
+end
 updateLog()
 local updateStart=Port.clock()
 local updateAsked,booted,bootFrames,bootDraws=false,false,0,0
@@ -268,8 +279,13 @@ function app.toggleEditor() Editor.toggle(app) end
 function app.backgrounds(mode)
  for _,o in ipairs(Config.overlays) do app.set(o..'Background',mode); if mode=='transparent' then app.set(o..'Accent',false) end end
 end
--- Radio coupée (bouton ou Ctrl+Alt+M), pour la session seulement.
-function app.toggleMute() voice.muted=not voice.muted; app.radioMuted=voice.muted; if voice.muted then Voice.stop(voice) end end
+-- Radio coupée (bouton ou Ctrl+Alt+M), pour la session seulement. Choix du pilote gardé à part de l'app coupée
+-- (relecture du 16/11/2026 : basculé app coupée, il était perdu à la remise en marche).
+function app.toggleMute()
+ app.radioMuted=not app.radioMuted
+ voice.muted=not cfg.enabled or app.radioMuted
+ if voice.muted then Voice.stop(voice) end
+end
 -- Tous les réglages à leur valeur par défaut, la langue gardée.
 -- Bureau illisible : les réglages d'overlays (propres au bureau) ne sont pas touchés, comme app.set (relecture du
 -- 15/11/2026).
@@ -355,15 +371,17 @@ function app.test(role)
  Say.say(sayer,role,'test:'..role,1,parts,app.radioNow,{ttl=5})
 end
 -- Erreur d'un module : comptée, écrite une fois par message dans le journal de CSP, jamais d'arrêt de l'app.
+-- Renvoie ok, puis les deux premiers résultats de fn quand il réussit (aucune table neuve).
 local function protected(fn,...)
- local ok,err=pcall(fn,...)
+ local ok,a,b=pcall(fn,...)
  if not ok then
   errors.count=errors.count+1
-  local text=tostring(err):sub(1,200)
+  local text=tostring(a):sub(1,200)
   errors.last=text
   if not errors.seen[text] then errors.seen[text]=true; pcall(ac.log,'SpotterEngineer: '..text); jlog('ERREUR : '..text) end
+  return false
  end
- return ok
+ return true,a,b
 end
 -- Son de la voiture baissé pendant la radio : descente rapide (0,12 s), remontée en 0,4 s ; rendu au déchargement.
 local duck={level=1,applied=1,car=-1,busyAt=-1e9}
@@ -419,6 +437,10 @@ local lastActive,lapLogged,stateAt=nil,nil,-1e9
 local lastSpectating=false
 local LINK_GRACE=3
 local linkLostAt=nil
+-- Horloge de la radio à la dernière image active : un trou de plus de HOLD_GAP s (app en attente hors pause : liaison
+-- suspendue, rediffusion, app coupée…) est retiré de l'âge des clés d'AdvancedIA (src/side.lua, src/tyrerule.lua).
+local HOLD_GAP=1
+local activeAt=nil
 -- Redémarrage de la même séance avant la fin du premier tour (les tours ne reculent pas) : départ donné qui redevient
 -- non donné, ou temps de séance qui recule de plus de RESTART_BACK s ; lus hors pause et hors rediffusion (comparés
 -- aux dernières valeurs lues en piste), jamais dans les RESTART_HOLD s qui suivent une remise à zéro.
@@ -442,13 +464,54 @@ local function heartbeat(real)
  jlog(string.format('état : P%d, %.0f km/h%s, %d voiture(s) à moins de 30 m, côté %s%s, file radio %d%s',tonumber(me.position) or 0,tonumber(me.kmh) or 0,
   me.pitlane and ', voie des stands' or '',near,p.left and 'G' or '-',p.right and 'D' or '-',#voice.queue,voice.muted and ', radio coupée' or ''))
 end
+-- Intégrations facultatives de l'image (SuperHUD, règle des composés, SetupLab), chacune protégée à part dans step
+-- (relecture du 16/11/2026 : une erreur de l'une sautait le spotter, les urgences et l'ingénieur).
+-- SuperHUD (Beta 2.0.0, facultatif : src/superhud.lua) : clé relue deux fois par seconde quand il est installé.
+-- Renvoie le radar sonore de SuperHUD actif.
+local function superhudStep(real)
+ SuperHUD.step(app.superhud,Port.recall,real)
+ local shRadar=SuperHUD.radar(app.superhud,real)
+ local alive=SuperHUD.get(app.superhud,real)~=nil
+ if alive~=shLogged.alive or shRadar~=shLogged.radar then
+  shLogged.alive=alive; shLogged.radar=shRadar
+  jlog(string.format('SuperHUD : %s, radar sonore %s',alive and 'actif' or 'absent ou arrêté',shRadar and 'actif (côte à côte laissé à SuperHUD si réglé)' or 'inactif'))
+ end
+ return shRadar
+end
+-- Règle F1 des composés (src/tyrerule.lua), sur l'horloge de la radio (radio : sans les pauses, comme ctx.real).
+local function tyreRuleStep(radio)
+ local car=engineer.strategist.car
+ local fc=car and car.compounds and car.compounds[F.me.compound]
+ TyreRule.step(tyrerule,Port.recall,radio,link.d,F,F.cars[F.player],fc and fc.short,fc~=nil and fc.kind=='dry')
+ -- Journal : source, règle et composés roulés, à chaque changement (jamais pour le seul stamp de la clé), jugé une
+ -- fois par seconde (aucune table neuve à chaque image).
+ if tyrerule.readAt==radio then
+  local names={}; for k in pairs(tyrerule.usedNow or {}) do names[#names+1]=k end; table.sort(names)
+  local seen=string.format('%s (%s), composés secs roulés : %s',tyrerule.ruleNow and 'active' or 'inactive',
+   tyrerule.source=='key' and 'clé AdvancedIA.tyres' or "vue par l'app",#names>0 and table.concat(names,', ') or '-')
+  if seen~=trLogged then trLogged=seen; jlog('règle F1 des composés : '..seen) end
+ end
+end
+local function setupLabStep(real)
+ SetupLab.step(setuplab,Port.recall,real,F.session)
+ -- Journal : chaque texte lu de SetupLab (changé, au plus une fois par seconde), accepté ou non.
+ local seen=setuplab.seen or nil
+ if seen~=slLogged then slLogged=seen; jlog(string.format('SetupLab : %s (%s)',tostring(seen),SetupLab.get(setuplab) and 'acceptée' or 'ignorée')) end
+end
 local function step(dt)
  local real=Port.clock()
  if not Port.read(F,dt or 0) then return end
- syncDesktop()
+ protected(syncDesktop)
  -- Voiture suivie par la caméra (overlays seulement, src/focus.lua) ; réglage propre au bureau.
- Focus.step(app.focus,F,cfg.followCamera)
- if Link.step(link,hello,data,real) then
+ protected(Focus.step,app.focus,F,cfg.followCamera)
+ -- Liaison en erreur : comptée comme absente pour cette image (rien ne lit des champs à moitié écrits) ; le reste de
+ -- l'image tourne (radio arrêtée après LINK_GRACE s, comme une liaison perdue).
+ local okLink,linkChanged=protected(Link.step,link,hello,data,real)
+ if not okLink then
+  linkChanged=link.state~='waiting' or link.reason~='error'
+  link.state='waiting'; link.reason='error'; link.d=nil; link.cars=nil
+ end
+ if linkChanged then
   jlog(string.format('liaison : %s%s%s',link.state,link.reason~='' and ' ('..link.reason..')' or '',link.remoteRelease~='' and ' · AdvancedIA '..link.remoteRelease or ''))
  end
  -- AdvancedIA absent, arrêté ou rechargé, ou app coupée : la référence de la direction de course est oubliée (pas
@@ -477,6 +540,9 @@ local function step(dt)
    if not F.online and real-resetAt>RESTART_HOLD and (unstarted or lastTime and F.sessionTime<lastTime-RESTART_BACK) then restarted=true end
    lastStarted=F.started; lastTime=F.sessionTime
   end
+  -- Redémarrage : seulement dans la même séance (une nouvelle séance remet à zéro de toute façon ; relecture du
+  -- 16/11/2026 : chaque nouvelle séance était journalisée « redémarrage »).
+  if F.session~=session then restarted=false end
  end
  if lastPlayer==nil then lastPlayer=F.player end
  if F.player~=lastPlayer then playerSince=playerSince or real else playerSince=nil end
@@ -489,7 +555,7 @@ local function step(dt)
   app.has.setuplab=SetupLab.installed(Port.setupLabManifest())
   app.has.superhud=SuperHUD.installed(Port.superhudManifest())
   app.focus=Focus.new(); app.spectator=Spectator.new()
-  Side.reset(side); TyreRule.reset(tyrerule); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
+  Side.reset(side); TyreRule.reset(tyrerule,not ctx.resumed); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
   if ctx.resumed then Voice.heardLoad(voice,Port.keep.load('heard'),radio) end
   jlog(string.format('séance %s : %s, %d voitures, circuit de %.0f m, joueur voiture %d%s',tostring(F.session),F.isRace and 'course' or 'hors course',F.count or 0,
    tonumber(F.trackLength) or 0,F.player or -1,restarted and ' (redémarrage)' or switched and ' (autre voiture)' or ''))
@@ -497,24 +563,19 @@ local function step(dt)
  end
  -- Données de la voiture du joueur (courbes d'usure du composé monté, réservoir, temps d'arrêt).
  if F.player~=carPlayer or F.me.compound~=carCompound then
-  local ok,data=pcall(Port.carData,math.max(0,F.player),F.me.compound)
-  if ok and data then engineer.strategist.car=data; carPlayer=F.player; carCompound=F.me.compound
+  local ok,carInfo=pcall(Port.carData,math.max(0,F.player),F.me.compound)
+  if ok and carInfo then engineer.strategist.car=carInfo; carPlayer=F.player; carCompound=F.me.compound
   elseif not ok then
-   errors.count=errors.count+1; errors.last=tostring(data):sub(1,120); carPlayer=F.player; carCompound=F.me.compound
+   errors.count=errors.count+1; errors.last=tostring(carInfo):sub(1,120); carPlayer=F.player; carCompound=F.me.compound
    -- Écrit une fois au journal (relecture du 15/11/2026 : la stratégie restait « linéaire » sans trace).
    jlog('ERREUR : données de la voiture illisibles ('..errors.last..')')
   end
  end
- -- SuperHUD (Beta 2.0.0, facultatif : src/superhud.lua) : clé relue deux fois par seconde quand il est installé.
+ -- SuperHUD en erreur : radar sonore inactif (le spotter dit le côte à côte).
  local shRadar=false
  if app.has.superhud then
-  SuperHUD.step(app.superhud,Port.recall,real)
-  shRadar=SuperHUD.radar(app.superhud,real)
-  local alive=SuperHUD.get(app.superhud,real)~=nil
-  if alive~=shLogged.alive or shRadar~=shLogged.radar then
-   shLogged.alive=alive; shLogged.radar=shRadar
-   jlog(string.format('SuperHUD : %s, radar sonore %s',alive and 'actif' or 'absent ou arrêté',shRadar and 'actif (côte à côte laissé à SuperHUD si réglé)' or 'inactif'))
-  end
+  local okSh,radar=protected(superhudStep,real)
+  shRadar=okSh and radar==true
  end
  ctx.superhudRadar=shRadar
  local active=cfg.enabled and Link.connected(link) and not F.paused and not F.replay and not F.online
@@ -539,38 +600,28 @@ local function step(dt)
   -- Tours sous neutralisation ou passés par la voie des stands : hors du rythme (src/timing.lua).
   local d=link.d
   local neutral=Link.neutralised(d)
+  -- Chronométrage protégé voiture par voiture : une voiture en erreur garde ses derniers temps, les autres avancent ;
+  -- le spotter et l'ingénieur tournent quand même (temps de l'image d'avant au pire).
   for i=0,F.count-1 do
    local c=F.cars[i]
-   Timing.update(timing,i,c.spline,c.laps,F.clock,c.valid,neutral or c.pitlane)
-   if c.valid then Timing.lap(timing,i,c.lastMs/1000,c.laps) end
+   protected(Timing.update,timing,i,c.spline,c.laps,F.clock,c.valid,neutral or c.pitlane)
+   if c.valid then protected(Timing.lap,timing,i,c.lastMs/1000,c.laps) end
   end
   ctx.now=F.clock; ctx.real=radio
-  Side.step(side,Port.recall,real)
-  do
-   local car=engineer.strategist.car
-   local fc=car and car.compounds and car.compounds[F.me.compound]
-   TyreRule.step(tyrerule,Port.recall,real,link.d,F,F.cars[F.player],fc and fc.short,fc~=nil and fc.kind=='dry')
-   -- Journal : source, règle et composés roulés, à chaque changement (jamais pour le seul stamp de la clé), jugé une
-   -- fois par seconde (aucune table neuve à chaque image).
-   if tyrerule.readAt==real then
-   local names={}; for k in pairs(tyrerule.usedNow or {}) do names[#names+1]=k end; table.sort(names)
-   local seen=string.format('%s (%s), composés secs roulés : %s',tyrerule.ruleNow and 'active' or 'inactive',
-    tyrerule.source=='key' and 'clé AdvancedIA.tyres' or "vue par l'app",#names>0 and table.concat(names,', ') or '-')
-   if seen~=trLogged then trLogged=seen; jlog('règle F1 des composés : '..seen) end
-   end
-  end
-  if app.has.setuplab then
-   SetupLab.step(setuplab,Port.recall,real,F.session)
-   -- Journal : chaque texte lu de SetupLab (changé, au plus une fois par seconde), accepté ou non.
-   local seen=setuplab.seen or nil
-   if seen~=slLogged then slLogged=seen; jlog(string.format('SetupLab : %s (%s)',tostring(seen),SetupLab.get(setuplab) and 'acceptée' or 'ignorée')) end
-  end
+  -- Clés annexes et règle des composés sur l'horloge de la radio (sans les pauses : leur âge ne s'écoule pas quand
+  -- AdvancedIA n'écrit pas), le temps d'attente hors pause retiré aussi.
+  if activeAt and radio-activeAt>HOLD_GAP then protected(Side.hold,side,radio-activeAt); protected(TyreRule.hold,tyrerule,radio-activeAt) end
+  activeAt=radio
+  protected(Side.step,side,Port.recall,radio)
+  protected(tyreRuleStep,radio)
+  if app.has.setuplab then protected(setupLabStep,real) end
   -- Spotter.step suit toujours la direction de course (appels de stands de l'ingénieur) ; ses annonces se taisent avec
   -- le rôle Spotter coupé (radio).
   -- Radio de la voiture regardée (src/spectator.lua) : seulement quand le joueur ne pilote pas ; sa radio ne tourne
   -- pas alors. Jamais quand il pilote.
   local sp=app.spectator; sp.cameraTag=Lang.t.ov.camera
-  local target=Spectator.target(sp,F,cfg,real)
+  local okT,target=protected(Spectator.target,sp,F,cfg,real)
+  if not okT then target=-1 end
   local okS,spectating=pcall(Spectator.step,sp,ctx,target,spotter)
   if not okS then protected(error,spectating); spectating=false end
   if spectating~=lastSpectating then

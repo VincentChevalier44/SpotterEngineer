@@ -31,9 +31,13 @@ function M.neighbours(F,me)
  return ahead,behind
 end
 -- Tours restants au joueur (plan de l'ingénieur, qui compte les tours de retard et les courses au temps ; sinon
--- nombre de tours de la séance), ou nil (inconnu).
-function M.lapsLeft(F,me,plan)
- local total=plan and plan.total or F.laps
+-- nombre de tours de la séance), ou nil (inconnu). t : stratège de l'ingénieur (facultatif) ; sans plan (stratégie
+-- coupée, plan pas encore calculé), ses tours de la course (Strategist.total : tours de retard, course au temps), comme
+-- pour le carburant de l'ingénieur, plutôt que le nombre de tours de la séance.
+function M.lapsLeft(F,me,plan,t)
+ local total=plan and plan.total
+ if not total and t then total=require('src/strategist').total(t,F,me) end
+ total=total or F.laps
  if not total or total<=0 then return nil end
  return math.max(0,total-me.laps)
 end
@@ -43,9 +47,9 @@ function M.finished(d)
 end
 -- Dernier tour du joueur : panneau d'AdvancedIA (white : un tour restant), ou tours restants du plan (l'annonce à la
 -- ligne précède parfois le panneau d'une image).
-function M.lastLap(F,me,d,plan)
+function M.lastLap(F,me,d,plan,t)
  if d and d.panelDecided=='white' then return true end
- local left=M.lapsLeft(F,me,plan)
+ local left=M.lapsLeft(F,me,plan,t)
  return left~=nil and left<=1
 end
 -- Voitures classées devant le joueur (ensemble d'indices, table réutilisée), pour juger un dépassement à la ligne

@@ -31,29 +31,36 @@ function U.ring(size) return {size=size,n=0,at=0,v={}} end
 function U.push(r,x) r.at=r.at%r.size+1; r.v[r.at]=x; if r.n<r.size then r.n=r.n+1 end end
 -- k-ième valeur la plus récente (1 = la dernière).
 function U.recent(r,k) if k>r.n then return nil end local i=(r.at-k)%r.size+1; return r.v[i] end
--- Temps au tour « 1:42.356 » (séparateur décimal donné).
+-- Temps au tour « 1:42.356 » (séparateur décimal donné). Arrondi au millième d'abord (minutes et secondes tirées du
+-- même nombre entier de millièmes) : 119,9996 s donne « 2:00.000 », jamais « 1:60.000 ».
 function U.lapTime(s,mark)
  if not U.finite(s) or s<=0 then return '-:--.---' end
- local m=math.floor(s/60); local r=s-m*60
- local out=string.format('%d:%06.3f',m,r)
+ local ms=math.floor(s*1000+0.5)
+ local m=math.floor(ms/60000)
+ local out=string.format('%d:%06.3f',m,(ms-m*60000)/1000)
  if mark and mark~='.' then out=out:gsub('%.',mark) end
  return out
 end
 -- Formats prêts (pas de concaténation à chaque nombre affiché).
 local FIXED={[0]='%.0f','%.1f','%.2f','%.3f'}
 local SIGNED={[0]='%+.0f','%+.1f','%+.2f','%+.3f'}
+-- Zéro négatif après arrondi (« -0.0 » pour -0,04) : écrit sans le signe moins (le format garde l'arrondi habituel).
+local function unsigned0(out,plus)
+ if out:find('^%-[0%.]+$') then return (plus and '+' or '')..out:sub(2) end
+ return out
+end
 -- Écart signé « +1.2 » / « -0.45 » (décimales données).
 function U.gap(s,decimals,mark)
  if not U.finite(s) then return '--' end
  local d=decimals or 1
- local out=string.format(SIGNED[d] or ('%+.'..d..'f'),s)
+ local out=unsigned0(string.format(SIGNED[d] or ('%+.'..d..'f'),s),true)
  if mark and mark~='.' then out=out:gsub('%.',mark) end
  return out
 end
 function U.fixed(s,decimals,mark)
  if not U.finite(s) then return '--' end
  local d=decimals or 1
- local out=string.format(FIXED[d] or ('%.'..d..'f'),s)
+ local out=unsigned0(string.format(FIXED[d] or ('%.'..d..'f'),s),false)
  if mark and mark~='.' then out=out:gsub('%.',mark) end
  return out
 end

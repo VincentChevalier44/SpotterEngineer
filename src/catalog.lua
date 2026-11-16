@@ -383,10 +383,11 @@ C.spotterOnly={
  'incomingRight','clearPassed','formationRoll','blueAdvise','blueClass','pitShort','slowWarn','pitSprint',
  'startDelayed','startDelayedRoll','limiter','pitReopened','giveBackNow','trackWarnOf','outOf','trackLastWarn',
  'aheadRetired','behindRetired',}
+-- lastReach commun (16/11/2026) : dit aussi par le spotter avec « Dernier tour ! » (src/position.lua, lastLapParts).
 C.shared={
  'red','white','pitOpen','closing','hesClosing','boxThisLap','tyresCold','tyresHot','brakesHot','laps','lastDefend',
- 'lastSafe','closing_b','closing_c','hesClosing_b','hesClosing_c','inSecond','inSecond_b','heInSecond','heInSecond_b',
- 'contact','wallHit','damageNone','damageLight','damageMedium','damageHeavy','damageSuspension','puncture','spunYou',
+ 'lastSafe','lastReach','closing_b','closing_c','hesClosing_b','hesClosing_c','inSecond','inSecond_b','heInSecond',
+ 'heInSecond_b','contact','wallHit','damageNone','damageLight','damageMedium','damageHeavy','damageSuspension','puncture','spunYou',
  'spunClear','waitTraffic','goNow','rejoinCareful','youWrongWay','stoppedYou','trackLimits','seconds','point',
  'secondOne','lapOne','hundred',}
 C.clips={}

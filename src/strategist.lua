@@ -8,6 +8,7 @@ local SD=require('src/stratdata')
 local Timing=require('src/timing')
 local Link=require('src/link')
 local Say=require('src/say')
+local Voice=require('src/voice')
 local Compounds=require('src/compounds')
 local M={}
 -- Temps passé dans la voie avant de juger qu'un rival s'arrête (s).
@@ -150,6 +151,29 @@ local function ready(t)
  return t.data.fuelPerLap~=nil and plan.optimal~=nil and plan.fuelLaps~=nil and plan.fuelLaps<=2
 end
 M.ready=ready
+-- Tour d'arrêt retenu, seule référence des appels « box », du plan publié (pitplan), du duel publié (strategy) et du
+-- carburant jusqu'à l'arrêt : celui du « box » engagé, sinon le tour optimal du plan ; nil sans arrêt prévu.
+function M.stopLap(t)
+ if t.boxLap then return t.boxLap end
+ local plan=t.plan
+ return plan and plan.ok and plan.optimal or nil
+end
+-- Arrêt au tour en cours (« box » engagé ou tour optimal) : ni overcut (« on reste dehors ») ni menace d'undercut dits
+-- ou publiés, l'arrêt de ce tour les contredit (revue du 16/11/2026 : « box ce tour-ci » puis « on reste dehors, on
+-- fait l'overcut » dans le même tour).
+local function stopping(t,me)
+ local L=M.stopLap(t)
+ return L~=nil and me~=nil and L<=me.laps+1
+end
+-- Avancement sur le tour des appels « box » (partagé par boxCalls et pitplan) : « box au prochain tour » après
+-- BOX_NEXT_AT de l'avant-dernier tour ; « box ce tour-ci » (et boxnow publié) à partir de BOX_NOW_FROM ; ni « box ce
+-- tour-ci » ni arrêt sous neutralisation à partir de BOX_NOW_TO (entrée des stands trop proche).
+M.BOX_NEXT_AT=0.6; M.BOX_NOW_FROM=0.1; M.BOX_NOW_TO=0.7
+-- Écart (s) entre le joueur et la voiture i, devant (ahead) ou derrière lui, ou nil.
+local function gapTo(ctx,i,ahead)
+ local F=ctx.F
+ return ahead and Timing.gap(ctx.timing,i,F.player,ctx.now) or Timing.gap(ctx.timing,F.player,i,ctx.now)
+end
 -- Effet du carburant sur le temps au tour (s par litre) : nul sans consommation (réglage d'AC, voiture sans
 -- carburant), le même pour l'ajustement du temps de base et pour le modèle (sinon le temps cible est faussé).
 local function fuelEffect(F,cfg) if F.fuelRate==0 or F.me.fuel<=0 then return 0 end return cfg.fuelK end
@@ -254,7 +278,7 @@ local function solve(t,ctx)
    for i=0,F.count-1 do
     local c=F.cars[i]
     if c.valid and c.position==pos and i~=F.player and not c.pitlane and not c.retired then
-     local g=ahead and Timing.gap(ctx.timing,i,F.player,ctx.now) or Timing.gap(ctx.timing,F.player,i,ctx.now)
+     local g=gapTo(ctx,i,ahead)
      if g then
       local age=rivalAge(t,ctx,i,p)
       local lc=Link.car(ctx.link,i)
@@ -366,11 +390,15 @@ function M.step(t,ctx)
     -- Voiture directement devant qui rentre aux stands ; overcut favorable (1.3.0, réglage « Stratégie commentée ») :
     -- « on reste dehors, on fait l'overcut ». Voiture directement derrière qui rentre et peut passer devant par l'undercut :
     -- « il rentre, on couvre, box ce tour-ci » si l'arrêt ce tour-ci reste dans la fenêtre et coûte peu (M.cover).
+    -- Jamais « on reste dehors » quand l'arrêt est pour ce tour-ci.
     if F.isRace and c.position==me.position-1 and cfg.strategyOn and cfg.rivalPitVoice then
-     local over=cfg.strategyTalk and t.duel and t.duel.overcut and M.duelTalk(t,ctx)
+     local over=cfg.strategyTalk and t.duel and t.duel.overcut and M.duelTalk(t,ctx) and not stopping(t,me)
      say(ctx,'rivalPitted',3,over and {'rivalPitted','overcutStay'} or {'rivalPitted'},{ttl=8})
-    elseif F.isRace and c.position==me.position+1 and cfg.strategyOn and cfg.strategyTalk then M.cover(t,ctx)
+    elseif F.isRace and c.position==me.position+1 and cfg.strategyOn and cfg.strategyTalk and M.cover(t,ctx) then
+     -- Couverture décidée : « box ce tour-ci » dit par M.cover.
     elseif F.isRace and c.position==me.position+1 and cfg.strategyOn and cfg.rivalPitVoice then
+     -- Couverture refusée (ou stratégie non commentée) : annonce de la voiture qui rentre, comme sans la stratégie
+     -- commentée (revue du 16/11/2026 : avec les réglages par défaut, rien n'était dit et la sortie jamais suivie).
      -- Voiture directement derrière qui rentre (Beta 2.1.1) ; à sa sortie : devant ou derrière le joueur, et l'écart.
      t.watchOut=t.watchOut or {}; t.watchOut[i]=true
      say(ctx,'rivalPitted',3,{'behindPitting'},{ttl=8})
@@ -379,7 +407,7 @@ function M.step(t,ctx)
    if t.watchOut and t.watchOut[i] and t.rivalPit[i] and not c.pitlane then
     t.watchOut[i]=nil
     local ahead=(tonumber(c.position) or 99)<(tonumber(me.position) or 0)
-    local g=ahead and Timing.gap(ctx.timing,i,F.player,ctx.now) or Timing.gap(ctx.timing,F.player,i,ctx.now)
+    local g=gapTo(ctx,i,ahead)
     if g and g>0 and g<60 then say(ctx,'rivalOut',3,{ahead and 'outAhead' or 'outBehind',{n=g,dec=1,unit='s'}},{ttl=10}) end
    end
    t.rivalPit[i]=c.pitlane
@@ -470,6 +498,13 @@ function M.announce(t,ctx,lapDone)
  local exitAt=t.exitAt or -1e9; local windowAt=t.windowAt or -1e9
  local justOut=now-exitAt<M.EXIT_HOLD and now>=exitAt
  local quietWindow=t.boxLap or (me and me.pitlane) or justOut
+ -- Composé du prochain arrêt différent du dernier dit : candidat retenu au tour où il paraît, sûr quand il tient
+ -- encore au calcul d'un tour suivant (sans autre composé entre-temps).
+ local nt=M.nextTyre(t)
+ local laps=me and me.laps or 0
+ if nt==nil or nt==t.announcedTyre then t.tyreCand=nil
+ elseif not t.tyreCand or t.tyreCand[1]~=nt then t.tyreCand={nt,laps} end
+ local tyreSure=t.tyreCand~=nil and laps>t.tyreCand[2]
  -- Fenêtre et tour optimal : appels d'arrêt du plan (réglage « Box » et fenêtre) ; coupés, les rappels d'AdvancedIA
  -- restent dits par le spotter (une seule référence des stands, voir plannedLap dans src/spotter.lua).
  if cfg.boxCalls and plan.window and not quietWindow then
@@ -485,14 +520,17 @@ function M.announce(t,ctx,lapDone)
    t.announcedWindow={w[1],w[2],plan.optimal}; t.windowAt=now
    -- Fenêtre d'un seul tour : le tour d'arrêt seul (jamais « du tour 18 au tour 18 »).
    local parts=w[1]==w[2] and {'optimalLap',{n=plan.optimal}} or {'pitWindow',{n=w[1]},'toLap',{n=w[2]},'optimalLap',{n=plan.optimal}}
-   -- Composé du prochain arrêt (Beta 2.2.0), quand le plan en choisit un.
+   -- Composé du prochain arrêt (Beta 2.2.0), quand le plan en choisit un ; le composé dit (aucun : nil) est la
+   -- référence du « on monte » suivant, et compte comme une annonce de composé (tyreAt).
    local tyre=M.nextTyre(t)
-   if tyre~=nil then M.tyreParts(t,tyre,'fitTyres',parts); t.announcedTyre=tyre end
+   if tyre~=nil then M.tyreParts(t,tyre,'fitTyres',parts); t.tyreAt=now end
+   t.announcedTyre=tyre; t.tyreCand=nil
    say(ctx,'window',4,parts,{ttl=20})
-  elseif t.announcedWindow and M.nextTyre(t)~=nil and M.nextTyre(t)~=t.announcedTyre and (now-(t.tyreAt or -1e9)>=M.WINDOW_AGAIN or now<(t.tyreAt or 0)) then
-   -- Composé du prochain arrêt changé sans que la fenêtre bouge : dit seul, au plus toutes les WINDOW_AGAIN s (un
-   -- plan qui hésite entre deux composés proches ne le redit pas à chaque tour).
-   t.announcedTyre=M.nextTyre(t); t.tyreAt=now
+  elseif t.announcedWindow and tyreSure and (now-(t.tyreAt or -1e9)>=M.WINDOW_AGAIN or now<(t.tyreAt or 0)) then
+   -- Composé du prochain arrêt changé sans que la fenêtre bouge : dit seul quand le nouveau composé tient sur deux tours
+   -- (calculs de deux tours différents), au plus toutes les WINDOW_AGAIN s (revue du 16/11/2026 : un plan qui hésite
+   -- entre deux composés proches le redisait à chaque tour, et juste après la fenêtre).
+   t.announcedTyre=M.nextTyre(t); t.tyreAt=now; t.tyreCand=nil
    local parts=M.tyreParts(t,t.announcedTyre,'fitTyres')
    if parts then say(ctx,'tyrePlan',4,parts,{ttl=20}) end
   end
@@ -525,11 +563,15 @@ function M.announce(t,ctx,lapDone)
     if ctx.journal then ctx.journal(string.format('stratégie : undercut décidé, box T%d (devant de %.1f s après les arrêts, gain %.1f s)',t.boxLap,margin,du.undercutGain or 0)) end
    else say(ctx,'duel',3,{'undercut'},{ttl=15}) end
   end
-  if du.overcut and not t.wasOvercut then say(ctx,'duel',3,{cfg.strategyTalk and 'overcutStay' or 'overcut'},{ttl=15}) end
-  if du.threat and not t.wasThreat then
+  -- Arrêt prévu pour ce tour-ci (box engagé ou tour optimal) : ni overcut ni menace (voir stopping) ; gardés non dits,
+  -- ils restent à dire s'ils valent encore une fois l'arrêt reporté.
+  local now1=stopping(t,me)
+  local over=du.overcut and not now1; local threat=du.threat and not now1
+  if over and not t.wasOvercut then say(ctx,'duel',3,{cfg.strategyTalk and 'overcutStay' or 'overcut'},{ttl=15}) end
+  if threat and not t.wasThreat then
    say(ctx,'duel',3,cfg.strategyTalk and {'coverThreat'} or {'push',{text=Say.note(ctx.say,'coverUndercut')}},{ttl=15,tone='urgent'})
   end
-  t.wasUndercut=du.undercut; t.wasOvercut=du.overcut; t.wasThreat=du.threat
+  t.wasUndercut=du.undercut; t.wasOvercut=over; t.wasThreat=threat
  elseif lapDone and me and not duelRange(t,me) then
   -- Loin de l'arrêt : duels oubliés (ceux d'un relais précédent masquaient un nouvel undercut à l'arrêt suivant).
   t.wasUndercut=false; t.wasOvercut=false; t.wasThreat=false
@@ -554,28 +596,30 @@ function M.boxCalls(t,ctx)
   say(ctx,'missedBox',3,{'missedBox'},{ttl=10})
  end
  if t.boxLap and (lap>t.boxLap or not cfg.boxCalls) then t.boxLap=false end
- if not cfg.boxCalls or not F.isRace or not t.ready or not plan or not plan.ok or not plan.optimal or me.pitlane then return end
+ -- Un « box » engagé est tenu même quand un recalcul ne prévoit plus d'arrêt (revue du 16/11/2026 : « box au prochain
+ -- tour » dit, puis ni « box ce tour-ci » ni rien alors que le plan publié restait boxnow) : seul le plan sans arrêt
+ -- ni « box » engagé ne dit rien.
+ if not cfg.boxCalls or not F.isRace or not t.ready or not plan or not plan.ok or me.pitlane then return end
  -- Voie des stands fermée (AdvancedIA, sous neutralisation) : aucun « box » ; il sera dit à sa réouverture.
  local d=ctx.link.d
  if d and d.pitsClosed then return end
- local L=t.boxLap or plan.optimal
- if lap==L-1 and me.spline>0.6 and not t.boxSaid[L..'n'] then
-  t.boxSaid[L..'n']=true; t.boxLap=L
-  -- Composé à monter (Beta 2.2.0), quand le plan en choisit un.
-  local tyre=M.nextTyre(t)
-  say(ctx,'box',2,tyre~=nil and M.tyreParts(t,tyre,'fitTyres',{'boxNextLap'}) or {'boxNextLap'},{ttl=20})
- end
- if lap==L and me.spline>0.1 and me.spline<0.7 and not t.boxSaid[L..'t'] then t.boxSaid[L..'t']=true; t.boxLap=L; say(ctx,'box',1,{'boxThisLap'},{ttl=20}) end
+ local L=M.stopLap(t)
+ if not L then return end
  -- Neutralisation : s'arrêter ce tour-ci (n1 = 1) coûte-t-il moins que le meilleur plan ?
  -- Seul l'arrêt fait maintenant profite de la neutralisation (perte de voie réduite) ; le reste du plan, non.
+ -- Jugé avant les appels du plan (revue du 16/11/2026) : « box au prochain tour » dit dans la même image passait après
+ -- le « box ce tour-ci » de la neutralisation (dernière consigne fausse).
  local cheap=t.model and t.model.pitLane*(1-cfg.neutralFactor) or 0
  -- Après « on reste dehors », un arrêt sous la même neutralisation demande un gain net (STAY_SWITCH s) : jamais « on
  -- reste dehors » puis « box » pour un écart de calcul.
- if d and d.neutral and cfg.neutralBox and plan.costs[1] and plan.cost and plan.costs[1]-cheap-plan.cost<=cfg.tolerance and L~=lap and not t.neutralBox and me.spline<0.7
+ if d and d.neutral and cfg.neutralBox and plan.optimal and plan.costs and plan.costs[1] and plan.cost and plan.costs[1]-cheap-plan.cost<=cfg.tolerance and L~=lap and not t.neutralBox and me.spline<M.BOX_NOW_TO
   and (not t.stayOutSaid or plan.cost-(plan.costs[1]-cheap)>=M.STAY_SWITCH) then
   -- Engagé comme tout « box » (1.3.1) : jamais « box au prochain tour » ensuite dans le même tour, et le plan publié
-  -- pour AdvancedIA passe à ce tour.
+  -- pour AdvancedIA passe à ce tour. Un « box au prochain tour » encore en file (dit à une image précédente) est
+  -- retiré : il contredirait ce « box ».
   t.neutralBox=true; t.boxLap=lap; t.boxSaid[lap..'n']=true; t.boxSaid[lap..'t']=true
+  local v=ctx.voice or (ctx.say and ctx.say.voice)
+  if v then Voice.purge(v,function(q) return q.key=='box' end,false) end
   -- Stratégie commentée (1.3.0) : pourquoi, et ce que l'arrêt fait gagner sur le plan.
   local gain=plan.cost-(plan.costs[1]-cheap)
   if cfg.strategyTalk then
@@ -583,7 +627,15 @@ function M.boxCalls(t,ctx)
    if gain>=1 then parts[#parts+1]='weGain'; parts[#parts+1]={n=gain,unit='s'} end
    say(ctx,'boxNeutral',1,parts,{ttl=15,tone='motivating'})
   else say(ctx,'boxNeutral',1,{'boxThisLap',{text=Say.note(ctx.say,'neutralised')}},{ttl=15}) end
+  L=lap
  end
+ if lap==L-1 and me.spline>M.BOX_NEXT_AT and not t.boxSaid[L..'n'] then
+  t.boxSaid[L..'n']=true; t.boxLap=L
+  -- Composé à monter (Beta 2.2.0), quand le plan en choisit un.
+  local tyre=M.nextTyre(t)
+  say(ctx,'box',2,tyre~=nil and M.tyreParts(t,tyre,'fitTyres',{'boxNextLap'}) or {'boxNextLap'},{ttl=20})
+ end
+ if lap==L and me.spline>M.BOX_NOW_FROM and me.spline<M.BOX_NOW_TO and not t.boxSaid[L..'t'] then t.boxSaid[L..'t']=true; t.boxLap=L; say(ctx,'box',1,{'boxThisLap'},{ttl=20}) end
  -- Neutralisation qui ne vaut pas un arrêt (1.3.0) : dit une fois, après 5 s de neutralisation, quand un arrêt reste
  -- prévu plus tard (le pilote se pose la question) et que la voie est ouverte.
  if d and d.neutral and cfg.neutralBox and cfg.strategyTalk and not t.neutralBox and not t.stayOutSaid and (d.neutralFor or 0)>5 and L-lap>=2 then
@@ -615,13 +667,13 @@ function M.pitplan(t,ctx,on)
  -- Course finie : plus de plan publié (relecture du 15/11/2026 : « planned » restait après le damier).
  if on and F.isRace and me and me.valid and not me.finished and t.ready and plan and plan.ok then
   local cur=me.laps+1
-  local L=t.boxLap or plan.optimal
+  local L=M.stopLap(t)
   -- Arrêt fait : voie des stands empruntée pendant un plan ; tenu jusqu'à ce qu'un arrêt suivant soit prévu.
   if me.pitlane and (L or t.stopDone) then t.stopDone=cur end
   if t.stopDone and (me.pitlane or not L or L<=t.stopDone) then state='done'; lap=t.stopDone
   elseif L then
    t.stopDone=false
-   lap=L; state=cur==L and (me.spline>0.1 or t.neutralBox) and 'boxnow' or 'planned'
+   lap=L; state=cur==L and (me.spline>M.BOX_NOW_FROM or t.neutralBox) and 'boxnow' or 'planned'
    -- Composé du prochain arrêt (Beta 2.2.0, accepté par AdvancedIA et SuperHUD le 16/11/2026) : nom court d'AC.
    local c=M.compound(t,M.nextTyre(t))
    if c then compound=Compounds.publishName(c.short) end
@@ -651,10 +703,12 @@ function M.strategy(t,ctx,on)
  local mode,rival,gain,lap='none',-1,-1,0
  if on and ctx.cfg.duels and F.isRace and me and me.valid and not me.pitlane and not me.finished and t.ready and du
   and not Link.neutralised(ctx.link.d) and duelRange(t,me) then
+  -- Arrêt pour ce tour-ci : ni overcut ni couverture publiés (comme à la radio, voir stopping).
+  local now1=stopping(t,me)
   if du.undercut and du.ahead then mode='undercut'; rival=du.ahead.index; gain=math.max(0,tonumber(du.undercutGain) or 0)
-  elseif du.threat and du.behind then mode='cover'; rival=du.behind.index
-  elseif du.overcut and du.ahead then mode='overcut'; rival=du.ahead.index end
-  if mode~='none' then lap=t.boxLap or plan.optimal or 0 end
+  elseif du.threat and du.behind and not now1 then mode='cover'; rival=du.behind.index
+  elseif du.overcut and du.ahead and not now1 then mode='overcut'; rival=du.ahead.index end
+  if mode~='none' then lap=M.stopLap(t) or 0 end
  end
  -- Gain publié au dixième : le texte ne change pas pour un écart de calcul.
  if gain>=0 then gain=math.floor(gain*10+0.5)/10 end

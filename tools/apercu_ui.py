@@ -98,6 +98,11 @@ def main():
         app.set('language', lang)
         cfgmod = lua.eval("(require('src/config'))")
         tabs = cfgmod.tabs
+        # Sections des apps facultatives (SuperHUD, SetupLab) : montrées pour leurs aperçus (cachées, la page dessinée
+        # serait la première de l'onglet, sous le nom de la section cachée) ; état réel remis avant les overlays.
+        has = {'superhud': app.has.superhud, 'setuplab': app.has.setuplab}
+        app.has.superhud = True
+        app.has.setuplab = True
         for k in range(1, len(tabs) + 1):
             tab = tabs[k]
             secs = cfgmod.sectionsOf[tab]
@@ -110,6 +115,8 @@ def main():
                 lua.execute("script.SPE__MAIN()")
                 name = f'reglages_{lang}_{tab}' + (f'_{sid}' if sid else '')
                 render(host.ops, 860, 640, OUT / f'{name}.png')
+        app.has.superhud = has['superhud']
+        app.has.setuplab = has['setuplab']
         lua.execute("HOST.ops={}; HOST.windowIds={}")
         lua.execute("HOST.space=vec2(1920,1080); script.SPE__HUD()")
         render(host.ops, 1920, 1080, OUT / f'overlays_{lang}.png', bg=(70, 80, 70, 255))

@@ -71,11 +71,16 @@ function M.say(v,item,now)
  local last=v.last[key]
  if last and now-last<(item.cooldown or 0) and now>=last then return false end
  if #v.queue>=MAX_QUEUE then
-  -- File pleine : la moins urgente (la plus ancienne à égalité) cède sa place, si elle l'est moins que la nouvelle.
+  -- File pleine : la moins urgente (la première de la file à égalité) cède sa place, si elle n'est pas plus urgente que
+  -- la nouvelle (à égalité aussi).
   local worst,at=0,nil
   for i=1,#v.queue do local q=v.queue[i]; if q.prio>worst then worst=q.prio; at=i end end
   if not at or worst<item.prio then return false end
-  table.remove(v.queue,at)
+  local q=table.remove(v.queue,at)
+  -- Chassée sans avoir été dite : le délai de sa clé ne compte pas, comme une annonce périmée (une reprise, déjà en
+  -- partie dite, garde le sien).
+  if not q.replay and v.last[q.key]==q.at then v.last[q.key]=nil end
+  if v.onEvent then pcall(v.onEvent,'evicted',q) end
  end
  -- Délai de la clé compté seulement pour une annonce entrée en file (jamais pour un refus).
  v.last[key]=now
@@ -118,11 +123,12 @@ end
 -- Durée de validité d'une annonce en file. Une information de l'ingénieur (priorité 4 ou 5) attend son tour derrière
 -- infoGap : elle reste valable le temps de laisser passer HOLD_TURNS informations (infoGap + quiet chacune) plus HOLD s
 -- (trois informations à la ligne sont dites toutes les trois), HOLD_MAX s au plus (jamais une information dite une
--- minute trop tard), sauf une information d'un instant (ttl sous HOLD_MIN s), qui périme comme elle le demande.
+-- minute trop tard), sauf une information d'un instant (ttl sous HOLD_MIN s), qui périme comme elle le demande. Une
+-- reprise après une coupure (priorité 3 au plus, M.step) n'est jamais concernée.
 local HOLD,HOLD_TURNS,HOLD_MIN,HOLD_MAX=5,3,10,45
 local function life(v,q)
  local ttl=q.ttl or M.TTL
- if q.prio>=4 and q.role=='engineer' and not q.replay and ttl>=HOLD_MIN then
+ if q.prio>=4 and q.role=='engineer' and ttl>=HOLD_MIN then
   local wait=math.min(HOLD_MAX,HOLD_TURNS*(v.infoGap+v.quiet)+HOLD)
   if wait>ttl then return wait end
  end
@@ -138,14 +144,22 @@ M.stop=function(v) stopCurrent(v); v.queue={} end
 -- Changement de séance : file vidée et mémoire de la radio oubliée (délais par clé, textes entendus, débuts), le
 -- journal et les réglages gardés.
 function M.reset(v) M.stop(v); v.last={}; v.heard={}; v.started={}; v.done={}; v.infoAt=-1e9; v.endAt=-1e9; v.nextAt=0 end
--- Une information (priorité 4 ou 5) attend son tour : infoGap s après la précédente, quiet s de silence. Une annonce
--- reprise après une coupure, et une information du spotter (DRS, appel de phares… : vraies pendant quelques secondes
--- seulement) n'attendent que le silence (1.3.1 : elles périmaient toujours derrière infoGap).
+-- Une information (priorité 4 ou 5) attend son tour : infoGap s après la précédente, quiet s de silence. Une
+-- information du spotter (DRS, appel de phares… : vraies pendant quelques secondes seulement) n'attend que le silence
+-- (1.3.1 : elle périmait toujours derrière infoGap) ; une reprise après une coupure (priorité 3 au plus) n'attend pas.
 local function ready(v,q,now)
  if q.prio<4 then return true end
  if now-v.endAt<v.quiet and now>=v.endAt then return false end
- if q.replay or q.role=='spotter' then return true end
+ if q.role=='spotter' then return true end
  return not (now-v.infoAt<v.infoGap and now>=v.infoAt)
+end
+-- Ordre de la file : la plus urgente ; à égalité, une annonce nouvelle avant une reprise après une coupure (sinon la
+-- reprise, plus ancienne, repartait dans l'image même devant le côte à côte qui venait de la couper, coupée de nouveau
+-- puis abandonnée : « Box, box, ce tour-ci » jamais entendu) ; puis la plus ancienne.
+local function before(q,best)
+ if q.prio~=best.prio then return q.prio<best.prio end
+ if (not q.replay)~=(not best.replay) then return not q.replay end
+ return q.at<best.at
 end
 local function pick(v,now)
  local best=nil
@@ -160,7 +174,7 @@ local function pick(v,now)
    -- Périmée sans avoir été dite : le délai de sa clé ne compte pas (elle peut être redite dès que vraie).
    if expired and not q.replay and v.last[q.key]==q.at then v.last[q.key]=nil end
    if v.onEvent then pcall(v.onEvent,expired and 'expired' or 'repeat',q) end
-  elseif ready(v,q,now) and (not best or q.prio<best.prio or q.prio==best.prio and q.at<best.at) then best=q end
+  elseif ready(v,q,now) and (not best or before(q,best)) then best=q end
  end
  if best then for i=1,#v.queue do if v.queue[i]==best then table.remove(v.queue,i); break end end end
  return best

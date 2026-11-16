@@ -101,12 +101,17 @@ local function trackLength(F) return math.max(U.MIN_TRACK,F.trackLength or 0) en
 local sayEngineer=Say.as('engineer')
 -- Tour d'arrêt du plan de l'ingénieur, si un plan annoncera le « box » (ingénieur, stratégie et appels actifs, plan
 -- prêt : jamais sur les estimations des premiers tours) ; sinon nil, et les rappels d'AdvancedIA restent dits.
+-- Tour engagé par un « box » déjà décidé (t.boxLap : undercut, neutralisation) avant le tour optimal du plan : jamais
+-- « tour optimal 18 » quand l'ingénieur a déjà dit « box au tour 16 » (même règle que Strategist.stopLap).
 local function plannedLap(ctx)
  local cfg=ctx.cfg
  if not (cfg.engineerOn and cfg.strategyOn and cfg.boxCalls) then return nil end
  local t=ctx.strategist and ctx.strategist()
  local plan=t and t.plan
- if plan and plan.ok and plan.optimal and t.ready then return plan.optimal,t end
+ if plan and plan.ok and t.ready then
+  local L=t.boxLap or plan.optimal
+  if L then return L,t end
+ end
  return nil
 end
 -- Voiture qui arrive derrière : jugée sur l'écart en temps au même endroit de la piste (Timing.trackGap), que les
@@ -227,6 +232,9 @@ end
 -- de l'ordre (jamais un « prépare-toi » sans le drapeau bleu).
 local BLUE_WAIT=2.5
 local BLUE_FRESH=2.5
+-- Panneau du bleu remplacé un instant par un état plus prioritaire (dernier tour, DRS…) : l'étape du bleu est gardée
+-- BLUE_GAP s (relecture du 16/11/2026 : chaque interruption refaisait « prépare-toi » pour la même voiture).
+local BLUE_GAP=3
 local BLUE_ADVISE={blueAdvise=true}
 local function blueCall(s,ctx,stage,clip)
  s.blueStage=stage
@@ -236,10 +244,19 @@ end
 local function blueStep(s,ctx,cur,p)
  local blue=cur.panelDecided=='blue' or cur.panelDecided=='nativeBlue'
  if not ctx.cfg.blueFlags or not blue then
-  if s.blueStage=='advise' then Voice.cancel(ctx.voice,BLUE_ADVISE) end
-  s.blueStage=nil; s.blueSince=nil; return
+  -- Annonce encore en file retirée dès la fin du panneau (jamais « prépare-toi » sans bleu) ; étape oubliée après
+  -- BLUE_GAP s sans bleu (tout de suite, réglage coupé).
+  if s.blueSince and not s.blueOffAt then
+   s.blueOffAt=ctx.real
+   if s.blueStage=='advise' then Voice.cancel(ctx.voice,BLUE_ADVISE) end
+  end
+  if not ctx.cfg.blueFlags or not s.blueOffAt or ctx.real-s.blueOffAt>=BLUE_GAP or ctx.real<s.blueOffAt then
+   s.blueStage=nil; s.blueSince=nil; s.blueOffAt=nil
+  end
+  return
  end
- if p.panelDecided~=cur.panelDecided or not s.blueSince then s.blueSince=ctx.real; s.blueStage=nil end
+ s.blueOffAt=nil
+ if not s.blueSince then s.blueSince=ctx.real; s.blueStage=nil end
  if s.blueStage=='order' or s.blueStage=='class' then return end
  local tr=cur.panelDecided=='blue' and Side.get(ctx.side,'traffic') or nil
  -- Nuance des classes jamais vue dans la séance (ou bleu natif d'AC) : comme avant, tout de suite.
@@ -280,7 +297,8 @@ local function race(s,ctx)
  local relaunchNow=cur.relaunch and not p.relaunch
  -- Fin de neutralisation ou de drapeau rouge : le vert complet est attendu (AdvancedIA le pose dans la même image) ;
  -- jamais à la sortie d'une zone jaune locale (AdvancedIA montre alors le vert sur son panneau).
- if p.neutral and not cur.neutral or p.red and not cur.red then s.neutralEndAt=ctx.real; s.greenPending=true; s.zoneGreenAt=ctx.real end
+ local ended=p.neutral and not cur.neutral or p.red and not cur.red
+ if ended then s.neutralEndAt=ctx.real; s.greenPending=true; s.zoneGreenAt=ctx.real end
  if cur.neutral or cur.red then s.greenPending=false end
  -- Fin du tour de formation ou départ lancé donné (1.3.4) : ni « drapeau vert » ni relance (« Go » ou la mise en grille
  -- le disent).
@@ -288,7 +306,7 @@ local function race(s,ctx)
  if pre then s.greenPending=false end
  -- Fin de neutralisation ou de drapeau rouge : delta, fin de VSC, SC qui rentre… annulés aussitôt (même en cours), pour
  -- que le vert passe sans attendre.
- if p.neutral and not cur.neutral or p.red and not cur.red then Voice.cancel(ctx.voice,AFTER_NEUTRAL) end
+ if ended then Voice.cancel(ctx.voice,AFTER_NEUTRAL) end
  if p.zone and not cur.zone then Voice.cancel(ctx.voice,AFTER_ZONE) end
  if cur.zone or p.zone then s.zoneAt=ctx.real end
  -- Fin du delta à respecter (neutralisation, double jaune) : une annonce de delta encore en file ou en cours est fausse.
@@ -503,6 +521,9 @@ local function race(s,ctx)
  -- d'AdvancedIA dans la séance), en course, pas un drive-through.
  local meNow=ctx.F.cars[ctx.F.player]
  local inLane=meNow and meNow.pitlane or false
+ -- Après une reprise (Spotter.resync) : la voie du moment sert de référence (une entrée faite pendant l'absence n'est
+ -- pas annoncée au retour).
+ if s.wasLane==nil then s.wasLane=inLane end
  if inLane and not s.wasLane then
   s.laneCompound=false
   if cfg.raceControl and s.compound and ctx.F.isRace and cur.pitState=='open' and cur.pitDue>0 and not cur.pitWaived
@@ -636,7 +657,8 @@ local SLOW_HOLD=3
 -- décalées, la voisine de l'autre colonne souvent à moitié à hauteur pendant tout l'appel (1.3.6). Seul le premier
 -- « voiture à gauche / à droite » de chaque côté est dit (la file se forme) ; ni « toujours là » ni « dégagé » ensuite,
 -- jusqu'au vert (standing repasse à none) : le côte à côte redevient normal.
-local ROLL_SILENT={clear=true,clearLeft=true,clearRight=true,stillLeft=true,stillRight=true}
+-- (Les « dégagé » y sont tus plus bas, dans leur propre branche.)
+local ROLL_SILENT={stillLeft=true,stillRight=true}
 local function side(s,ctx)
  local F=ctx.F; local me=F.cars[F.player]
  if not me or not me.valid or me.pitlane then sideIdle(s); return end
@@ -664,6 +686,10 @@ local function side(s,ctx)
  if p.left and not s.wasL then s.sideAtL=ctx.real end
  if p.right and not s.wasR then s.sideAtR=ctx.real end
  s.wasL=p.left; s.wasR=p.right
+ -- Voiture à côté suivie tant que le côté est tenu (src/proximity.lua : la plus proche du moment) : une autre voiture
+ -- qui prend la place avant « dégagé » est celle que juge « tu es passé » (revue du 16/11/2026 : la première était jugée).
+ if p.left and p.leftCar>=0 then s.sideCarL=p.leftCar end
+ if p.right and p.rightCar>=0 then s.sideCarR=p.rightCar end
  for k=1,#events do
   local e=events[k]
   if e=='clear' or e=='clearLeft' or e=='clearRight' then
@@ -713,6 +739,8 @@ local function gaps(s,ctx)
  -- Voie des stands, neutralisation, drapeau rouge : le dernier écart dit n'est plus une référence (revue 1.3.2 : 20 s
  -- avant la voiture de sécurité, 0,8 s après : « tu reviens »).
  if me.pitlane or Link.neutralised(d) then s.lastGaps.ahead=nil; s.lastGaps.behind=nil end
+ -- Après une reprise (Spotter.resync) : le tour du moment sert de référence (jamais un écart dit en plein tour).
+ if s.gapLap==nil then s.gapLap=me.laps end
  if me.laps<1 or me.laps==s.gapLap or me.finished then return end
  s.gapLap=me.laps
  if me.laps%cfg.gapEvery~=0 or me.pitlane then return end
@@ -824,17 +852,17 @@ function M.lapDown(me,c,mine,tc,behind)
  return cp<mp and tc.progress-mine.progress>=0.5
 end
 -- Écart en temps de la voiture i derrière le joueur, relevé (CLOSE.every) et gardé (CLOSE.keep) ; oublié sans écart.
+-- Écart calculé seulement à l'instant d'un relevé (pas à chaque image pour chaque voiture à portée).
 local function sampleGap(s,ctx,i)
- local g=Timing.trackGap(ctx.timing,ctx.F.player,i,ctx.now)
  local h=s.closing[i]
+ local n=h and #h or 0
+ if n>0 and ctx.now>=h[n].t and ctx.now-h[n].t<CLOSE.every then return end
+ local g=Timing.trackGap(ctx.timing,ctx.F.player,i,ctx.now)
  if not g then s.closing[i]=nil; return end
- if not h or (#h>0 and ctx.now<h[#h].t) then h={}; s.closing[i]=h end
- local n=#h
- if n==0 or ctx.now-h[n].t>=CLOSE.every then
-  -- Relevé périmé repris pour le nouveau (aucune table neuve en régime établi).
-  local e=n>1 and ctx.now-h[1].t>CLOSE.keep and table.remove(h,1) or {}
-  e.t=ctx.now; e.g=g; h[#h+1]=e
- end
+ if not h or (n>0 and ctx.now<h[n].t) then h={}; s.closing[i]=h; n=0 end
+ -- Relevé périmé repris pour le nouveau (aucune table neuve en régime établi).
+ local e=n>1 and ctx.now-h[1].t>CLOSE.keep and table.remove(h,1) or {}
+ e.t=ctx.now; e.g=g; h[#h+1]=e
  while #h>1 and ctx.now-h[1].t>CLOSE.keep do table.remove(h,1) end
 end
 -- Dernier écart relevé (s), rythme de rapprochement (s gagnées par s ; nil sur moins de CLOSE.short s) et durée de la
@@ -1027,7 +1055,8 @@ local function rivals(s,ctx)
    local now=s.rivalNow
    now.time=lc.timeAdded; now.pending=lc.pending; now.cut=lc.cutLeft>0; now.dq=lc.sanctionDq or lc.flagDq
    if st then
-    local c=F.cars[i]; local rel=c.valid and c.position-me.position or 99
+    -- Place de la voiture inconnue (0) : ni devant ni derrière.
+    local c=F.cars[i]; local rel=c.valid and (tonumber(c.position) or 0)>0 and c.position-me.position or 99
     if math.abs(rel)<=2 and rel~=0 then
      local what=nil
      if now.dq and not st.dq then what='DQ'
@@ -1049,7 +1078,8 @@ end
 local function extras(s,ctx)
  local F=ctx.F; local cfg=ctx.cfg; local d=ctx.link.d; local me=F.cars[F.player]
  local x=s.extra
- if not x then x={ret={}}; s.extra=x end
+ -- Première image (séance, reprise) : la voie du moment sert de référence (pas de « limiteur » sans entrée vue).
+ if not x then x={ret={},lane=me and me.pitlane or false}; s.extra=x end
  if not d or not me or not me.valid or cfg.playerOnly==false then x.lane=me and me.pitlane or false; x.strikes=nil; x.closed=nil; return end
  -- Limiteur : encore au-dessus de la limite 1 s après l'entrée dans la voie (jamais sur la route d'accès), une fois.
  if me.pitlane and not x.lane then x.laneAt=ctx.now; x.limSaid=false end
@@ -1066,26 +1096,33 @@ local function extras(s,ctx)
   if cfg.penaltiesVoice~=false and not x.gbSaid and left>0 and left<5 then x.gbSaid=true; say(ctx,'giveBack',1,{'giveBackNow'},{ttl=4}) end
  else x.gbSaid=false end
  local lc=Link.car(ctx.link,F.player)
- local strikes=lc and tonumber(lc.strikes) or 0
+ -- Voiture du joueur absente du pont (une image) : compteur tenu tel quel, jamais lu comme 0 (l'avertissement déjà
+ -- dit était redit à son retour).
+ local strikes=lc and tonumber(lc.strikes)
  local m=tonumber(d.trackWarnings) or 0
- if x.strikes and strikes>x.strikes and cfg.trackLimits and F.isRace and m>0 and strikes<=m then
+ if strikes and x.strikes and strikes>x.strikes and cfg.trackLimits and F.isRace and m>0 and strikes<=m then
   -- La coupe comptée par AC (« attention aux limites ») laisse la place à l'avertissement officiel.
   Voice.drop(ctx.voice,'limits')
   if strikes==m then say(ctx,'strike',2,{'trackLastWarn'},{ttl=8})
   else say(ctx,'strike',2,{'trackWarnOf',{n=strikes},'outOf',{n=m}},{ttl=8}) end
  end
- x.strikes=strikes
+ if strikes then x.strikes=strikes end
  if cfg.rivalPenalties and F.isRace and (tonumber(me.position) or 0)>0 then
   for i=0,F.count-1 do
    local c=F.cars[i]
    if i~=F.player and c and c.valid then
     local was=x.ret[i]
-    if c.retired and was==false then
-     local rel=(tonumber(c.position) or 0)-me.position
+    -- Abandon vu par AC (isRetired) ou par AdvancedIA (pont v2 : IA dépannée à son stand, garée jusqu'à la fin ; AC
+    -- ne la marque pas abandonnée).
+    local rc=Link.car(ctx.link,i)
+    local retired=c.retired==true or (rc and rc.retired)==true
+    local cp=tonumber(c.position) or 0
+    if retired and was==false and cp>0 then
+     local rel=cp-me.position
      if rel==-1 then say(ctx,'retired:'..i,3,{'aheadRetired',{text='('..(c.name or '')..')'}},{ttl=10})
      elseif rel==1 then say(ctx,'retired:'..i,3,{'behindRetired',{text='('..(c.name or '')..')'}},{ttl=10}) end
     end
-    x.ret[i]=c.retired==true
+    x.ret[i]=retired
    end
   end
  end
@@ -1094,7 +1131,8 @@ end
 local function limits(s,ctx)
  local F=ctx.F; local me=F.me; local car=F.cars[F.player]
  if not ctx.cfg.trackLimits or not car or not car.valid or car.pitlane then s.cuts=me.cuts or 0; s.lapValid=me.lapValid; return end
- if (me.cuts or 0)>s.cuts or (s.lapValid and me.lapValid==false) then say(ctx,'limits',2,{'trackCut'},{ttl=4,cooldown=5}) end
+ -- Après une reprise (Spotter.resync, s.cuts nil) : compteur du moment pris comme référence, en silence.
+ if s.cuts~=nil and ((me.cuts or 0)>s.cuts or (s.lapValid and me.lapValid==false)) then say(ctx,'limits',2,{'trackCut'},{ttl=4,cooldown=5}) end
  s.cuts=me.cuts or 0; s.lapValid=me.lapValid
 end
 -- ctx : {F, link, say, voice, cfg, timing, now (horloge de simulation), real (horloge réelle)}
@@ -1125,7 +1163,29 @@ function M.finish(s,ctx)
  local place=cfg.debrief and Debrief.place(seen and d or nil,me) or 0
  say(ctx,'chequered',2,place>0 and {'raceDone',{pos=place}} or {'chequered'},{ttl=10})
 end
+-- Reprise après une absence (radio de la voiture regardée, liaison suspendue pendant que la simulation tourne) :
+-- chaque détecteur de changement repart de l'état du moment, en silence (revue du 16/11/2026 :
+-- « pénalité pour la voiture devant », « la voiture derrière abandonne », « tu es passé » dits 60 s plus tard au retour,
+-- comparés à l'état d'avant l'absence). Gardés : délais des annonces, ce qui est appris sur le circuit, côtés inversés.
+M.GAP=1
+function M.resync(s)
+ s.prev=nil
+ s.prox=Proximity.new(); s.wasL=false; s.wasR=false; s.sideCarL=-1; s.sideCarR=-1; s.slowAt=nil
+ U.wipe(s.rivalState); U.wipe(s.mistakes); U.wipe(s.closing); U.wipe(s.fastPending); U.wipe(s.incomingSince)
+ -- Entrées dans la voie des stands : une sortie faite pendant l'absence n'apprend pas une sortie au mauvais endroit.
+ U.wipe(s.inLane)
+ s.extra=nil
+ s.gapLap=nil; s.lastGaps.ahead=nil; s.lastGaps.behind=nil
+ s.cuts=nil; s.lapValid=nil
+ s.wasLane=nil
+ s.blueStage=nil; s.blueSince=nil; s.blueOffAt=nil
+end
 function M.step(s,ctx)
+ -- Absence : la radio (Voice.step à chaque image, horloge sans les pauses du jeu : v.clock) a tourné plus de GAP s
+ -- sans ce spotter. Un à-coup du jeu (une seule image longue) n'en est pas une : la radio n'a pas tourné entre-temps.
+ local last=s.stepAt; s.stepAt=ctx.real
+ local radio=ctx.voice and ctx.voice.clock
+ if last and radio and radio-last>M.GAP then M.resync(s) end
  race(s,ctx)
  M.finish(s,ctx)
  if not ctx.cfg.spotterOn then return end

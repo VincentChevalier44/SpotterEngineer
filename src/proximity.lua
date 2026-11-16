@@ -60,17 +60,21 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
  local slow=me.kmh<cfg.minKmh
  if slow then overlapL=wasL; overlapR=wasR; p.candL=nil; p.candR=nil end
  local confirm=cfg.confirm or 0; local release=cfg.release or 0
- -- Côté tenu après confirm s de recouvrement ; libéré après release s sans recouvrement.
+ -- Côté tenu après confirm s de recouvrement ; libéré après release s sans recouvrement. Voiture du côté (leftCar,
+ -- rightCar) : la plus proche qui le recouvre, suivie tant qu'il est tenu (une autre voiture qui prend la place avant le
+ -- « dégagé » devient la voiture du côté) ; la dernière vue est gardée pendant le relâchement.
  if overlapL then
   p.freeL=nil
-  if not wasL then p.candL=p.candL or now; if now-p.candL>=confirm then p.left=true; p.candL=nil; p.stillLeft=0; p.stillAtL=now; p.leftCar=idL end end
+  if not wasL then p.candL=p.candL or now; if now-p.candL>=confirm then p.left=true; p.candL=nil; p.stillLeft=0; p.stillAtL=now; p.leftCar=idL end
+  elseif idL>=0 then p.leftCar=idL end
  else
   p.candL=nil
   if wasL then p.freeL=p.freeL or now; if now-p.freeL>=release then p.left=false; p.freeL=nil; p.leftCar=-1 end end
  end
  if overlapR then
   p.freeR=nil
-  if not wasR then p.candR=p.candR or now; if now-p.candR>=confirm then p.right=true; p.candR=nil; p.stillRight=0; p.stillAtR=now; p.rightCar=idR end end
+  if not wasR then p.candR=p.candR or now; if now-p.candR>=confirm then p.right=true; p.candR=nil; p.stillRight=0; p.stillAtR=now; p.rightCar=idR end
+  elseif idR>=0 then p.rightCar=idR end
  else
   p.candR=nil
   if wasR then p.freeR=p.freeR or now; if now-p.freeR>=release then p.right=false; p.freeR=nil; p.rightCar=-1 end end

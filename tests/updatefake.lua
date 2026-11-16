@@ -15,6 +15,7 @@
 -- l'app, copiable mais jamais remplacé), suppression refusée
 -- (f.failDelete, motif du chemin).
 -- Lecture refusée (f.noload[chemin] : io.load rend nil alors que le fichier existe : antivirus, disque).
+-- Déplacement d'un dossier refusé vers une seule destination (f.failMoveTo, motif du chemin de destination).
 -- 1.37 : io.save(…, true) sur un fichier existant garde l'ancien contenu en <fichier>.bak, comme io.replaceFile de
 -- CSP (ReplaceFileW avec copie de sauvegarde), vu sur le disque du pilote (boot.txt.bak après la mise à jour 1.35 -> 1.36).
 -- 1.36 : dossiers gardés une fois vides (f.dirs), comme sous Windows : créés par createDir/createFileDir ou par
@@ -130,7 +131,7 @@ function M.install(o)
     local from,to=a..'/',b..'/'
     local moved={}
     for path in pairs(f.files) do if path:sub(1,#from)==from then moved[#moved+1]=path end end
-    if (#moved==0 and not f.dirs[a]) or f.failDirMove then return false end
+    if (#moved==0 and not f.dirs[a]) or f.failDirMove or f.failMoveTo and b:find(f.failMoveTo,1,true) then return false end
     if dirExists(b) then return false end
     for _,path in ipairs(moved) do f.files[to..path:sub(#from+1)]=f.files[path]; f.files[path]=nil end
     local dirs={}; for path in pairs(f.dirs) do if path==a or path:sub(1,#from)==from then dirs[#dirs+1]=path end end

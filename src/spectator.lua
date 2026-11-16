@@ -22,14 +22,14 @@ M.PARK=10
 -- se disait « FCY » et un départ lancé donnait du côte à côte (relecture du 15/11/2026).
 M.GLOBAL={'neutral','neutralMode','ending','endingLeft','safetyPhase','red','greenLeft','relaunch','wet','wetSerial','pitsClosed',
  'standing','serial'}
--- Valeurs neutres : selon le type, puis les sentinelles (aucune voiture lente, panneau et départ sans état, fenêtre
--- d'arrêt hors service, aucun message).
+-- Valeurs neutres : selon le type, puis les sentinelles (aucune voiture lente, aucune place à rendre, aucune voiture
+-- de zone jaune, panneau et départ sans état, fenêtre d'arrêt hors service, aucun message).
 local NEUTRAL={}
 for _,f in ipairs(Layout.fields) do
  local kind=f[2]
  if kind=='bool' then NEUTRAL[f[1]]=false elseif kind=='string' then NEUTRAL[f[1]]='' elseif kind~='struct' and kind~='array' then NEUTRAL[f[1]]=0 end
 end
-local SENTINEL={slowCar=-1,panelDecided='none',panelKind='none',standing='none',pitState='off',safetyPhase='none',neutralMode='local'}
+local SENTINEL={slowCar=-1,giveBack=-1,zoneCar=-1,panelDecided='none',panelKind='none',standing='none',pitState='off',safetyPhase='none',neutralMode='local'}
 for k,v in pairs(SENTINEL) do NEUTRAL[k]=v end
 -- Réglages propres au joueur coupés pour la voiture regardée.
 M.OFF={penaltiesVoice=false,trackLimits=false,deltaVoice=false,blueFlags=false,drsVoice=false,boxCalls=false,strategyTalk=false,
@@ -106,11 +106,14 @@ local function briefing(x,i)
  if gb then parts[#parts+1]=g and 'andBehind' or 'gapBehind'; parts[#parts+1]={n=gb,dec=x.cfg.gapDecimals,unit='s'} end
  saySpotter(x,'gaps',3,parts,{ttl=6})
 end
+-- Première image sur la voiture (e vide) : appel aux stands, pneus et freins du moment pris comme référence, en silence
+-- (revue du 16/11/2026 : « box ce tour-ci », « pneus en surchauffe », « freins très chauds » dits d'un coup à l'arrivée
+-- sur une voiture) ; seuls leurs changements ensuite sont dits.
 local function engineer(st,x,i)
  local F=x.F; local v=F.view; local cfg=x.cfg; local e=st.eng
  local lc=Link.car(x.link,i)
  local called=lc and lc.called or false
- if called and not e.called then sayEngineer(x,'box',1,{'boxThisLap'},{ttl=15}) end
+ if called and e.called==false then sayEngineer(x,'box',1,{'boxThisLap'},{ttl=15}) end
  e.called=called
  if not (v and v.ok) or ((v.tyres[1] or {}).core or 0)<=0 then return end
  -- Réglages Pneus et Freins de l'ingénieur respectés (comme pour la voiture du joueur).
@@ -122,14 +125,15 @@ local function engineer(st,x,i)
   end
  end
  local state=hot>=2 and 'hot' or cold>=3 and 'cold' or 'ok'
+ if e.tyres==nil then e.tyres=state end
  if state~=e.tyres and cfg.tyres~=false then
   if state=='hot' then sayEngineer(x,'tyreTemp',3,{'tyresHot'},{ttl=15,cooldown=60})
-  elseif state=='cold' and e.tyres~=nil then sayEngineer(x,'tyreTemp',4,{'tyresCold'},{ttl=15,cooldown=60}) end
+  elseif state=='cold' then sayEngineer(x,'tyreTemp',4,{'tyresCold'},{ttl=15,cooldown=60}) end
   e.tyres=state
  end
  local b=v.brakes
  local brakeHot=math.max(b[1] or 0,b[2] or 0,b[3] or 0,b[4] or 0)>(cfg.brakeHot or 850)
- if brakeHot and not e.brakes and cfg.brakes~=false then sayEngineer(x,'brakes',3,{'brakesHot'},{ttl=15,cooldown=90}) end
+ if brakeHot and e.brakes==false and cfg.brakes~=false then sayEngineer(x,'brakes',3,{'brakesHot'},{ttl=15,cooldown=90}) end
  e.brakes=brakeHot
 end
 -- Mémoire de la radio du joueur (délais par clé, annonces entendues, débuts, fins) : copiée à l'entrée dans la radio
@@ -158,9 +162,10 @@ function M.step(st,ctx,i,playerSpotter)
   st.index=i
   if was>=0 or i>=0 then Voice.purge(ctx.voice,function(q) return tostring(q.key):sub(1,5)~='test:' end,true) end
   if i<0 then
-   -- Retour au joueur : rien de ce qui a changé pendant ce temps n'est redit ; délais des annonces de l'autre voiture
-   -- oubliés (une position dite pour elle ne bloque pas celle du joueur).
-   if playerSpotter then playerSpotter.prev=nil end
+   -- Retour au joueur : rien de ce qui a changé pendant ce temps n'est redit (chaque détecteur de son spotter repart de
+   -- l'état du moment : Spotter.resync) ; délais des annonces de l'autre voiture oubliés (une position dite pour elle ne
+   -- bloque pas celle du joueur).
+   if playerSpotter then Spotter.resync(playerSpotter) end
    restore(st,ctx.voice)
    st.s=nil; st.eng={}
    return false

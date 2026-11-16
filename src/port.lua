@@ -165,7 +165,6 @@ function M.detect()
  end)
  return installed,hasBridge,release,folder
 end
--- Manifeste de SetupLab (Beta 2.0.0, app facultative : src/setuplab.lua, M.installed), ou nil.
 -- Manifeste d'une app compagne facultative (apps/lua/<dossier>/manifest.ini), ou nil : SuperHUD, SetupLab.
 local function manifestText(folder)
  local path=M.luaAppsDir()..'/'..folder..'/manifest.ini'

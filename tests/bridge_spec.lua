@@ -52,6 +52,9 @@ function T.publish_and_connect()
  check(data.cars[0].stopCause==Layout.code(Layout.causes,'undercut'),'cause code')
  check(data.cars[5].valid==false,'empty slot')
  local k=Link.new(true,true,'Beta 1.45')
+ Link.step(k,hello,data,9.9)
+ check(k.state~='connected','first beat seen: reference only')
+ Bridge.beat(b,hello)
  Link.step(k,hello,data,10)
  check(k.state=='connected','state '..k.state)
  -- Battement arrêté : arrêté au-delà de 2,5 s.
@@ -73,6 +76,7 @@ function T.states_without_aai()
  Link.step(k2,nil,nil,1); check(k2.state=='nobridge','nobridge '..k2.state)
  local hello,data=structs(); hello.heartbeat=5; hello.bridgeVersion=99
  local k3=Link.new(true,true,'')
+ Link.step(k3,hello,data,0.9); hello.heartbeat=6
  Link.step(k3,hello,data,1); check(k3.state=='version','version '..k3.state)
 end
 function T.long_text_is_cut_on_utf8_boundary()
@@ -89,6 +93,8 @@ local function rig()
  local e,frame=engine()
  local box={b=Bridge.new('Beta 1.45')}
  local k=Link.new(true,true,'')
+ -- Pont vu avant le premier battement (référence du battement : il faut un changement pour être connecté).
+ Link.step(k,hello,data,0)
  local played={}
  local port={play=function(p) played[#played+1]=p; return {p=p} end,playing=function() return false end,stop=function() end}
  local voice=Voice.new(port)
@@ -673,7 +679,10 @@ function T.delta_retry_last_lap_once_last_warning()
  r.e.incidents.neutral=true; r.e.incidents.neutralMode='vsc'; r.e.delta.value=0.3; r.e.delta.kind='vsc'; r.run(1.12,1.2)
  r.e.delta.value=-0.4; r.run(1.22,12)
  local heard=r.voice.started.delta
- check(heard and heard>1.22,'negative delta finally spoken after the VSC call: '..tostring(heard))
+ check(heard and heard>=1.22,'negative delta spoken: '..tostring(heard))
+ -- Annonce VSC coupée par le delta : reprise et entendue en entier (relecture du 16/11/2026 : avant, reprise au même
+ -- instant puis coupée de nouveau et jetée).
+ check(r.voice.done.neutral~=nil,'VSC call heard after the cut')
  local r2=liveRig(); r2.run(1,1.1)
  for _,k in ipairs({'white','blue','white','none','white'}) do r2.e.panel.decided=k; r2.run(r2.voice.clock+0.02,r2.voice.clock+6) end
  local laps=0; for _,e in ipairs(r2.voice.log) do if e.key=='panel:white' then laps=laps+1 end end

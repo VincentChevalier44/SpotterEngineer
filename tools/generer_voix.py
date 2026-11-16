@@ -121,8 +121,10 @@ def catalog(everything=False):
     spotter = {cat.spotterOnly[k] for k in range(1, len(cat.spotterOnly) + 1)}
     shared = {cat.shared[k] for k in range(1, len(cat.shared) + 1)}
     fdir = str(cat.femaleDir)
-    # Chaque clip : (langue, fichier, texte, refait par --force, débit) ; un clip absent est toujours généré. Les clips
-    # d'origine 01 à 34 ne sont refaits que par --tout.
+    # Chaque clip : (langue, fichier, texte, refait par --force, débit, hauteur, voix, refait par --feminin) ; un clip
+    # absent est toujours généré. Les clips d'origine 01 à 34 ne sont refaits que par --tout. Refait par --feminin :
+    # seulement un clip du spotter seul à sa place (voix masculine d'avant Beta 2.0.0), jamais une copie de F/ (déjà
+    # féminine) : la voix féminine et --feminin sont deux choses distinctes.
     for lang in languages:
         for k in range(1, len(order) + 1):
             c = cat.clips[order[k]]
@@ -134,7 +136,7 @@ def catalog(everything=False):
             jobs.append((lang, c[lang], c['text' + lang], everything or not c.shipped, rate, pitch,
                          female[lang] if own else VOICES[lang], own))
             if order[k] in shared:
-                jobs.append((lang, fdir + c[lang], c['text' + lang], True, rate, pitch, female[lang], True))
+                jobs.append((lang, fdir + c[lang], c['text' + lang], True, rate, pitch, female[lang], False))
         numbers = []
         for n in range(int(cat.maxNumber) + 1):
             numbers.append((cat.numberFile(n), str(n), None))
@@ -146,7 +148,7 @@ def catalog(everything=False):
         for name, text, rate in numbers:
             jobs.append((lang, name, text, True, rate, None, VOICES[lang], False))
         for name, text, rate in numbers:
-            jobs.append((lang, fdir + name, text, True, rate, None, female[lang], True))
+            jobs.append((lang, fdir + name, text, True, rate, None, female[lang], False))
     assert len(jobs) == int(cat.fileCount()), 'un travail par fichier attendu'
     return jobs, str(cat.toneFile)
 
@@ -233,7 +235,7 @@ async def one(lang, name, text, redo, rate, pitch, voice_name, femaleNow, force,
 async def main(force, everything, feminin=False):
     jobs, tone = catalog(everything)
     # --feminin : les clips du spotter seul déjà présents (voix masculine d'avant Beta 2.0.0) sont refaits.
-    jobs = [(l, n, t, r, ra, p, v, own and feminin) for l, n, t, r, ra, p, v, own in jobs]
+    jobs = [(l, n, t, r, ra, p, v, refeminin and feminin) for l, n, t, r, ra, p, v, refeminin in jobs]
     radio_tone(tone, force)
     report = {'done': 0, 'skipped': 0, 'failed': []}
     sem = asyncio.Semaphore(4)
