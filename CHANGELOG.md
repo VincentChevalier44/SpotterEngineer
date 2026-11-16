@@ -11,13 +11,18 @@ The engineer now compares the car's compounds instead of assuming the fitted one
 - **Every new stint has a length and a compound.** The search picks the number of stops, the stop laps and the order of the compounds together (soft–hard against medium–medium, for example). Only dry compounds that are allowed and have a wear curve are compared, and only on a dry track with a dry compound fitted.
 - **Wear** of each compound comes from its own `WEAR_CURVE`, with the virtual km per lap measured on your tyres (same scale for every compound).
 - **Pace**: estimated from each compound's grip (`DX_REF`, `DY_REF`) against the fitted one, with the lap-time sensitivity learnt on your laps (capped at 5 % of the lap). It is measured once you have two clean laps on that compound.
-- **F1 rule of the two dry compounds**: taken into the search. It is read from AdvancedIA's new `AdvancedIA.tyres` key (AdvancedIA Beta 2.0.3); with an older AdvancedIA, from its compound notices and the compounds the app saw you drive.
+- **F1 rule (compound change)**: taken into the search and counted as AdvancedIA counts it, stop by stop: a mandatory stop only counts when the compound changes at that stop. Whether the rule applies is read from AdvancedIA's new `AdvancedIA.tyres` key (AdvancedIA Beta 2.0.3); with an older AdvancedIA, from its compound notices.
 - **With SetupLab**: the compound of its pit preset (`pitc`) stays the next stint's; the engineer only advises another compound when it gains at least 3 s, once per stint.
 - **Radio**: *"We fit the hards. (H)"* after the pit window and after *"Box next lap."*; *"It would be faster on the mediums. (M) That gains us about 4 seconds."* for SetupLab's preset. 20 new engineer clips (soft to hyper soft, medium, hard, extra and super hard, C1 to C6, intermediate, wet, other compound, and the two lead-ins), 40 files.
 - **Strategy overlay**: line **TYRES** (`M → H`), with the advice.
 - **Pit plan**: `compound=<AC short name>` in `SpotterEngineer.pitplan` when the plan picks compounds (contract v1 unchanged; AdvancedIA ignores it, SuperHUD Beta 2.0.5 shows it). `-` otherwise.
 - **Same classification as AdvancedIA** (dry, intermediate, wet, hardness), shared with its session: `src/compounds.lua`.
-- With a single compound, the plan is exactly the previous one; 11 new checks (306 in all), including full simulated races with the F1 rule, without it, and with SetupLab's preset.
+- **Pace learnt per compound**: each lap is judged on its own compound's wear curve, and the lap-time sensitivity is measured inside each compound, so a compound change does not bias it.
+- With a single compound, the plan is the previous one, bit for bit (600 random races compared with Beta 2.1.1), apart from the fix below. 14 new checks (309 in all), including full simulated races with the F1 rule, without it, with SetupLab's preset, and with AC's tyre names (an illegal compound never planned).
+
+### Fixed
+
+- **Strategy with too much fuel on board**: a stop never removes fuel, but the plan assumed the stint after the first stop started with only the fuel it needed. With a full tank on a short race, it could advise an early stop to "lighten" the car. The fuel left at the first stop now weighs on the next stint. In 56 of 600 random races, the stop laps change; only this fix changes them (without it, all 600 plans are identical).
 
 ### Other
 

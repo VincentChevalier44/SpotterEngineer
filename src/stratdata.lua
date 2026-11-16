@@ -83,17 +83,20 @@ function M.noWear(d) return d.kmF==0 and d.kmR==0 end
 -- base + degLinear × âge (sans courbe). Régression sur les tours propres ; bornée par les valeurs a priori quand
 -- l'écart d'usure est encore trop faible pour la mesurer.
 -- Par composé (Beta 2.2.0) : base de chaque composé roulé (moyenne de ses résidus, BY_MIN tours propres au moins) dans
--- d.baseBy[indice] ; la base retenue est celle du composé monté (cur) quand elle est connue. Un seul composé roulé :
--- la même base qu'avant.
+-- d.baseBy[indice] ; la base retenue est celle du composé monté (cur) quand elle est connue. Chaque tour est jugé sur
+-- la courbe de son propre composé (compounds[indice].curves), sinon sur curves. Un seul composé roulé : la même base
+-- qu'avant.
 M.BY_MIN=2
-function M.fit(d,curves,fuelK,priorGripK,priorDeg,cur)
+function M.fit(d,curves,fuelK,priorGripK,priorDeg,cur,compounds)
  local xs,ys,cs={},{},{}
  local withCurve=curves.F~=nil or curves.R~=nil
  -- Tours propres revérifiés contre le meilleur tour actuel (un tour lent gardé d'avant ne fausse pas la pente).
  for k=1,#d.clean do
   local r=d.clean[k]
   if not d.best or r.time<=d.best*1.04 then
-   local x=withCurve and gripLoss(curves,r.kmMidF,r.kmMidR) or r.age
+   local own=compounds and r.compound and compounds[r.compound]
+   local cv=own and own.curves and (own.curves.F or own.curves.R) and own.curves or curves
+   local x=withCurve and (gripLoss(cv,r.kmMidF,r.kmMidR) or 0) or r.age
    xs[#xs+1]=x; ys[#ys+1]=r.time-fuelK*r.fuelMid; cs[#xs]=r.compound or -1
   end
  end
@@ -101,6 +104,20 @@ function M.fit(d,curves,fuelK,priorGripK,priorDeg,cur)
  local spread=0
  for k=1,#xs do spread=math.max(spread,math.abs(xs[k]-xs[1])) end
  local a,b=U.linear(xs,ys)
+ -- Plusieurs composés roulés : pente mesurée à l'intérieur de chaque composé (écarts à sa moyenne), leurs rythmes de
+ -- base différents ne la faussent pas ; un seul composé : la régression d'avant.
+ local groups={}
+ for k=1,#xs do local g=groups[cs[k]]; if not g then g={sx=0,sy=0,n=0}; groups[cs[k]]=g end; g.sx=g.sx+xs[k]; g.sy=g.sy+ys[k]; g.n=g.n+1 end
+ local count=0; for _ in pairs(groups) do count=count+1 end
+ if count>1 then
+  local num,den=0,0
+  for k=1,#xs do
+   local g=groups[cs[k]]
+   local dx=xs[k]-g.sx/g.n
+   num=num+dx*(ys[k]-g.sy/g.n); den=den+dx*dx
+  end
+  if den>0 then b=num/den end
+ end
  local prior=withCurve and priorGripK or priorDeg
  local slope
  if not withCurve and M.noWear(d) then slope=0

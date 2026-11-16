@@ -109,14 +109,15 @@ local function counts(race,x)
  return x>=(race.windowOpen or 0) and x<=(race.windowClose or INF)
 end
 -- Résolution complète. race = {done (tours finis), total (tours de la course), mandatory (arrêts encore dus),
--- windowOpen, windowClose (tours), rule (règle F1 des deux composés secs), mixed (deux composés secs déjà roulés),
--- fixed (composé imposé au premier relais neuf : préréglage de SetupLab)} ; traffic(n1) facultatif : pénalité (s) et
--- détail de la ressortie si le premier arrêt a lieu à la fin du tour done+n1.
+-- windowOpen, windowClose (tours), rule (règle F1 du changement de composé), fixed (composé imposé au premier relais
+-- neuf : préréglage de SetupLab)} ; traffic(n1) facultatif : pénalité (s) et détail de la ressortie si le premier
+-- arrêt a lieu à la fin du tour done+n1.
 -- Composés (Beta 2.2.0) : m.choices = {id, short, wearF, wearR, off (s/tour sur le monté)} des relais neufs possibles,
 -- m.cur = id du composé monté (src/compounds.lua). Sans liste : un seul choix, le composé monté (courbes m.wearF,
--- m.wearR, même calcul qu'avant). Chaque relais neuf a une longueur et un composé ; règle F1 : un bit de plus dans
--- l'état (u = 1 dès qu'un composé sec autre que le monté a été ou sera roulé), arrivée permise seulement avec u = 1.
--- plan.tyres[k] : composé monté au k-ième arrêt du plan.
+-- m.wearR, même calcul qu'avant). Chaque relais neuf a une longueur et un composé. Règle F1, comptée comme AdvancedIA
+-- (src/pits.lua, lu le 16/11/2026) : un arrêt obligatoire ne compte que si le composé monté à cet arrêt diffère de
+-- celui de l'arrivée ; le composé du relais qui finit fait alors partie de l'état. plan.tyres[k] : composé monté au
+-- k-ième arrêt du plan.
 local function freshChoices(m)
  if m.choices and #m.choices>0 then return m.choices end
  return {{id=m.cur,wearF=m.wearF,wearR=m.wearR,off=0}}
@@ -147,6 +148,9 @@ function M.solve(m,race,traffic)
  if race.rule then for k=1,#C do if C[k].other then rule=true end end end
  local fixed=nil
  if race.fixed~=nil then for k=1,#C do if C[k].id==race.fixed then fixed=k end end end
+ -- Rang dans C du composé monté (0 : absent de la liste, tout composé est alors un changement).
+ local p0=0
+ for k=1,#C do if C[k].id==m.cur then p0=k end end
  -- Relais en cours : pneus actuels, carburant actuel.
  local Dc,lifeC=prefix(m,m.km0F,m.km0R,m.age0,R)
  -- Carburant du relais en cours avec la même marge que l'ingénieur (pas de plan qui finit à 0,1 L pendant qu'il
@@ -156,31 +160,38 @@ function M.solve(m,race,traffic)
  -- dans le coût, décide) ; il ne limite que les relais à venir.
  local maxCurrent=math.max(1,math.min(R,lifeC>0 and lifeC or R,fuelLaps>0 and fuelLaps or 1))
  plan.fuelLaps=fuelLaps
- -- f[x][s] : coût minimal de x (tours finis, arrêt fait à la fin du tour x) à l'arrivée, dans l'état s = 2q + u (q
- -- arrêts obligatoires encore dus après cet arrêt, u : règle F1 satisfaite) ; nxtN, nxtC : longueur et composé (rang
- -- dans C) du relais suivant choisi.
+ -- f[x][s] : coût minimal de x (arrêt à la fin du tour x) à l'arrivée, dans l'état s = q × (P+1) + p : q arrêts
+ -- obligatoires encore dus avant de compter cet arrêt, p rang du composé de l'arrivée (règle F1 seulement : P = #C ;
+ -- sans elle P = 0, un seul état par q, le calcul d'avant) ; nxtN, nxtC : longueur et composé (rang dans C) du relais
+ -- choisi.
  local Q=math.max(0,race.mandatory or 0)
+ local P=rule and #C or 0
  local f,nxtN,nxtC={},{},{}
- -- Part d'un relais neuf de n tours qui ne dépend ni du composé ni du tour de départ : carburant embarqué (masse),
- -- tour de sortie, voie des stands et arrêt immobile ; calculée une fois.
- local fixedPart={}
+ -- Parts d'un relais neuf de n tours qui ne dépendent ni du composé ni du tour de départ, calculées une fois :
+ -- carburant embarqué (masse) et voie des stands avec l'arrêt immobile. Additions faites dans l'ordre du calcul d'avant
+ -- (un seul composé : mêmes coûts au bit près, aucune égalité qui bascule).
+ local fuelPart,pitPart={},{}
  local longest=0; for k=1,#C do longest=math.max(longest,C[k].max) end
  for n=1,longest do
   local fuelLoad=math.min(m.tank,n*m.fuelPerLap+m.fuelMargin)
-  fixedPart[n]=fuelCost(m,n,fuelLoad)+m.warmup+m.pitLane+M.stationary(m,fuelLoad-m.fuelMargin)
+  fuelPart[n]=fuelCost(m,n,fuelLoad)
+  pitPart[n]=m.pitLane+M.stationary(m,fuelLoad-m.fuelMargin)
  end
- -- Meilleur relais neuf partant de x dans l'état (q, u) ; only : rang du seul composé permis (nil : tous).
- local function best(x,q,u,only)
+ local warmup=m.warmup
+ -- Meilleur relais neuf après l'arrêt de la fin du tour x, dans l'état (q, p) ; only : rang du seul composé permis
+ -- (nil : tous).
+ local function best(x,q,p,only)
   local bc,bn,bk=INF,nil,nil
+  local inWindow=q>0 and counts(race,x)
   for k=only or 1,only or #C do
    local ch=C[k]
-   local u2=(u==1 or ch.other) and 1 or 0
+   local q2=q; if inWindow and (not rule or k~=p) then q2=q-1 end
+   local base2=q2*(P+1)+(rule and k or 0)
    local lapTime=m.base+ch.off; local D=ch.D
    for n=1,math.min(ch.max,total-x) do
     local rest
-    if x+n==total then rest=q==0 and (u2==1 or not rule) and 0 or INF
-    else local q2=q; if q2>0 and counts(race,x+n) then q2=q2-1 end; rest=f[x+n][2*q2+u2] end
-    local c=n*lapTime+D[n]+fixedPart[n]+rest
+    if x+n==total then rest=q2==0 and 0 or INF else rest=f[x+n][base2] end
+    local c=pitPart[n]+(n*lapTime+D[n]+fuelPart[n]+warmup)+rest
     if c<bc then bc=c; bn=n; bk=k end
    end
   end
@@ -189,14 +200,13 @@ function M.solve(m,race,traffic)
  for x=total,done+1,-1 do
   f[x]={}; nxtN[x]={}; nxtC[x]={}
   for q=0,Q do
-   -- Sans règle F1, u vaut toujours 1 : un seul état par q (le calcul d'avant).
-   for u=rule and 0 or 1,1 do
-    local s=2*q+u
-    f[x][s],nxtN[x][s],nxtC[x][s]=best(x,q,u)
+   for p=0,P do
+    local s2=q*(P+1)+p
+    f[x][s2],nxtN[x][s2],nxtC[x][s2]=best(x,q,p)
    end
   end
  end
- local u0=(not rule or race.mixed) and 1 or 0
+ local s0=Q*(P+1)+(rule and p0 or 0)
  -- Premier relais : n1 tours encore à faire avec les pneus actuels (n1=R : aucun arrêt). first[n1] : relais neuf qui
  -- suit le premier arrêt (longueur, composé), imposé par fixed s'il y en a un.
  local bestCost,bestN=INF,nil
@@ -205,21 +215,23 @@ function M.solve(m,race,traffic)
   local stint=n1*m.base+Dc[n1]+fuelCost(m,n1,m.fuel)
   local c
   local detail=nil
-  if n1==R then c=Q==0 and u0==1 and stint or INF
+  if n1==R then c=Q==0 and stint or INF
   else
    local x=done+n1
-   local q=Q; if counts(race,x) and q>0 then q=q-1 end
    local rest,n2,k2
-   if fixed then rest,n2,k2=best(x,q,u0,fixed)
-   else rest=f[x] and f[x][2*q+u0] or INF; n2=nxtN[x] and nxtN[x][2*q+u0]; k2=nxtC[x] and nxtC[x][2*q+u0] end
+   if fixed then rest,n2,k2=best(x,Q,rule and p0 or 0,fixed)
+   else rest=f[x] and f[x][s0] or INF; n2=nxtN[x] and nxtN[x][s0]; k2=nxtC[x] and nxtC[x][s0] end
    c=stint+rest
    first[n1]={n=n2,k=k2}
    -- Au premier arrêt, la voiture arrive avec le carburant qui reste : ravitaillement plus court que celui compté par
-   -- f (arrivée à la marge).
+   -- f (arrivée à la marge). Plus de carburant qu'il n'en faut pour le relais suivant : un arrêt n'en retire jamais,
+   -- le surplus pèse sur tout ce relais (Beta 2.2.0 : sans cela, un réservoir plein sur une course courte faisait
+   -- croire qu'un arrêt allégeait la voiture, « box » dès les premiers tours).
    if c<INF and n2 then
     local L=math.min(m.tank,n2*m.fuelPerLap+m.fuelMargin)-m.fuelMargin
     local left=math.max(0,m.fuel-n1*m.fuelPerLap-m.fuelMargin)
     c=c-(M.stationary(m,L)-M.stationary(m,math.max(0,L-left)))
+    if left>L then c=c+m.fuelK*(left-L)*n2 end
    end
    if traffic and c<INF then local pen,info=traffic(n1); c=c+(pen or 0); detail=info end
   end
@@ -235,17 +247,17 @@ function M.solve(m,race,traffic)
  plan.ok=true; plan.cost=bestCost
  -- Arrêts du plan optimal, et composé monté à chacun.
  if bestN<R then
-  local x=done+bestN; local q=Q; if counts(race,x) and q>0 then q=q-1 end
-  local u=u0
+  local x=done+bestN; local q=Q; local p=rule and p0 or 0
   plan.laps[1]=x
   local n,k=first[bestN].n,first[bestN].k
   while n and k do
    plan.tyres[#plan.tyres+1]=C[k].id
-   if C[k].other then u=1 end
+   if q>0 and counts(race,x) and (not rule or k~=p) then q=q-1 end
+   p=rule and k or 0
    x=x+n
    if x>=total then break end
-   plan.laps[#plan.laps+1]=x; if counts(race,x) and q>0 then q=q-1 end
-   n,k=nxtN[x] and nxtN[x][2*q+u],nxtC[x] and nxtC[x][2*q+u]
+   plan.laps[#plan.laps+1]=x
+   n,k=nxtN[x] and nxtN[x][q*(P+1)+p],nxtC[x] and nxtC[x][q*(P+1)+p]
   end
  end
  plan.compounds=#C>1

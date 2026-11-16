@@ -66,9 +66,9 @@ function T.faster_compound_with_same_wear()
  local p=S.solve(m,{done=0,total=30})
  check(p.stops>=1,'fuel forces a stop'); check(p.tyres[1]==1,'faster compound: '..tostring(p.tyres[1]))
 end
--- Règle F1 : sans elle, le monté plus rapide reste ; avec elle, un autre composé sec à l'arrêt obligatoire ; règle déjà
--- satisfaite (deux composés roulés) : le monté plus rapide revient.
-function T.f1_rule_needs_another_dry_compound()
+-- Règle F1, comptée comme AdvancedIA (src/pits.lua) : l'arrêt obligatoire ne compte que si le composé change à cet
+-- arrêt. Sans elle, le monté plus rapide reste ; avec elle, l'autre composé à l'arrêt obligatoire.
+function T.f1_rule_needs_a_compound_change()
  local function mk() return model({wearF=HARD,wearR=HARD,cur=0,choices={{id=0,wearF=HARD,wearR=HARD,off=0},{id=1,wearF=HARD,wearR=HARD,off=0.3}}}) end
  local race={done=0,total=30,mandatory=1,windowOpen=10,windowClose=20}
  local free=S.solve(mk(),race)
@@ -76,11 +76,26 @@ function T.f1_rule_needs_another_dry_compound()
  local r=S.solve(mk(),{done=0,total=30,mandatory=1,windowOpen=10,windowClose=20,rule=true})
  check(r.ok and r.stops==1 and r.tyres[1]==1,'rule: other compound, got '..tostring(r.tyres[1]))
  check(r.cost>free.cost,'the rule costs time')
- local done=S.solve(mk(),{done=0,total=30,mandatory=1,windowOpen=10,windowClose=20,rule=true,mixed=true})
- check(done.tyres[1]==0,'rule already met: fitted compound again')
- -- Règle sans arrêt obligatoire dû et sans autre besoin d'arrêt : un arrêt quand même, sur l'autre composé.
- local late=S.solve(mk(),{done=0,total=30,rule=true})
- check(late.stops==1 and late.tyres[1]==1,'rule alone forces the other compound')
+ -- Règle sans arrêt obligatoire dû : rien à changer, aucun arrêt.
+ local none=S.solve(mk(),{done=0,total=30,rule=true})
+ check(none.stops==0,'rule without a mandatory stop: no stop, got '..none.stops)
+end
+-- Deux arrêts, le premier avant la fenêtre (carburant) : celui de la fenêtre doit changer de composé par rapport au
+-- relais qui finit, même si l'autre composé a déjà été roulé (M -> H hors fenêtre, puis H -> M dans la fenêtre).
+function T.f1_rule_counts_each_stop()
+ local m=model({wearF=HARD,wearR=HARD,fuel=20,tank=60,cur=0,choices={{id=0,wearF=HARD,wearR=HARD,off=0},{id=1,wearF=HARD,wearR=HARD,off=0.3}}})
+ local p=S.solve(m,{done=0,total=40,mandatory=1,windowOpen=25,windowClose=35,rule=true})
+ check(p.ok and p.stops>=2,'two stops: '..tostring(p.stops)..' '..tostring(p.reason))
+ local prev=0; local counted=false
+ for k=1,p.stops do
+  local lap=p.laps[k]
+  if lap>=25 and lap<=35 and p.tyres[k]~=prev then counted=true end
+  prev=p.tyres[k]
+ end
+ check(counted,'a stop inside the window changes compound: laps '..table.concat(p.laps,',')..' tyres '..table.concat(p.tyres,','))
+ -- Sans la règle, le monté plus rapide à chaque arrêt.
+ local f=S.solve(m,{done=0,total=40,mandatory=1,windowOpen=25,windowClose=35})
+ for k=1,f.stops do check(f.tyres[k]==0,'no rule: fitted compound at stop '..k) end
 end
 -- Composé imposé au prochain relais (préréglage de SetupLab) : gardé même plus lent ; les relais suivants restent libres.
 function T.fixed_next_compound()
@@ -120,6 +135,25 @@ function T.choices_from_car_data()
  check(Co.choices(car,2,0.6,100,nil,false)==nil,'wet tyres fitted: none')
  car.compounds[1].curves={}
  check(Co.choices(car,0,0.6,100,nil,false)==nil,'no curve: fitted alone')
- check(not Co.mixed({S=true},'S') and Co.mixed({S=true},'M') and Co.mixed({S=true,M=true},nil) and not Co.mixed(nil,'S'),'mixed')
+  car.compounds[1].curves={F=MED,R=MED}; car.compounds[0].curves={}
+ check(Co.choices(car,0,0.6,100,nil,false)==nil,'fitted without a curve: none')
+end
+-- Rythme appris par composé : deux relais sur des courbes différentes et un écart de base connu (H plus lent de 0,8 s) ;
+-- chaque tour jugé sur sa propre courbe, l'écart appris revient à 0,8 s.
+function T.learned_pace_per_compound()
+ local SD=require('src/stratdata')
+ local d=SD.new()
+ local cmp={[0]={curves={F=MED,R=MED}},[1]={curves={F=HARD,R=HARD}}}
+ local function loss(c,km) return math.max(0,c.max-S.eval(c,km)) end
+ local function lapOn(id,km,lap)
+  local c=cmp[id].curves.F
+  local base=id==1 and 100.8 or 100
+  d.clean[#d.clean+1]={lap=lap,time=base+0.6*loss(c,km),fuelMid=0,kmMidF=km,kmMidR=km,age=lap,compound=id}
+ end
+ for k=1,6 do lapOn(0,k*0.8,k) end
+ for k=1,6 do lapOn(1,k*0.8,6+k) end
+ SD.fit(d,{F=HARD,R=HARD},0,0.6,0.05,1,cmp)
+ near(d.baseBy[1]-d.baseBy[0],0.8,0.05,'learned offset')
+ near(d.base,100.8,0.05,'base of the fitted compound')
 end
 return T

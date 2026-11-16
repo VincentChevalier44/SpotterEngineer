@@ -1,6 +1,5 @@
 -- Composés de pneus (Beta 2.2.0) : genre (sec, intermédiaire, pluie), dureté, nom dit à la radio, choix des relais pour
--- la stratégie (src/strategy.lua) et règle F1 des deux composés secs (clé AdvancedIA.tyres, src/tyrerule.lua). Module
--- pur. Classement repris d'AdvancedIA (règle commune documentée avec sa session, 16/11/2026 : snapshot.lua tyres(),
+-- la stratégie (src/strategy.lua). Module pur. Classement repris d'AdvancedIA (règle commune documentée avec sa session, 16/11/2026 : snapshot.lua tyres(),
 -- startvar.lua M.hardness, runs.lua M.rank ; elle prévient de tout changement de ses tables) :
 --   intermédiaire : nom court I ou INT, ou nom (court et long, minuscules) contenant « intermedia » ;
 --   pluie : nom court W, ou nom contenant « wet », « rain » ou « pluie » ; tout le reste : sec ;
@@ -81,15 +80,10 @@ function M.choices(car,fitted,gripK,base,learned,wet)
    if off then list[#list+1]={id=index,short=c.short,long=c.long,wearF=c.curves.F,wearR=c.curves.R,off=off} end
   end
  end
- if #list<2 then return nil end
+ -- Le monté doit être dans la liste (sans sa courbe, le plan ne pourrait plus jamais le remonter).
+ local mine=false
+ for _,c in ipairs(list) do if c.id==fitted then mine=true end end
+ if #list<2 or not mine then return nil end
  return list,fitted
-end
--- Deux composés secs déjà roulés (règle F1 satisfaite) : used = {nom court = true} (clé d'AdvancedIA ou suivi local),
--- fittedShort : nom court du composé monté (sec), roulé lui aussi.
-function M.mixed(used,fittedShort)
- local n,seen=0,{}
- if fittedShort then seen[fittedShort]=true; n=1 end
- for short in pairs(used or {}) do if not seen[short] then seen[short]=true; n=n+1 end end
- return n>=2
 end
 return M

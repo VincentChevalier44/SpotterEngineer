@@ -193,14 +193,12 @@ local function solve(t,ctx)
  local total=totalLaps(F,me,p,t.overLap,t.overLeader)
  local owed,open,close=rules(d,done,total,p,F,behindLeader(F,me),(me.spline or 0)%1,t.winStops,Link.owedBeforeWindow(ctx.link,d))
  local race={done=done,total=total,mandatory=owed,windowOpen=open,windowClose=close}
- -- Règle F1 des deux composés secs (clé AdvancedIA.tyres, sinon ce que l'app a vu : src/tyrerule.lua) ; composé du
- -- préréglage posé par SetupLab (pitc) : imposé au prochain relais, l'ingénieur conseille seulement (accord du
+ -- Règle F1 du changement de composé (clé AdvancedIA.tyres, sinon ce que l'app a vu : src/tyrerule.lua) ; composé
+ -- du préréglage posé par SetupLab (pitc) : imposé au prochain relais, l'ingénieur conseille seulement (accord du
  -- 12/11/2026, confirmé par le pilote le 16/11/2026).
  if m.choices then
   local tr=ctx.tyrerule
-  local cur=car.compounds and car.compounds[fitted]
   race.rule=tr and tr.ruleNow or false
-  race.mixed=Compounds.mixed(tr and tr.usedNow,cur and cur.short)
   race.fixed=M.fixedCompound(t,car)
  end
  -- Rivaux pour la ressortie : progression, rythme, arrêt prévu par AdvancedIA.
@@ -231,7 +229,7 @@ local function solve(t,ctx)
  -- fait gagner au moins ADVICE_GAIN s.
  t.advice=nil
  if plan.ok and race.fixed~=nil then
-  local free={done=race.done,total=race.total,mandatory=race.mandatory,windowOpen=race.windowOpen,windowClose=race.windowClose,rule=race.rule,mixed=race.mixed}
+  local free={done=race.done,total=race.total,mandatory=race.mandatory,windowOpen=race.windowOpen,windowClose=race.windowClose,rule=race.rule}
   local alt=S.solve(m,free,traffic)
   local id=alt.ok and alt.tyres[1]
   if id and id~=race.fixed and plan.cost-alt.cost>=M.ADVICE_GAIN then t.advice={id=id,gain=plan.cost-alt.cost} end
@@ -378,7 +376,7 @@ function M.step(t,ctx)
    t.rivalPit[i]=c.pitlane
   end
  end
- if lapDone then SD.fit(t.data,curves,fuelEffect(F,cfg),SD.gripPrior(t.pace),cfg.degPrior,F.me.compound) end
+ if lapDone then SD.fit(t.data,curves,fuelEffect(F,cfg),SD.gripPrior(t.pace),cfg.degPrior,F.me.compound,t.car and t.car.compounds) end
  local neutral=d and d.neutral or false
  -- Recalcul : au passage de la ligne, à la sortie des stands, sous neutralisation qui change, quand le compte des
  -- arrêts obligatoires dus change (décision d'AdvancedIA : arrêt validé, ou non compté faute de changement de composé,

@@ -720,8 +720,15 @@ end
 -- Stratégie par composé (Beta 2.2.0) : voiture à deux composés secs (M monté, H) et un pluie, règle F1 publiée par
 -- AdvancedIA (clé AdvancedIA.tyres, M déjà roulé) : le plan monte H à l'arrêt, le dit avec la fenêtre, le publie
 -- (pitplan compound=H) et l'overlay Stratégie montre « M → H ».
-local function compoundRace(key,setupLab)
+local function compoundRace(key,setupLab,api)
  H.raceDt=0.1
+ -- api : noms d'AC (ac.getTyresName, ac.getTyresLongName, ac.areTyresLegal), comme en jeu ; sinon ceux de tyres.ini.
+ local saved={ac.getTyresName,ac.getTyresLongName,ac.areTyresLegal}
+ if api then
+  ac.getTyresName=function(_,i) return api.short[i] or '' end
+  ac.getTyresLongName=function(_,i) return api.long[i] or '' end
+  ac.areTyresLegal=function(short) return api.illegal[short]~=true end
+ end
  if setupLab then H.extraFiles={[H.appsDir..'/SetupLab/manifest.ini']='[ABOUT]'..string.char(10)..'NAME=SetupLab'..string.char(10)} end
  H.carIni={['tyres.ini']={
    FRONT={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)',SHORT_NAME='M',NAME='Medium',DX_REF='1.30',DY_REF='1.30'},
@@ -731,10 +738,18 @@ local function compoundRace(key,setupLab)
    FRONT_2={WEAR_CURVE='(0=98|2=100|10=99)',SHORT_NAME='W',NAME='Wet',DX_REF='1.1',DY_REF='1.1'},
    REAR_2={WEAR_CURVE='(0=98|2=100|10=99)',DX_REF='1.1',DY_REF='1.1'}},
   ['car.ini']={FUEL={MAX_FUEL='100'},PIT_STOP={TYRE_CHANGE_TIME_SEC='10',FUEL_LITER_TIME_SEC='0.4'}}}
+ -- Quatrième composé (tendres, plus rapides) seulement avec les noms d'AC : non autorisé dans ce test.
+ if api then
+  local ty=H.carIni['tyres.ini']
+  ty.FRONT_3={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)',SHORT_NAME='S',NAME='Soft',DX_REF='1.36',DY_REF='1.36'}
+  ty.REAR_3={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)',DX_REF='1.36',DY_REF='1.36'}
+ end
  local Voice=require('src/voice'); local new=Voice.new
  Voice.new=function(port) local v=new(port); v.logMax=5000; return v end
  local plans={}
- H.onStep=function(now)
+ H.onStep=function(now,e)
+  -- Arrêt obligatoire dû (le joueur ne s'arrête jamais dans cette course), comme AdvancedIA le publie.
+  e.incidents.playerPitDue=1
   if key then H.store['AdvancedIA.tyres']=string.format(key,math.floor(now/5)*5) end
   if setupLab then H.store['SetupLab.state']=string.format(setupLab,math.floor(now)) end
   local s=H.store['SpotterEngineer.pitplan']
@@ -742,6 +757,7 @@ local function compoundRace(key,setupLab)
  end
  local ok,err=pcall(race,true,1000,true)
  Voice.new=new; H.raceDt=nil; H.onStep=nil; H.carIni=nil; H.extraFiles=nil
+ ac.getTyresName,ac.getTyresLongName,ac.areTyresLegal=saved[1],saved[2],saved[3]
  if not ok then error(err,0) end
  return plans
 end
@@ -789,6 +805,17 @@ function T.compound_advice_keeps_setuplab_preset()
  for _,e in ipairs(SPE_TEST.app.voice.log) do if e.key=='window' and e.text:find('(H)',1,true) then planned=true end end
  check(planned,'the preset compound stays in the plan')
 end
+-- Noms d'AC comme en jeu (ac.getTyresName…), avec des tendres non autorisés (ac.areTyresLegal) : jamais au plan, ni
+-- publiés ; la règle F1 fait toujours monter les durs.
+function T.compound_plan_with_ac_names()
+ local plans=compoundRace('v=1;rule=1;used=M;stamp=%d',nil,{short={[0]='M','H','W','S'},long={[0]='Medium','Hard','Wet','Soft'},illegal={S=true}})
+ check(#H.logs==0,'errors: '..table.concat(H.logs,' | '))
+ local t=SPE_TEST.app.engineer.strategist
+ check(t.car.compoundCount==4 and t.car.compounds[3].legal==false and t.car.compounds[2].kind=='wet','AC names read: '..tostring(t.car.compoundCount))
+ check(#plans>0,'a stop planned')
+ for _,s in ipairs(plans) do check(not s:find('compound=S;',1,true),'illegal softs never planned: '..s) end
+ check(plans[#plans]:find('compound=H;',1,true),'hards under the F1 rule: '..plans[#plans])
+end
 function T.no_strategy_call_in_first_laps()
  H.raceDt=0.1
  local Voice=require('src/voice'); local new=Voice.new
@@ -804,7 +831,7 @@ function T.no_strategy_call_in_first_laps()
  Voice.new=new; Strategist.step=step; H.raceDt=nil
  if not ok then error(err,0) end
  check(readyAt and readyLaps>=3,'plan ready after lap 3 at the earliest: '..tostring(readyLaps)..' laps at '..tostring(readyAt))
- local STRAT={box=true,boxNeutral=true,window=true,duel=true,fuel=true,fuelOk=true,map=true,target=true}
+ local STRAT={box=true,boxNeutral=true,window=true,duel=true,fuel=true,fuelOk=true,map=true,target=true,tyrePlan=true,tyreAdvice=true}
  local windowOpen,windowAfter=nil,false
  for _,e in ipairs(SPE_TEST.app.voice.log) do
   if e.role=='engineer' and (STRAT[e.key] or e.key=='pitCall') then

@@ -1,15 +1,15 @@
--- Règle F1 des deux composés secs (Beta 2.2.0) : clé ac.store « AdvancedIA.tyres » écrite par AdvancedIA Beta 2.0.3 et
--- plus (contrat v1 avec sa session, 16/11/2026), relue ici ; sinon (AdvancedIA plus ancien), ce que l'app voit
--- elle-même. Module pur.
+-- Règle F1 du changement de composé (Beta 2.2.0 ; « deux composés secs » chez AdvancedIA) : clé ac.store
+-- « AdvancedIA.tyres » écrite par AdvancedIA Beta 2.0.3 et plus (contrat v1 avec sa session, 16/11/2026), relue ici ;
+-- sinon (AdvancedIA plus ancien), ce que l'app voit elle-même. Module pur.
 --   v=1;rule=0|1;used=<court>,<court>|-;stamp=<s>
--- rule=1 : la règle s'applique au joueur dans cette course (arrêt obligatoire sur un autre composé sec, ni levée par
--- la pluie ni par une course courte) ; 0 sinon, et hors course. used : composés secs roulés par le joueur pendant la
--- course (noms courts d'ac.getTyresName, 8 caractères au plus), « - » si aucun. stamp : temps de séance (s), réécrit à
--- chaque changement et au moins toutes les 5 s. 160 octets au plus ; champs inconnus ignorés.
+-- rule=1 : la règle s'applique au joueur dans cette course (un arrêt obligatoire ne compte que si le composé change à
+-- cet arrêt, AdvancedIA src/pits.lua ; ni levée par la pluie ni par une course courte) ; 0 sinon, et hors course.
+-- used : composés secs roulés par le joueur pendant la course (noms courts d'ac.getTyresName, 8 caractères au plus),
+-- « - » si aucun ; écrit au journal seulement. stamp : temps de séance (s), réécrit à chaque changement et au moins
+-- toutes les 5 s. 160 octets au plus ; champs inconnus ignorés.
 -- Vivante seulement après un changement vu sous nos yeux, et tant qu'elle change (STALE s de temps réel).
 -- Sans clé vivante : règle connue par les avis d'AdvancedIA (rappels et décisions du changement de composé, src/
 -- spotter.lua) et composés secs suivis par l'app (monté hors de la voie, course lancée).
-local Compounds=require('src/compounds')
 local M={}
 M.key='AdvancedIA.tyres'
 M.EVERY=1
@@ -57,10 +57,5 @@ end
 function M.get(s,now)
  if M.live(s,now) then return s.value.rule,s.value.used,'key' end
  return s.notice,s.used,'app'
-end
--- Règle satisfaite (deux composés secs roulés, le monté compris).
-function M.mixed(s,now,fittedShort)
- local _,used=M.get(s,now)
- return Compounds.mixed(used,fittedShort)
 end
 return M
