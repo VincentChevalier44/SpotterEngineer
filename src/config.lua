@@ -24,7 +24,7 @@ M.schema={
  -- SetupLab (Beta 2.0.0, app facultative) : verdicts des tours d'essai et nouvelle version prête, hors course.
  {'setupLab',true},{'setupTrials',true},{'setupReady',true},
  -- Stratégie
- {'strategyOn',true},{'tolerance',2.0,0.5,6,0.1},{'gripFloor',94,85,99,0.5},{'tempSens',0.02,0,0.06,0.005},
+ {'strategyOn',true},{'compounds',true},{'tolerance',2.0,0.5,6,0.1},{'gripFloor',94,85,99,0.5},{'tempSens',0.02,0,0.06,0.005},
  {'trafficCost',1.5,0,5,0.1},{'pitLane',22,8,60,0.5},{'warmup',1.5,0,6,0.1},{'degPrior',0.05,0.0,0.5,0.01},
  {'boxCalls',true},{'neutralBox',true},{'neutralFactor',0.55,0.2,1,0.05},{'duels',true},{'rivalPitVoice',true},{'strategyTalk',true},{'sec_stratCalls',true},
  -- Overlays : réglages communs (comme SuperHUD et AdvancedIA)
@@ -96,7 +96,7 @@ M.sections={
  strategy={
   {'stratCalc',{
    {id='plan',keys={},custom='plan'},
-   {id='model',keys={'tolerance','gripFloor','tempSens','degPrior'}},
+   {id='model',keys={'compounds','tolerance','gripFloor','tempSens','degPrior'}},
    {id='pits',keys={'pitLane','warmup','trafficCost','neutralBox','neutralFactor'}}}},
   {'stratRadio',{
    {id='stratCalls',master='sec_stratCalls',keys={'boxCalls','duels','strategyTalk','rivalPitVoice'},gate=true}}}},

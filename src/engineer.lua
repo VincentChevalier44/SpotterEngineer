@@ -582,6 +582,8 @@ local function setupLab(e,ctx)
  local v=cfg.setupLab and SetupLab.get(s) or nil
  -- Carburant avant toute mesure (src/strategist.lua, baseFuel).
  e.strategist.setupFpl=v and SetupLab.fuelPerLap(s) or nil
+ -- Composé du préréglage posé par SetupLab (Beta 2.2.0) : imposé au prochain relais du plan (src/strategist.lua).
+ e.strategist.setupPitc=v and v.pitc or nil
  local tidUp,readyUp=SetupLab.take(s)
  if not v or F.isRace then e.slPending=nil; return end
  if tidUp and cfg.setupTrials then

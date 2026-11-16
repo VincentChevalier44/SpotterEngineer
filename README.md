@@ -146,9 +146,9 @@ Until the copy starts, **Cancel** stops everything and the app folder is never t
 
 **Strategy duel for AdvancedIA (new in 1.3.4, contract v1).** SpotterEngineer publishes the engineer's undercut / overcut verdict (`ac.store` key `SpotterEngineer.strategy`): `v=1;mode=undercut|overcut|cover|none;rival=<AC car index|-1>;gain=<s, one decimal|-1.0>;lap=<stop lap|0>;stamp=<s>`, 160 characters at most, written when it changes. `undercut`: stop before the car ahead (`gain` is what the early stop wins on it); `cover`: the car behind threatens an undercut; `overcut`: stay out against the car ahead; `none`: no duel, plan not ready, stop more than 4 laps away, pit lane, neutralisation, not a race, or the engineer, the strategy or the **Undercut / overcut** setting switched off. `stamp` is the simulation time in whole seconds, as for the pit plan. AdvancedIA reads it for its display and its log only, never for its AI.
 
-**Pit plan for AdvancedIA (new in 1.2.0, contract v1).** SpotterEngineer also publishes its pit plan (`ac.store` key `SpotterEngineer.pitplan`): `v=1;lap=<N>;compound=-;state=planned|boxnow|done|none;window=<a>-<b>;boxcalls=0|1;stamp=<s>`, 160 characters at most. From AdvancedIA Beta 1.59, its pit overlay follows this plan: a short notice when the window opens, then *box this lap* only on the planned lap.
+**Pit plan for AdvancedIA (new in 1.2.0, contract v1).** SpotterEngineer also publishes its pit plan (`ac.store` key `SpotterEngineer.pitplan`): `v=1;lap=<N>;compound=<short name>|-;state=planned|boxnow|done|none;window=<a>-<b>;boxcalls=0|1;stamp=<s>`, 160 characters at most. From AdvancedIA Beta 1.59, its pit overlay follows this plan: a short notice when the window opens, then *box this lap* only on the planned lap.
 - `lap`: the lap in progress when entering the pits (the lap of the engineer's "box", fixed once "box next lap" is said).
-- `compound`: always `-`, since the strategy model does not choose a compound; AdvancedIA's own rules stay the reference for tyres.
+- `compound` (from the next release; `-` before): the compound the plan fits at the next stop, as AC's short name (`ac.getTyresName`, 8 characters at most, `;`, `=` and `,` replaced by `_`), when the plan picks compounds (see [Compounds](#compounds)). Otherwise, and in the `done` and `none` states, it is `-`. AdvancedIA and SuperHUD accepted the value on 16 November 2026: AdvancedIA ignores it, and SuperHUD Beta 2.0.5 shows it next to the planned stop. AdvancedIA's own rules stay the reference for what AC fits: its "same compound planned" warning reads the pit menu, never this value.
 - `state`: `planned` once the plan is ready (never on the estimates of the first laps); `boxnow` on the planned lap from 10 % of the lap, or when a stop under neutralisation is called; `done` after the pit lane, until a next stop is planned; `none` without a ready plan, outside races, or with the engineer or strategy off.
 - `window`: the engineer's pit window; `boxcalls`: whether the "box" calls are said on the radio.
 - `stamp`: simulation time in whole seconds; AdvancedIA treats the plan as frozen when it stops moving for 6 s (paused: neither clock moves) and starts over when it goes back.
@@ -415,11 +415,13 @@ The solution is computed again every lap, at every stop and at the start of a ne
   - minimum time from the rules.
 - **AdvancedIA's rules**: mandatory stops and their window.
 - **Traffic when rejoining**: the position of every car at the moment you would rejoin, computed from their pace and from the AI stops planned by AdvancedIA.
+- **Compounds** (from the next release): every new stint has a length **and** a compound; see [Compounds](#compounds).
 
 Shown and called:
 
 - **pit window**: the laps whose total cost stays within 2 s (adjustable) of the optimum;
 - **optimal lap** and number of stops;
+- the compound of each stint (line **TYRES**, for example `M → H`), and SetupLab's advice when there is one;
 - degradation and grip now and at the stop lap;
 - expected position when rejoining;
 - **undercut** and **overcut** on the car ahead, undercut **threat** from the car behind;
@@ -427,10 +429,24 @@ Shown and called:
 
 On the radio:
 
-- *"Pit window from lap X to lap Y. Optimal lap: Z."*;
-- *"Box next lap."*, then *"Box, box, this lap."*;
+- *"Pit window from lap X to lap Y. Optimal lap: Z."*, followed by *"We fit the hards. (H)"* when the plan picks compounds;
+- *"Box next lap. We fit the hards. (H)"*, then *"Box, box, this lap."*;
 - a stop advised under neutralisation, when the loss is smaller;
 - *"Car ahead is pitting."*
+
+### Compounds
+
+From the next release (setting **Compare compounds**, group **Model**, on by default), the engineer compares the car's compounds instead of assuming the fitted one for every stint.
+
+- **Which compounds**: those of the car, read with AC's names (`ac.getTyresName`, as AdvancedIA does), with their `WEAR_CURVE` and their reference grip (`DX_REF` and `DY_REF`) from `tyres.ini`. Only dry compounds that are allowed (`ac.areTyresLegal`) and have a wear curve are considered, and only when the fitted compound is dry too. On a wet track, the fitted compound stays alone.
+- **Dry, intermediate, wet and hardness**: the same rule as AdvancedIA, shared with its session on 16 November 2026 (`src/compounds.lua`): intermediate for the short name I or INT or a name containing *intermedia*; wet for W or a name containing *wet*, *rain* or *pluie*; hardness from the long name (hyper, ultra, extra soft, super soft, soft, medium, extra hard, super hard, hard), else from the short name, else Pirelli C1 to C6.
+- **Wear of each compound**: the virtual km per lap measured in the race are on the same scale for every compound, so the wear rate you show on the fitted tyres applies to the others; only the curve changes.
+- **Pace of each compound**: estimated from its grip compared with the fitted compound (same unit as the wear curves), converted with the lap-time sensitivity learnt on your laps, and capped at 5 % of the lap. Once you have two clean laps on a compound, its pace is measured instead. A compound you have never driven stays an estimate.
+- **The search**: the number of stops, the stop laps and the order of the compounds together (for example soft–hard against medium–medium). With a single compound, the plan is exactly the one of the previous versions (checked by the test bench).
+- **F1 rule (two dry compounds)**: when it applies, the plan must use a second dry compound before the finish, in the cheapest way. The engineer knows the rule and the dry compounds you have already run from AdvancedIA's `AdvancedIA.tyres` key (AdvancedIA Beta 2.0.3 and later, contract v1: `v=1;rule=0|1;used=<short>,<short>|-;stamp=<s>`). With an older AdvancedIA, it falls back on what it sees: AdvancedIA's compound notices, and the compounds you drove in the race.
+- **With SetupLab**: SetupLab owns the compound of the pit preset (agreement of 12 November 2026, confirmed by the driver on 16 November). Its `pitc` becomes the compound of the next stint and the plan is optimised around it. When another compound would gain at least 3 s, the engineer only advises it, once per stint: *"It would be faster on the mediums. (M) That gains us about 4 seconds."* SetupLab does not react to it. `pitc` is the preset SetupLab set: a change made by hand in the pit menu is not seen.
+- **Names on the radio**: soft, medium, hard, super soft, ultra soft, hyper soft, extra soft, extra hard, super hard, C1 to C6, intermediate and wet have their own clips; any other name is said *"the other compound"*. AC's short name is always written next to it.
+- **What AC fits** is still what you choose in the pit menu: the engineer advises, and never changes the pit menu.
 
 ### Pit stops: a single reference
 
@@ -500,7 +516,7 @@ So that you are never flooded with messages (tab **Radio & voice**, section **Me
 
 ### Voices and radio
 
-The clips are in `vox/FR` and `vox/EN`: 267 calls (23 of them alternative wordings), 100 numbers (0 to 99; 100 to 999 are said with the *"hundred"* clip), 100 durations (0.0 to 9.9 s) and 61 positions (*"You're P1."* to *"You're P61."*) per language. **Two voices** (Beta 2.0.0): the engineer keeps the male voice (Henri in French, Guy in English); the spotter speaks with a female voice (Denise in French, Jenny in English). The spotter's own 120 calls are recorded in the female voice in place; the 41 calls both roles use, and the numbers, durations and positions, also have a female copy in `vox/FR/F` and `vox/EN/F`. 1660 files in all. Numbers 114 and 193 are unused. These numbers and bounds are defined once, in `src/catalog.lua`. The **Home** tab shows how many are present.
+The clips are in `vox/FR` and `vox/EN`: 287 calls (23 of them alternative wordings), 100 numbers (0 to 99; 100 to 999 are said with the *"hundred"* clip), 100 durations (0.0 to 9.9 s) and 61 positions (*"You're P1."* to *"You're P61."*) per language. **Two voices** (Beta 2.0.0): the engineer keeps the male voice (Henri in French, Guy in English); the spotter speaks with a female voice (Denise in French, Jenny in English). The spotter's own 120 calls are recorded in the female voice in place; the 41 calls both roles use, and the numbers, durations and positions, also have a female copy in `vox/FR/F` and `vox/EN/F`. 1700 files in all. Numbers 114 and 193 are unused. These numbers and bounds are defined once, in `src/catalog.lua`. The **Home** tab shows how many are present.
 
 - **Agreement**: the unit follows the value said, singular below 2 in French (« 0,5 tour », « 1,2 seconde ») and for 1 only in English ("1 lap", "0.5 laps"); "one minute" has its own clip (feminine in French). The text written on the radio is built from the same clips as the voice: it says exactly what is heard ("1 lap", never "1.0 laps").
 - **Punctuation**: when a sentence starts with a capital letter after a number or another sentence, a full stop separates them in writing (*"Gap ahead: 1.2 seconds. You're closing."*).
@@ -602,7 +618,7 @@ Role switch **Pit strategy** (window, optimal lap, traffic). Group **Model**:
 | Section | Settings (default) |
 |---|---|
 | Current plan (always on) | Shows the plan: pit window, optimal lap, degradation, pit loss, rejoin and duels |
-| Wear and pace (always on) | Window width (s) (2.0) [0.5–6], Minimum tyre grip (%) (94) [85–99], Wear vs track (/°C) (0.02) [0–0.06], Prior degradation (s/lap) (0.05) [0–0.5] |
+| Wear and pace (always on) | Compare compounds (on, from the next release), Window width (s) (2.0) [0.5–6], Minimum tyre grip (%) (94) [85–99], Wear vs track (/°C) (0.02) [0–0.06], Prior degradation (s/lap) (0.05) [0–0.5] |
 | Stop and rejoin (always on) | Pit lane loss (s) (22) [8–60], before the first measurement; Out lap (s) (1.5) [0–6]; Rejoin traffic cost (s) (1.5) [0–5]; Stop under neutralisation (on); Loss under neutralisation (×) (0.55) [0.2–1] |
 
 Group **Radio**:

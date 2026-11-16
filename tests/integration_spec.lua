@@ -717,6 +717,78 @@ end
 -- des mesures. Course simulée de 1000 s (tours de 100 s, SC au tour 2) : ni box, ni fenêtre, ni tour optimal, ni
 -- duel, ni carburant, ni temps cible avant que le plan soit prêt (au plus tôt à la fin du tour 3) ; la fenêtre
 -- réglementaire ouverte à 200 s est dite par le spotter, sans tour optimal ; la fenêtre du plan est annoncée ensuite.
+-- Stratégie par composé (Beta 2.2.0) : voiture à deux composés secs (M monté, H) et un pluie, règle F1 publiée par
+-- AdvancedIA (clé AdvancedIA.tyres, M déjà roulé) : le plan monte H à l'arrêt, le dit avec la fenêtre, le publie
+-- (pitplan compound=H) et l'overlay Stratégie montre « M → H ».
+local function compoundRace(key,setupLab)
+ H.raceDt=0.1
+ if setupLab then H.extraFiles={[H.appsDir..'/SetupLab/manifest.ini']='[ABOUT]'..string.char(10)..'NAME=SetupLab'..string.char(10)} end
+ H.carIni={['tyres.ini']={
+   FRONT={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)',SHORT_NAME='M',NAME='Medium',DX_REF='1.30',DY_REF='1.30'},
+   REAR={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)',DX_REF='1.30',DY_REF='1.30'},
+   FRONT_1={WEAR_CURVE='(0=98|2=100|20=99|40=96|60=91)',SHORT_NAME='H',NAME='Hard',DX_REF='1.28',DY_REF='1.28'},
+   REAR_1={WEAR_CURVE='(0=98|2=100|20=99|40=96|60=91)',DX_REF='1.28',DY_REF='1.28'},
+   FRONT_2={WEAR_CURVE='(0=98|2=100|10=99)',SHORT_NAME='W',NAME='Wet',DX_REF='1.1',DY_REF='1.1'},
+   REAR_2={WEAR_CURVE='(0=98|2=100|10=99)',DX_REF='1.1',DY_REF='1.1'}},
+  ['car.ini']={FUEL={MAX_FUEL='100'},PIT_STOP={TYRE_CHANGE_TIME_SEC='10',FUEL_LITER_TIME_SEC='0.4'}}}
+ local Voice=require('src/voice'); local new=Voice.new
+ Voice.new=function(port) local v=new(port); v.logMax=5000; return v end
+ local plans={}
+ H.onStep=function(now)
+  if key then H.store['AdvancedIA.tyres']=string.format(key,math.floor(now/5)*5) end
+  if setupLab then H.store['SetupLab.state']=string.format(setupLab,math.floor(now)) end
+  local s=H.store['SpotterEngineer.pitplan']
+  if s and s:find('state=planned',1,true) then plans[#plans+1]=s end
+ end
+ local ok,err=pcall(race,true,1000,true)
+ Voice.new=new; H.raceDt=nil; H.onStep=nil; H.carIni=nil; H.extraFiles=nil
+ if not ok then error(err,0) end
+ return plans
+end
+function T.compound_plan_with_f1_rule()
+ local plans=compoundRace('v=1;rule=1;used=M;stamp=%d')
+ check(#H.logs==0,'errors: '..table.concat(H.logs,' | '))
+ local t=SPE_TEST.app.engineer.strategist
+ check(t.car and t.car.compoundCount==3,'three compounds read: '..tostring(t.car and t.car.compoundCount))
+ check(#plans>0,'a stop planned')
+ local withH=false
+ for _,s in ipairs(plans) do
+  check(s:match('^v=1;lap=%d+;compound=[%w_]+;state=planned;window=%d+%-%d+;boxcalls=[01];stamp=%d+$') and #s<=160,'pitplan v1: '..s)
+  if s:find('compound=H;',1,true) then withH=true end
+  check(not s:find('compound=W;',1,true),'never wet tyres on a dry track')
+ end
+ check(withH,'hards planned under the F1 rule: '..tostring(plans[#plans]))
+ local said=false
+ for _,e in ipairs(SPE_TEST.app.voice.log) do
+  if e.role=='engineer' and (e.key=='window' or e.key=='box' or e.key=='tyrePlan') and e.text:find('(H)',1,true) then said=true end
+ end
+ check(said,'compound to fit said by the engineer')
+ check(played('FR/270_on_monte.wav') and played('FR/278_durs.wav'),'compound clips played')
+ check(texted('PNEUS') and texted('M → H'),'strategy overlay shows the compounds')
+end
+-- Même course sans la règle (clé rule=0) : les mediums, plus rapides, restent au plan.
+function T.compound_plan_without_rule_keeps_the_faster()
+ local plans=compoundRace('v=1;rule=0;used=M;stamp=%d')
+ check(#H.logs==0,'errors: '..table.concat(H.logs,' | '))
+ check(#plans>0,'a stop planned')
+ check(plans[#plans]:find('compound=M;',1,true),'mediums kept: '..plans[#plans])
+end
+-- Préréglage de SetupLab (pitc=H, accord du 12/11/2026) : H reste au plan et publié ; l'ingénieur conseille seulement
+-- les mediums, plus rapides (« Ce serait plus rapide avec les mediums »), une fois par relais.
+function T.compound_advice_keeps_setuplab_preset()
+ compoundRace('v=1;rule=0;used=M;stamp=%d','v=1;kind=race;ver=v4;fuel=-1;fpl=-1;stint=-1;compound=M;phot=27.5,27.5,27.9,27.9;tune=idle;readyN=4;stamp=%d;pitc=H;stops=1;tlap=-1;tdl=-;tv=-;tch=-;tid=7')
+ check(#H.logs==0,'errors: '..table.concat(H.logs,' | '))
+ local s=H.store['SpotterEngineer.pitplan']
+ local t=SPE_TEST.app.engineer.strategist
+ check(t.setupPitc=='H','SetupLab preset read: '..tostring(t.setupPitc))
+ local advice,n=nil,0
+ for _,e in ipairs(SPE_TEST.app.voice.log) do if e.key=='tyreAdvice' then advice=e; n=n+1 end end
+ check(advice and advice.text:find('(M)',1,true) and advice.role=='engineer','mediums advised: '..tostring(advice and advice.text))
+ check(n<=2,'advice said once per stint: '..n)
+ local planned=false
+ for _,e in ipairs(SPE_TEST.app.voice.log) do if e.key=='window' and e.text:find('(H)',1,true) then planned=true end end
+ check(planned,'the preset compound stays in the plan')
+end
 function T.no_strategy_call_in_first_laps()
  H.raceDt=0.1
  local Voice=require('src/voice'); local new=Voice.new

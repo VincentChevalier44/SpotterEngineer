@@ -30,7 +30,8 @@ local function trend(d)
  return U.clamp(b*60,-1,1)
 end
 -- s : {now, laps (tours finis), lapTime (dernier tour, s), fuel (L), kmF, kmR (km virtuels moyens par essieu),
---      pit (voie des stands), road, ambient (°C), neutral (VSC/SC/FCY, drapeau rouge), valid (tour en cours valide)}
+--      pit (voie des stands), road, ambient (°C), neutral (VSC/SC/FCY, drapeau rouge), valid (tour en cours valide),
+--      compound (indice du composé monté, Beta 2.2.0 : rythme appris par composé)}
 -- Renvoie vrai quand un tour vient de finir.
 function M.update(d,s)
  if s.now-d.tempAt>=15 then d.tempAt=s.now; U.push(d.temps,{s.now,s.road+0.5*(s.ambient or s.road)}); d.roadTrend=trend(d) end
@@ -56,7 +57,7 @@ function M.update(d,s)
  -- Tour terminé.
  local st=d.start
  local rec={lap=s.laps,time=s.lapTime,fuelUsed=st.fuel-s.fuel,kmF=s.kmF-st.kmF,kmR=s.kmR-st.kmR,
-  fuelMid=(st.fuel+s.fuel)*0.5,kmMidF=(st.kmF+s.kmF)*0.5,kmMidR=(st.kmR+s.kmR)*0.5,age=d.tyreAge,
+  fuelMid=(st.fuel+s.fuel)*0.5,kmMidF=(st.kmF+s.kmF)*0.5,kmMidR=(st.kmR+s.kmR)*0.5,age=d.tyreAge,compound=s.compound,
   pit=d.lapPit,neutral=d.lapNeutral,invalid=d.lapInvalid,out=d.outLap}
  d.records[#d.records+1]=rec; if #d.records>200 then table.remove(d.records,1) end
  local okTime=U.finite(rec.time) and rec.time>10
@@ -81,15 +82,19 @@ function M.noWear(d) return d.kmF==0 and d.kmR==0 end
 -- Rythme de base et sensibilité : temps corrigé du carburant = base + gripK × perte d'adhérence (avec courbe), ou
 -- base + degLinear × âge (sans courbe). Régression sur les tours propres ; bornée par les valeurs a priori quand
 -- l'écart d'usure est encore trop faible pour la mesurer.
-function M.fit(d,curves,fuelK,priorGripK,priorDeg)
- local xs,ys={},{}
+-- Par composé (Beta 2.2.0) : base de chaque composé roulé (moyenne de ses résidus, BY_MIN tours propres au moins) dans
+-- d.baseBy[indice] ; la base retenue est celle du composé monté (cur) quand elle est connue. Un seul composé roulé :
+-- la même base qu'avant.
+M.BY_MIN=2
+function M.fit(d,curves,fuelK,priorGripK,priorDeg,cur)
+ local xs,ys,cs={},{},{}
  local withCurve=curves.F~=nil or curves.R~=nil
  -- Tours propres revérifiés contre le meilleur tour actuel (un tour lent gardé d'avant ne fausse pas la pente).
  for k=1,#d.clean do
   local r=d.clean[k]
   if not d.best or r.time<=d.best*1.04 then
    local x=withCurve and gripLoss(curves,r.kmMidF,r.kmMidR) or r.age
-   xs[#xs+1]=x; ys[#ys+1]=r.time-fuelK*r.fuelMid
+   xs[#xs+1]=x; ys[#ys+1]=r.time-fuelK*r.fuelMid; cs[#xs]=r.compound or -1
   end
  end
  if #xs==0 then return end
@@ -102,9 +107,18 @@ function M.fit(d,curves,fuelK,priorGripK,priorDeg)
  elseif #xs>=5 and spread>=(withCurve and 1.0 or 4) then slope=U.clamp(b,prior*0.3,prior*3) else slope=prior end
  -- Base recalculée avec la pente retenue (moyenne des résidus).
  local sum=0
- for k=1,#xs do sum=sum+ys[k]-slope*xs[k] end
+ local by={}
+ for k=1,#xs do
+  local res=ys[k]-slope*xs[k]
+  sum=sum+res
+  local b=by[cs[k]]; if not b then b={0,0}; by[cs[k]]=b end
+  b[1]=b[1]+res; b[2]=b[2]+1
+ end
  a=sum/#xs
- d.base=a
+ d.baseBy={}
+ for c,b in pairs(by) do if b[2]>=M.BY_MIN then d.baseBy[c]=b[1]/b[2] end end
+ local mine=d.baseBy[cur==nil and -1 or cur]
+ d.base=mine or a
  if withCurve then d.gripK=slope else d.degLinear=slope end
 end
 -- Temps du tronçon en piste entre l'entrée et la sortie de la voie, au rythme de course, lu sur les passages de la

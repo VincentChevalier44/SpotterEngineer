@@ -8,7 +8,7 @@ the content, not the extension). For another voice, record files with the same n
 nothing, the call is then only written on the overlay radio.
 This list is rebuilt by `python tests/run.py` from `src/catalog.lua`.
 
-1660 files in all (2 languages).
+1700 files in all (2 languages).
 
 ## Calls
 
@@ -281,6 +281,26 @@ This list is rebuilt by `python tests/run.py` from `src/catalog.lua`.
 | 267 | `267_ressort_derriere.wav` | Il ressort derrière toi, à | `267_out_behind.wav` | He's out behind you, at |
 | 268 | `268_ressort_devant.wav` | Il ressort devant toi, à | `268_out_ahead.wav` | He's out ahead of you, at |
 | 269 | `269_meilleur_tour_course.wav` | Meilleur tour en course, superbe ! | `269_fastest_lap.wav` | Fastest lap of the race, great job! |
+| 270 | `270_on_monte.wav` | On monte | `270_we_fit.wav` | We fit |
+| 271 | `271_plus_rapide_avec.wav` | Ce serait plus rapide avec | `271_faster_on.wav` | It would be faster on |
+| 272 | `272_hyper_tendres.wav` | les hyper tendres. | `272_hypersofts.wav` | the hypersofts. |
+| 273 | `273_ultra_tendres.wav` | les ultra tendres. | `273_ultrasofts.wav` | the ultrasofts. |
+| 274 | `274_extra_tendres.wav` | les extra tendres. | `274_extra_softs.wav` | the extra softs. |
+| 275 | `275_super_tendres.wav` | les super tendres. | `275_supersofts.wav` | the supersofts. |
+| 276 | `276_tendres.wav` | les tendres. | `276_softs.wav` | the softs. |
+| 277 | `277_mediums.wav` | les mediums. | `277_mediums.wav` | the mediums. |
+| 278 | `278_durs.wav` | les durs. | `278_hards.wav` | the hards. |
+| 279 | `279_extra_durs.wav` | les extra durs. | `279_extra_hards.wav` | the extra hards. |
+| 280 | `280_super_durs.wav` | les super durs. | `280_superhards.wav` | the superhards. |
+| 281 | `281_c1.wav` | les C1. | `281_c1.wav` | the C1 tyres. |
+| 282 | `282_c2.wav` | les C2. | `282_c2.wav` | the C2 tyres. |
+| 283 | `283_c3.wav` | les C3. | `283_c3.wav` | the C3 tyres. |
+| 284 | `284_c4.wav` | les C4. | `284_c4.wav` | the C4 tyres. |
+| 285 | `285_c5.wav` | les C5. | `285_c5.wav` | the C5 tyres. |
+| 286 | `286_c6.wav` | les C6. | `286_c6.wav` | the C6 tyres. |
+| 287 | `287_intermediaires.wav` | les intermédiaires. | `287_intermediates.wav` | the intermediates. |
+| 288 | `288_pneus_pluie.wav` | les pneus pluie. | `288_wets.wav` | the wets. |
+| 289 | `289_autre_compose.wav` | l'autre composé. | `289_other_compound.wav` | the other compound. |
 
 ## Numbers
 

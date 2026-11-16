@@ -7,6 +7,7 @@
 local Layout=require('src/bridge_layout')
 local Strategy=require('src/strategy')
 local Catalog=require('src/catalog')
+local Compounds=require('src/compounds')
 local M={}
 local function callable(f) return type(f)=='function' or type(f)=='cdata' end
 local function num(x,d) if type(x)=='number' and x==x and x~=math.huge and x~=-math.huge then return x end return d or 0 end
@@ -656,6 +657,36 @@ function M.carData(index,compound)
   out.curves.F=lutFrom(index,iniGet(tyres,'FRONT'..suffix,'WEAR_CURVE'))
   out.curves.R=lutFrom(index,iniGet(tyres,'REAR'..suffix,'WEAR_CURVE'))
   out.compoundName=iniGet(tyres,'FRONT'..suffix,'SHORT_NAME') or iniGet(tyres,'FRONT'..suffix,'NAME')
+ end
+ -- Tous les composés (Beta 2.2.0, stratégie par composé : src/compounds.lua) : noms d'AC comme AdvancedIA
+ -- (ac.getTyresName, ac.getTyresLongName, ac.areTyresLegal ; arrêt au premier nom vide), sinon ceux de tyres.ini ;
+ -- courbes d'usure et adhérence de référence (moyenne de DX_REF et DY_REF des deux essieux) de chaque section.
+ out.compounds={}; out.compoundCount=0
+ for k=0,31 do
+  local sfx=k>0 and ('_'..k) or ''
+  local short
+  if ac.getTyresName then local ok,v=pcall(ac.getTyresName,index,k); if ok and type(v)=='string' and v~='' then short=v end
+  elseif okT and tyres then short=iniGet(tyres,'FRONT'..sfx,'SHORT_NAME') end
+  if not short then break end
+  local long
+  if ac.getTyresLongName then local ok,v=pcall(ac.getTyresLongName,index,k,false); if ok and type(v)=='string' then long=v end end
+  long=long or (okT and tyres and iniGet(tyres,'FRONT'..sfx,'NAME')) or nil
+  local legal=true
+  if ac.areTyresLegal then local ok,v=pcall(ac.areTyresLegal,short); if ok and v==false then legal=false end end
+  local c={index=k,short=short,long=long,kind=Compounds.kind(short,long),legal=legal,curves={},mu=nil}
+  if okT and tyres then
+   c.curves.F=lutFrom(index,iniGet(tyres,'FRONT'..sfx,'WEAR_CURVE'))
+   c.curves.R=lutFrom(index,iniGet(tyres,'REAR'..sfx,'WEAR_CURVE'))
+   local sum,n=0,0
+   for _,axle in ipairs({'FRONT','REAR'}) do
+    for _,key in ipairs({'DX_REF','DY_REF'}) do
+     local v=tonumber(iniGet(tyres,axle..sfx,key) or '')
+     if v and v>0 then sum=sum+v; n=n+1 end
+    end
+   end
+   if n>0 then c.mu=sum/n end
+  end
+  out.compounds[k]=c; out.compoundCount=k+1
  end
  local okC,car=pcall(ac.INIConfig.carData,index,'car.ini')
  if okC and car then

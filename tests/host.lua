@@ -182,7 +182,8 @@ function ac.getAudioVolume(ch,car,fallback) return H.audio[ch..':'..tostring(car
 function ac.onRelease(fn) H.release=fn end
 function ac.getTrackSectorName(p) return string.format('Virage %d',math.floor(p*10)+1) end
 ac.INIConfig={carData=function(_,name)
- local data={['tyres.ini']={FRONT={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)',SHORT_NAME='M'},REAR={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)'}},
+ -- H.carIni : données de la voiture d'un test (composés, Beta 2.2.0), sinon un seul composé.
+ local data=H.carIni or {['tyres.ini']={FRONT={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)',SHORT_NAME='M'},REAR={WEAR_CURVE='(0=98|2=100|10=99|20=96|30=91)'}},
   ['car.ini']={FUEL={MAX_FUEL='100'},PIT_STOP={TYRE_CHANGE_TIME_SEC='10',FUEL_LITER_TIME_SEC='0.4'}}}
  local d=data[name] or {}
  return {get=function(_,s,k,def) return d[s] and d[s][k] or def end}

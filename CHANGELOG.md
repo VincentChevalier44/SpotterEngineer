@@ -4,6 +4,23 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 
 ## Unreleased
 
+### Compound strategy
+
+The engineer now compares the car's compounds instead of assuming the fitted one for every stint (setting **Compare compounds**, group **Model**, on by default). Asked by the driver on 16 November 2026, after consulting AdvancedIA, SetupLab and SuperHUD.
+
+- **Every new stint has a length and a compound.** The search picks the number of stops, the stop laps and the order of the compounds together (soft–hard against medium–medium, for example). Only dry compounds that are allowed and have a wear curve are compared, and only on a dry track with a dry compound fitted.
+- **Wear** of each compound comes from its own `WEAR_CURVE`, with the virtual km per lap measured on your tyres (same scale for every compound).
+- **Pace**: estimated from each compound's grip (`DX_REF`, `DY_REF`) against the fitted one, with the lap-time sensitivity learnt on your laps (capped at 5 % of the lap). It is measured once you have two clean laps on that compound.
+- **F1 rule of the two dry compounds**: taken into the search. It is read from AdvancedIA's new `AdvancedIA.tyres` key (AdvancedIA Beta 2.0.3); with an older AdvancedIA, from its compound notices and the compounds the app saw you drive.
+- **With SetupLab**: the compound of its pit preset (`pitc`) stays the next stint's; the engineer only advises another compound when it gains at least 3 s, once per stint.
+- **Radio**: *"We fit the hards. (H)"* after the pit window and after *"Box next lap."*; *"It would be faster on the mediums. (M) That gains us about 4 seconds."* for SetupLab's preset. 20 new engineer clips (soft to hyper soft, medium, hard, extra and super hard, C1 to C6, intermediate, wet, other compound, and the two lead-ins), 40 files.
+- **Strategy overlay**: line **TYRES** (`M → H`), with the advice.
+- **Pit plan**: `compound=<AC short name>` in `SpotterEngineer.pitplan` when the plan picks compounds (contract v1 unchanged; AdvancedIA ignores it, SuperHUD Beta 2.0.5 shows it). `-` otherwise.
+- **Same classification as AdvancedIA** (dry, intermediate, wet, hardness), shared with its session: `src/compounds.lua`.
+- With a single compound, the plan is exactly the previous one; 11 new checks (306 in all), including full simulated races with the F1 rule, without it, and with SetupLab's preset.
+
+### Other
+
 - App icon: the helmet now reads « SpotterEngineer » (`icon_v2.png`, from the retouched `docs/icon-512.png`). It has a new file name, so an in-game update never has to replace an image the game holds open. The old `icon.png` is no longer used.
 
 ## Beta 2.1.1 — 16 November 2026

@@ -11,6 +11,7 @@ local L=require('src/lang')
 local U=require('src/util')
 local Timing=require('src/timing')
 local Engineer=require('src/engineer')
+local Strategist=require('src/strategist')
 local Position=require('src/position')
 local Config=require('src/config')
 local SuperHUD=require('src/superhud')
@@ -95,6 +96,21 @@ local function lapText(id,s,mark)
  local m=slot(id)
  if m.a~=s or m.mark~=mark then m.a=s; m.mark=mark; m.s=U.lapTime(s,mark) end
  return m.s
+end
+-- Composés du plan (Beta 2.2.0) : « M → H → H » (monté, puis celui de chaque arrêt) et conseil sur le préréglage de
+-- SetupLab, refaits seulement quand le plan ou le conseil changent.
+local function tyreLine(t,plan)
+ local m=slot('sTyres')
+ if m.plan~=plan or m.adv~=t.advice then
+  m.plan=plan; m.adv=t.advice
+  local cur=Strategist.compound(t,t.model and t.model.cur)
+  local names={cur and cur.short or '?'}
+  for k=1,#(plan.tyres or {}) do local c=Strategist.compound(t,plan.tyres[k]); names[#names+1]=c and c.short or '?' end
+  m.s=table.concat(names,' → ')
+  local a=t.advice and Strategist.compound(t,t.advice.id)
+  m.a=a and string.format(L.t.ov.tyreAdvice,a.short,U.fixed(t.advice.gain,1,L.mark())) or nil
+ end
+ return m.s,m.a
 end
 local function range(id,a,b)
  local m=slot(id)
@@ -427,7 +443,8 @@ function M.draw.strategy(app,f,o)
   W.text(plan and (ov.reasons[plan.reason] or plan.reason) or text('sLearn',ov.learning,#t.data.clean),12,t0+2,13,c.muted)
   return h
  end
- local h=t0+310
+ -- Ligne des composés quand le plan en choisit (Beta 2.2.0).
+ local h=t0+(plan.compounds and 328 or 310)
  frameBox(app,o,f,h,L.t.home.strategy,status)
  local y=t0+2
  -- Arrêt engagé (1.3.1) : « BOX CE TOUR » / « BOX AU PROCHAIN TOUR » en grand, le tour du « box » dit à la radio et
@@ -458,6 +475,13 @@ function M.draw.strategy(app,f,o)
  local mark=L.mark()
  W.text(text('sStops','%s %d  ·  %s %d/%d  ·  %s',ov.stops,plan.stops,ov.lap,plan.done+1,plan.total,text('sAge',ov.stintAge,t.data.tyreAge)),12,y,11,c.muted,'mono')
  y=y+18
+ if plan.compounds then
+  local line,adv=tyreLine(t,plan)
+  W.text(ov.tyres,12,y+2,10,c.label,'label')
+  W.text(line,110,y,12,c.cyanText,'mono')
+  if adv then W.right(adv,f.w-14,y+1,11,c.warn,'cond') end
+  y=y+18
+ end
  -- Températures qui pèsent sur l'usure (piste et air) et leur tendance projetée.
  W.text(text('sTemps','%s %d°  ·  %s %d°  ·  %s °/min',ov.trackT,math.floor(F.road+0.5),ov.airT,math.floor(F.ambient+0.5),num('sTrend',t.data.roadTrend,1,mark,true)),12,y,11,c.label,'mono')
  y=y+20

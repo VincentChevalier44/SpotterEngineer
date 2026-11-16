@@ -8,6 +8,7 @@ local SD=require('src/stratdata')
 local Timing=require('src/timing')
 local Link=require('src/link')
 local Say=require('src/say')
+local Compounds=require('src/compounds')
 local M={}
 -- Temps passé dans la voie avant de juger qu'un rival s'arrête (s).
 M.RIVAL_LANE=1
@@ -171,6 +172,18 @@ local function solve(t,ctx)
  -- Sans consommation (réglage d'AC, voiture sans carburant) : le carburant ne limite rien (jamais de plan sur la
  -- consommation par défaut) ; la masse ne change pas non plus (fuelEffect : 0, au modèle comme à l'ajustement).
  if fuelEffect(F,cfg)==0 then m.fuelPerLap=1e-4; m.fuel=m.tank end
+ -- Composés (Beta 2.2.0, réglage compounds) : relais neufs sur chaque composé sec de la voiture (usure de sa courbe,
+ -- rythme mesuré en course ou estimé par son adhérence), en course seulement ; sinon le seul composé monté (calcul
+ -- d'avant). Piste humide : le monté seul.
+ local fitted=F.me.compound
+ m.cur=fitted; m.choices=nil
+ if cfg.compounds~=false and F.isRace then
+  local learned=nil
+  local by=t.data.baseBy
+  if by and by[fitted] then for c,b in pairs(by) do if c~=fitted and c>=0 then learned=learned or {}; learned[c]=b-by[fitted] end end end
+  m.choices=Compounds.choices(car,fitted,m.gripK,m.base,learned,d and d.wet)
+ end
+ t.choices=m.choices
  -- État au début du tour en cours (le plan compte des tours entiers depuis là) : un recalcul en milieu de tour donne
  -- le même tour d'arrêt qu'au passage de la ligne. Carburant et usure sont lus maintenant (ramenés au début du tour) ;
  -- l'âge des pneus compte déjà les tours finis (src/stratdata.lua).
@@ -180,6 +193,16 @@ local function solve(t,ctx)
  local total=totalLaps(F,me,p,t.overLap,t.overLeader)
  local owed,open,close=rules(d,done,total,p,F,behindLeader(F,me),(me.spline or 0)%1,t.winStops,Link.owedBeforeWindow(ctx.link,d))
  local race={done=done,total=total,mandatory=owed,windowOpen=open,windowClose=close}
+ -- Règle F1 des deux composés secs (clé AdvancedIA.tyres, sinon ce que l'app a vu : src/tyrerule.lua) ; composé du
+ -- préréglage posé par SetupLab (pitc) : imposé au prochain relais, l'ingénieur conseille seulement (accord du
+ -- 12/11/2026, confirmé par le pilote le 16/11/2026).
+ if m.choices then
+  local tr=ctx.tyrerule
+  local cur=car.compounds and car.compounds[fitted]
+  race.rule=tr and tr.ruleNow or false
+  race.mixed=Compounds.mixed(tr and tr.usedNow,cur and cur.short)
+  race.fixed=M.fixedCompound(t,car)
+ end
  -- Rivaux pour la ressortie : progression, rythme, arrêt prévu par AdvancedIA.
  local rivals={}
  local mine=Timing.car(ctx.timing,F.player)
@@ -204,6 +227,15 @@ local function solve(t,ctx)
  local traffic=nil
  if F.isRace and #rivals>0 then traffic=function(n1) return S.rejoin(m,meInfo,rivals,done,n1,lossAt(n1)) end end
  local plan=S.solve(m,race,traffic)
+ -- Conseil (préréglage de SetupLab) : le meilleur plan sans composé imposé, quand il commence par un autre composé et
+ -- fait gagner au moins ADVICE_GAIN s.
+ t.advice=nil
+ if plan.ok and race.fixed~=nil then
+  local free={done=race.done,total=race.total,mandatory=race.mandatory,windowOpen=race.windowOpen,windowClose=race.windowClose,rule=race.rule,mixed=race.mixed}
+  local alt=S.solve(m,free,traffic)
+  local id=alt.ok and alt.tyres[1]
+  if id and id~=race.fixed and plan.cost-alt.cost>=M.ADVICE_GAIN then t.advice={id=id,gain=plan.cost-alt.cost} end
+ end
  local loss=lossAt(plan.optimal and plan.optimal-done or 1)
  t.plan=plan; t.model=m; t.loss=loss
  t.rejoin=plan.optimal and plan.detail and plan.detail[plan.optimal-done] or nil
@@ -241,6 +273,39 @@ local function solve(t,ctx)
 end
 M.solve=solve
 M.rules=rules
+-- Gain exigé pour conseiller un autre composé que celui du préréglage de SetupLab (s sur la course).
+M.ADVICE_GAIN=3
+-- Composé du préréglage de SetupLab (t.setupPitc : nom court, posé par l'ingénieur) parmi ceux de la voiture, ou nil.
+function M.fixedCompound(t,car)
+ local name=t.setupPitc
+ if not name or not car or not car.compounds then return nil end
+ for index=0,(car.compoundCount or 0)-1 do
+  local c=car.compounds[index]
+  if c and (c.short==name or Compounds.publishName(c.short)==name) then return index end
+ end
+ return nil
+end
+-- Composé d'indice id de la voiture du joueur, ou nil.
+function M.compound(t,id)
+ local car=t.car
+ return id~=nil and car and car.compounds and car.compounds[id] or nil
+end
+-- Parties d'une annonce de composé : lead (« On monte »), le nom dit, et le nom court d'AC écrit.
+function M.tyreParts(t,id,lead,parts)
+ local c=M.compound(t,id)
+ if not c then return parts end
+ parts=parts or {}
+ if lead then parts[#parts+1]=lead end
+ parts[#parts+1]=Compounds.spoken(c.short,c.long)
+ parts[#parts+1]={text='('..c.short..')'}
+ return parts
+end
+-- Composé du prochain arrêt du plan, quand le plan en choisit un (plusieurs composés possibles).
+function M.nextTyre(t)
+ local plan=t.plan
+ if plan and plan.ok and plan.compounds and plan.tyres then return plan.tyres[1] end
+ return nil
+end
 local say=Say.as('engineer')
 -- Chaque image. Renvoie vrai quand un nouveau calcul a été fait.
 function M.step(t,ctx)
@@ -262,7 +327,7 @@ function M.step(t,ctx)
  if not s then s={}; t.sample=s end
  s.now=ctx.now; s.laps=me.laps; s.lapTime=me.lastMs/1000; s.fuel=F.me.fuel
  s.kmF=(tyres[1].vkm+tyres[2].vkm)*0.5; s.kmR=(tyres[3].vkm+tyres[4].vkm)*0.5
- s.pit=me.pitlane; s.road=F.road; s.ambient=F.ambient; s.neutral=Link.neutralised(d); s.valid=F.me.lapValid
+ s.pit=me.pitlane; s.road=F.road; s.ambient=F.ambient; s.neutral=Link.neutralised(d); s.valid=F.me.lapValid; s.compound=F.me.compound
  local curves=t.car and t.car.curves or NONE
  local lapDone=SD.update(t.data,s)
  -- Rythme de référence : il ne change qu'à la fin d'un tour du joueur (gardé pour M.total, sans plan).
@@ -313,7 +378,7 @@ function M.step(t,ctx)
    t.rivalPit[i]=c.pitlane
   end
  end
- if lapDone then SD.fit(t.data,curves,fuelEffect(F,cfg),SD.gripPrior(t.pace),cfg.degPrior) end
+ if lapDone then SD.fit(t.data,curves,fuelEffect(F,cfg),SD.gripPrior(t.pace),cfg.degPrior,F.me.compound) end
  local neutral=d and d.neutral or false
  -- Recalcul : au passage de la ligne, à la sortie des stands, sous neutralisation qui change, quand le compte des
  -- arrêts obligatoires dus change (décision d'AdvancedIA : arrêt validé, ou non compté faute de changement de composé,
@@ -413,7 +478,31 @@ function M.announce(t,ctx,lapDone)
    t.announcedWindow={w[1],w[2],plan.optimal}; t.windowAt=now
    -- Fenêtre d'un seul tour : le tour d'arrêt seul (jamais « du tour 18 au tour 18 »).
    local parts=w[1]==w[2] and {'optimalLap',{n=plan.optimal}} or {'pitWindow',{n=w[1]},'toLap',{n=w[2]},'optimalLap',{n=plan.optimal}}
+   -- Composé du prochain arrêt (Beta 2.2.0), quand le plan en choisit un.
+   local tyre=M.nextTyre(t)
+   if tyre~=nil then M.tyreParts(t,tyre,'fitTyres',parts); t.announcedTyre=tyre end
    say(ctx,'window',4,parts,{ttl=20})
+  elseif t.announcedWindow and M.nextTyre(t)~=nil and M.nextTyre(t)~=t.announcedTyre and (now-(t.tyreAt or -1e9)>=M.WINDOW_AGAIN or now<(t.tyreAt or 0)) then
+   -- Composé du prochain arrêt changé sans que la fenêtre bouge : dit seul, au plus toutes les WINDOW_AGAIN s (un
+   -- plan qui hésite entre deux composés proches ne le redit pas à chaque tour).
+   t.announcedTyre=M.nextTyre(t); t.tyreAt=now
+   local parts=M.tyreParts(t,t.announcedTyre,'fitTyres')
+   if parts then say(ctx,'tyrePlan',4,parts,{ttl=20}) end
+  end
+ end
+ -- Conseil sur le préréglage de SetupLab (stratégie commentée) : un autre composé ferait gagner du temps ; dit une
+ -- fois par relais et par composé conseillé, jamais entre un « box » et l'arrêt.
+ local adv=t.advice
+ if adv and cfg.strategyTalk and cfg.boxCalls and not quietWindow and me then
+  local key=(me.laps-(t.data.tyreAge or 0))..':'..adv.id
+  if t.adviceSaid~=key then
+   t.adviceSaid=key
+   local parts=M.tyreParts(t,adv.id,'betterWith')
+   if parts then
+    parts[#parts+1]='weGain'; parts[#parts+1]={n=adv.gain,unit='s'}
+    say(ctx,'tyreAdvice',4,parts,{ttl=20,tone='calm'})
+   end
+   if ctx.journal then ctx.journal(string.format('stratégie : préréglage de SetupLab conservé, %s ferait gagner %.1f s',tostring((M.compound(t,adv.id) or {}).short),adv.gain)) end
   end
  end
  if lapDone and t.duel and cfg.duels and M.duelTalk(t,ctx) then
@@ -463,7 +552,12 @@ function M.boxCalls(t,ctx)
  local d=ctx.link.d
  if d and d.pitsClosed then return end
  local L=t.boxLap or plan.optimal
- if lap==L-1 and me.spline>0.6 and not t.boxSaid[L..'n'] then t.boxSaid[L..'n']=true; t.boxLap=L; say(ctx,'box',2,{'boxNextLap'},{ttl=20}) end
+ if lap==L-1 and me.spline>0.6 and not t.boxSaid[L..'n'] then
+  t.boxSaid[L..'n']=true; t.boxLap=L
+  -- Composé à monter (Beta 2.2.0), quand le plan en choisit un.
+  local tyre=M.nextTyre(t)
+  say(ctx,'box',2,tyre~=nil and M.tyreParts(t,tyre,'fitTyres',{'boxNextLap'}) or {'boxNextLap'},{ttl=20})
+ end
  if lap==L and me.spline>0.1 and me.spline<0.7 and not t.boxSaid[L..'t'] then t.boxSaid[L..'t']=true; t.boxLap=L; say(ctx,'box',1,{'boxThisLap'},{ttl=20}) end
  -- Neutralisation : s'arrêter ce tour-ci (n1 = 1) coûte-t-il moins que le meilleur plan ?
  -- Seul l'arrêt fait maintenant profite de la neutralisation (perte de voie réduite) ; le reste du plan, non.
@@ -494,7 +588,7 @@ end
 -- ac.store('SpotterEngineer.pitplan','v=1;lap=<N>;compound=-;state=planned|boxnow|done|none;window=<a>-<b>;boxcalls=0|1;
 -- stamp=<s>'), 160 octets au plus.
 -- lap : tour en cours au moment d'entrer (me.laps+1), celui du « box » (figé dès « box au prochain tour »). compound :
--- toujours « - » (le modèle ne choisit pas de composé). state : planned (plan prêt, jamais sur les estimations des
+-- nom court d'AC du composé du prochain arrêt (Beta 2.2.0) quand le plan en choisit un (planned, boxnow), sinon « - ». state : planned (plan prêt, jamais sur les estimations des
 -- premiers tours), boxnow (tour d'arrêt à partir de 10 % du tour, comme « box ce tour-ci », ou dès l'arrêt dit sous
 -- neutralisation pour ce tour ; jamais pour un tour à venir, même sous la neutralisation qui dure), done (joueur dans
 -- la voie des stands pendant un plan, puis jusqu'au plan d'un arrêt suivant : un recalcul fait dans la voie, ligne
@@ -510,6 +604,7 @@ function M.pitplan(t,ctx,on)
  local stamp=math.max(0,math.floor(tonumber(F.clock) or 0))
  local box=ctx.cfg.boxCalls and 1 or 0
  local state,lap,a,b='none',0,0,0
+ local compound='-'
  -- Course finie : plus de plan publié (relecture du 15/11/2026 : « planned » restait après le damier).
  if on and F.isRace and me and me.valid and not me.finished and t.ready and plan and plan.ok then
   local cur=me.laps+1
@@ -520,14 +615,17 @@ function M.pitplan(t,ctx,on)
   elseif L then
    t.stopDone=false
    lap=L; state=cur==L and (me.spline>0.1 or t.neutralBox) and 'boxnow' or 'planned'
+   -- Composé du prochain arrêt (Beta 2.2.0, accepté par AdvancedIA et SuperHUD le 16/11/2026) : nom court d'AC.
+   local c=M.compound(t,M.nextTyre(t))
+   if c then compound=Compounds.publishName(c.short) end
   end
   if plan.window then a,b=plan.window[1] or 0,plan.window[2] or 0 end
  end
  local c=t.published
  if not c then c={}; t.published=c end
- if c.lap~=lap or c.state~=state or c.a~=a or c.b~=b or c.box~=box or c.stamp~=stamp then
-  c.lap,c.state,c.a,c.b,c.box,c.stamp=lap,state,a,b,box,stamp
-  c.text=string.format('v=1;lap=%d;compound=-;state=%s;window=%d-%d;boxcalls=%d;stamp=%d',lap,state,a,b,box,stamp)
+ if c.lap~=lap or c.state~=state or c.a~=a or c.b~=b or c.box~=box or c.stamp~=stamp or c.compound~=compound then
+  c.lap,c.state,c.a,c.b,c.box,c.stamp,c.compound=lap,state,a,b,box,stamp,compound
+  c.text=string.format('v=1;lap=%d;compound=%s;state=%s;window=%d-%d;boxcalls=%d;stamp=%d',lap,compound,state,a,b,box,stamp)
  end
  return c.text
 end

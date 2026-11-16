@@ -66,6 +66,7 @@ local Strategist=require('src/strategist')
 local Side=require('src/side')
 local SetupLab=require('src/setuplab')
 local SuperHUD=require('src/superhud')
+local TyreRule=require('src/tyrerule')
 local Focus=require('src/focus')
 local Spectator=require('src/spectator')
 local UI=require('src/ui')
@@ -405,9 +406,13 @@ end
 local side=Side.new()
 -- SetupLab (Beta 2.0.0, app facultative : src/setuplab.lua), clé relue deux fois par seconde quand SetupLab est installé.
 local setuplab=SetupLab.new()
+-- Règle F1 des deux composés secs (Beta 2.2.0, src/tyrerule.lua) : clé AdvancedIA.tyres (AdvancedIA 2.0.3 et plus),
+-- relue chaque seconde ; sinon ce que l'app voit.
+local tyrerule=TyreRule.new()
+local trLogged=nil
 local shLogged={}
 local slLogged=nil
-local ctx={side=side,setuplab=setuplab,F=F,link=link,say=sayer,voice=voice,cfg=run,timing=timing,now=0,real=0,clock=Port.clock,sectorName=Port.sectorName,
+local ctx={side=side,setuplab=setuplab,tyrerule=tyrerule,F=F,link=link,say=sayer,voice=voice,cfg=run,timing=timing,now=0,real=0,clock=Port.clock,sectorName=Port.sectorName,
  trackLateral=Port.trackLateral,strategist=function() return engineer.strategist end,journal=jlog,emergency=emergency,keep=Port.keep,resumed=false}
 -- Journal : état de l'app, tour du joueur, point d'état périodique.
 local lastActive,lapLogged,stateAt=nil,nil,-1e9
@@ -484,7 +489,7 @@ local function step(dt)
   app.has.setuplab=SetupLab.installed(Port.setupLabManifest())
   app.has.superhud=SuperHUD.installed(Port.superhudManifest())
   app.focus=Focus.new(); app.spectator=Spectator.new()
-  Side.reset(side); Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
+  Side.reset(side); TyreRule.reset(tyrerule); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
   if ctx.resumed then Voice.heardLoad(voice,Port.keep.load('heard'),radio) end
   jlog(string.format('séance %s : %s, %d voitures, circuit de %.0f m, joueur voiture %d%s',tostring(F.session),F.isRace and 'course' or 'hors course',F.count or 0,
    tonumber(F.trackLength) or 0,F.player or -1,restarted and ' (redémarrage)' or switched and ' (autre voiture)' or ''))
@@ -541,6 +546,19 @@ local function step(dt)
   end
   ctx.now=F.clock; ctx.real=radio
   Side.step(side,Port.recall,real)
+  do
+   local car=engineer.strategist.car
+   local fc=car and car.compounds and car.compounds[F.me.compound]
+   TyreRule.step(tyrerule,Port.recall,real,link.d,F,F.cars[F.player],fc and fc.short,fc~=nil and fc.kind=='dry')
+   -- Journal : source, règle et composés roulés, à chaque changement (jamais pour le seul stamp de la clé), jugé une
+   -- fois par seconde (aucune table neuve à chaque image).
+   if tyrerule.readAt==real then
+   local names={}; for k in pairs(tyrerule.usedNow or {}) do names[#names+1]=k end; table.sort(names)
+   local seen=string.format('%s (%s), composés secs roulés : %s',tyrerule.ruleNow and 'active' or 'inactive',
+    tyrerule.source=='key' and 'clé AdvancedIA.tyres' or "vue par l'app",#names>0 and table.concat(names,', ') or '-')
+   if seen~=trLogged then trLogged=seen; jlog('règle F1 des composés : '..seen) end
+   end
+  end
   if app.has.setuplab then
    SetupLab.step(setuplab,Port.recall,real,F.session)
    -- Journal : chaque texte lu de SetupLab (changé, au plus une fois par seconde), accepté ou non.
