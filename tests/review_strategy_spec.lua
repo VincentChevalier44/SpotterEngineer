@@ -594,4 +594,58 @@ function T.race_fastest_lap()
  end)
  check(said(w.voice,'raceFastestLap')>=1,'fastest lap of the race said')
 end
+-- Relecture adverse du 16/11/2026 (stratégie) : un test par correctif.
+local SOFT=S.parseLut('(0=100|5=94|10=85)')
+local HARD=S.parseLut('(0=100|20=94|40=85)')
+local function plain(t) local m=S.defaultModel(); for k,v in pairs(t) do m[k]=v end; return m end
+-- Composé avec une seule courbe (avant seulement) : jamais l'arrière du composé monté à sa place.
+function T.compound_with_one_axle_curve()
+ local m=plain({base=100,fuel=200,tank=200,fuelPerLap=2.5,fuelMargin=1,wearF=SOFT,wearR=SOFT,kmF=0.25,kmR=0.25,gripK=0.01,cur=0,
+  choices={{id=0,wearF=SOFT,wearR=SOFT,off=0},{id=1,wearF=HARD,off=0}}})
+ local p=S.solve(m,{done=0,total=60})
+ check(p.ok and p.stops==1 and p.tyres[1]==1,'one stop on the hards: '..p.stops..' '..table.concat(p.tyres,','))
+end
+-- Piste qui refroidit : l'usure projetée ne recule jamais (pneus qui « guérissent », relais sans fin).
+function T.cooling_track_never_heals_tyres()
+ local m=plain({base=100,fuel=100,tank=100,fuelPerLap=0.5,fuelMargin=1,wearF=HARD,wearR=HARD,kmF=0.25,kmR=0.25,wearGrowth=-0.02})
+ local _,life=S.prefix(m,0,0,0,198)
+ check(life<120,'fresh stint still ends: '..life)
+ local last=-1
+ for k=0,197 do local g=S.lapGrip(m,10,10,k); check(k==0 or g<=last+1e-9,'grip never comes back at lap '..k); last=g end
+end
+-- Arrêt obligatoire impossible (fenêtre fermée avant le premier arrêt possible) : le carburant reste planifié.
+function T.lost_mandatory_keeps_the_fuel_stop()
+ local m=plain({base=100,fuel=30,tank=30,fuelPerLap=2.5,fuelMargin=1,kmF=0,kmR=0,degLinear=0})
+ local p=S.solve(m,{done=10,total=30,mandatory=1,windowOpen=5,windowClose=10})
+ check(p.ok and p.mandatoryLost and p.stops>=1,'fuel stop planned without the mandatory stop')
+end
+-- Rival dont l'arrêt prévu est déjà passé : arrêt inconnu, jamais des pneus neufs sans arrêt payé.
+function T.overdue_rival_stop_is_unknown()
+ local m=plain({base=100,fuel=50,tank=100,fuelPerLap=2,wearF=HARD,wearR=HARD,kmF=0.5,kmR=0.5})
+ local me={km0F=8,km0R=8,age0=16}
+ local a=S.duels(m,10,me,{gap=1.0,km0F=8,km0R=8,age0=16,stop=8},nil,25,nil,20)
+ local b=S.duels(m,10,me,{gap=1.0,km0F=8,km0R=8,age0=16,stop=-1},nil,25,nil,20)
+ check(a.undercutGap==b.undercutGap and a.overcutGap==b.overcutGap,'overdue stop treated as unknown')
+end
+-- Perte d'arrêt : celle du plan (ravitaillement du relais suivant), passée au calcul de la ressortie.
+function T.rejoin_uses_the_plan_stop_loss()
+ local m=plain({base=100,fuel=30,tank=30,fuelPerLap=2.5,fuelMargin=1,kmF=0,kmR=0,degLinear=0,pitLane=20,tyreChange=8,fuelRate=0.3})
+ local seen={}
+ local p=S.solve(m,{done=0,total=60},function(n1,loss) seen[n1]=loss; return 0,nil end)
+ local n1=p.optimal-p.done
+ near(seen[n1],p.losses[n1],1e-9,'same loss')
+ check(seen[n1]<m.pitLane+S.stationary(m,30),'not a full refuel to the finish')
+end
+-- Composé changé : la base suit ses propres tours dès le premier, pas la moyenne surtout faite de l'ancien.
+function T.base_follows_the_new_compound_at_once()
+ local MED=S.parseLut('(0=100|10=94|20=85)')
+ local cmp={[0]={curves={F=MED,R=MED}},[1]={curves={F=HARD,R=HARD}}}
+ local d=SD.new()
+ local function lapOn(id,km,lap) local c=cmp[id].curves.F; local base=id==1 and 101.5 or 100
+  d.clean[#d.clean+1]={lap=lap,time=base+0.6*math.max(0,c.max-S.eval(c,km)),fuelMid=0,kmMidF=km,kmMidR=km,age=lap,compound=id} end
+ for k=1,8 do lapOn(0,k*0.8,k) end
+ lapOn(1,0.8,11)
+ SD.fit(d,{F=HARD,R=HARD},0,0.6,0.05,1,cmp)
+ near(d.base,101.5,0.2,'base of the new compound')
+end
 return T

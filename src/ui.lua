@@ -256,7 +256,7 @@ end
 local function planSummary(app,x,y,w)
  local c=W.colors(); local t=app.engineer and app.engineer.strategist; local plan=t and t.plan
  local o=L.t.ov
- if t then W.label(t.status=='measured' and o.measured or o.estimated,x,y+2); y=y+22 end
+ if t then W.label(plan and plan.mandatoryLost and o.reasons.mandatory or t.status=='measured' and o.measured or o.estimated,x,y+2); y=y+22 end
  if not plan or not plan.ok then
   y=y+W.message(plan and (o.reasons[plan.reason] or plan.reason) or o.waitingLink,x,y,w,'mut')+10
   return y

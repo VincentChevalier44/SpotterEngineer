@@ -132,10 +132,12 @@ function T.stop_now_when_almost_empty()
  check(p.ok,'one lap possible then stop')
  check(p.optimal==1,'stop now: '..tostring(p.optimal))
 end
--- Arrêt obligatoire impossible (fenêtre réglementaire fermée) : la raison est la fenêtre, pas le carburant.
+-- Arrêt obligatoire impossible (fenêtre réglementaire fermée) : la raison est la fenêtre, pas le carburant ; le plan
+-- reste fait sans lui (Beta 2.2.0 : avant, plus aucun « box », même à sec).
 function T.failure_reason_is_the_window()
  local p=S.solve(model({fuel=1}),{done=0,total=30,mandatory=1,windowOpen=0,windowClose=0})
- check(not p.ok and p.reason=='mandatory','reason: '..tostring(p.reason))
+ check(p.ok and p.mandatoryLost and p.reason=='mandatory','reason: '..tostring(p.reason))
+ check(p.optimal==1,'fuel stop kept: '..tostring(p.optimal))
 end
 function T.rejoin_counts_cars_ahead()
  local m=model({})

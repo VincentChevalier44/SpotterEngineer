@@ -180,10 +180,11 @@ local function solve(t,ctx)
  if cfg.compounds~=false and F.isRace then
   local learned=nil
   local by=t.data.baseBy
-  if by and by[fitted] then for c,b in pairs(by) do if c~=fitted and c>=0 then learned=learned or {}; learned[c]=b-by[fitted] end end end
+  -- Écart mesuré borné comme l'estimation (Compounds.MAX_OFF du tour de base) : deux tours suffisent à le mesurer.
+  local cap=m.base*Compounds.MAX_OFF
+  if by and by[fitted] then for c,b in pairs(by) do if c~=fitted and c>=0 then learned=learned or {}; learned[c]=math.max(-cap,math.min(cap,b-by[fitted])) end end end
   m.choices=Compounds.choices(car,fitted,m.gripK,m.base,learned,d and d.wet)
  end
- t.choices=m.choices
  -- État au début du tour en cours (le plan compte des tours entiers depuis là) : un recalcul en milieu de tour donne
  -- le même tour d'arrêt qu'au passage de la ligne. Carburant et usure sont lus maintenant (ramenés au début du tour) ;
  -- l'âge des pneus compte déjà les tours finis (src/stratdata.lua).
@@ -215,7 +216,8 @@ local function solve(t,ctx)
   end
  end
  local meInfo={progress=mine.progress or done,pace=p or m.base,fresh=m.base+m.fuelK*m.fuel*0.5}
- -- Perte d'un arrêt à la fin du tour done+n1 : voie, pneus et carburant pour finir (au plus un plein).
+ -- Perte d'un arrêt à la fin du tour done+n1 hors plan (aucun relais suivant connu) : voie, pneus et carburant pour
+ -- finir (au plus un plein). Dans le plan, la perte vient du calcul (ravitaillement du relais suivant seulement).
  local tankLaps=math.max(1,math.floor((m.tank-m.fuelMargin)/m.fuelPerLap))
  local function lossAt(n1)
   local left=math.max(0,m.fuel-n1*m.fuelPerLap)
@@ -223,18 +225,25 @@ local function solve(t,ctx)
   return m.pitLane+S.stationary(m,want-left)
  end
  local traffic=nil
- if F.isRace and #rivals>0 then traffic=function(n1) return S.rejoin(m,meInfo,rivals,done,n1,lossAt(n1)) end end
- local plan=S.solve(m,race,traffic)
- -- Conseil (préréglage de SetupLab) : le meilleur plan sans composé imposé, quand il commence par un autre composé et
- -- fait gagner au moins ADVICE_GAIN s.
+ if F.isRace and #rivals>0 then traffic=function(n1,loss) return S.rejoin(m,meInfo,rivals,done,n1,loss or lossAt(n1)) end end
+ -- Préréglage de SetupLab (composé imposé) : plan libre d'abord. S'il monte déjà ce composé (ou ne s'arrête pas), c'est
+ -- aussi le meilleur plan avec lui : un seul calcul. Sinon, plan avec le composé imposé, et conseil quand le plan libre
+ -- fait gagner au moins ADVICE_GAIN s. Composé imposé qui ferait perdre l'arrêt obligatoire (règle F1 : pas de
+ -- changement) : le plan libre est suivi, il dit lui-même quel composé monter.
  t.advice=nil
- if plan.ok and race.fixed~=nil then
-  local free={done=race.done,total=race.total,mandatory=race.mandatory,windowOpen=race.windowOpen,windowClose=race.windowClose,rule=race.rule}
+ local plan
+ if race.fixed~=nil then
+  local free={}; for k,v in pairs(race) do free[k]=v end
+  free.fixed=nil
   local alt=S.solve(m,free,traffic)
-  local id=alt.ok and alt.tyres[1]
-  if id and id~=race.fixed and plan.cost-alt.cost>=M.ADVICE_GAIN then t.advice={id=id,gain=plan.cost-alt.cost} end
- end
- local loss=lossAt(plan.optimal and plan.optimal-done or 1)
+  if not alt.ok or alt.stops==0 or alt.tyres[1]==race.fixed then plan=alt
+  else
+   plan=S.solve(m,race,traffic)
+   if not plan.ok or (plan.mandatoryLost and not alt.mandatoryLost) then plan=alt
+   elseif plan.cost-alt.cost>=M.ADVICE_GAIN then t.advice={id=alt.tyres[1],gain=plan.cost-alt.cost} end
+  end
+ else plan=S.solve(m,race,traffic) end
+ local loss=plan.optimal and plan.losses[plan.optimal-done] or lossAt(plan.optimal and plan.optimal-done or 1)
  t.plan=plan; t.model=m; t.loss=loss
  t.rejoin=plan.optimal and plan.detail and plan.detail[plan.optimal-done] or nil
  -- Duels avec les voisins au classement : toujours calculés (overlay Stratégie), annoncés selon le réglage.

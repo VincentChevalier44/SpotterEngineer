@@ -431,6 +431,8 @@ function M.draw.strategy(app,f,o)
  if not sub.own then return otherStrategy(app,f,o,sub) end
  local F=app.F; local t=app.engineer.strategist; local plan=t.plan
  local status=t.status=='measured' and ov.measured or ov.estimated
+ -- Arrêt obligatoire devenu impossible : le plan suit le carburant et les pneus, l'en-tête le dit.
+ if plan and plan.mandatoryLost then status=ov.reasons.mandatory end
  local t0=top(app,o)
  if not F.isRace then local h=t0+28; frameBox(app,o,f,h,L.t.home.strategy,''); W.text(ov.noRace,12,t0+2,12,c.muted); return h end
  local me=F.cars[F.player]

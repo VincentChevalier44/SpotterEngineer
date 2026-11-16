@@ -134,7 +134,11 @@ function M.fit(d,curves,fuelK,priorGripK,priorDeg,cur,compounds)
  a=sum/#xs
  d.baseBy={}
  for c,b in pairs(by) do if b[2]>=M.BY_MIN then d.baseBy[c]=b[1]/b[2] end end
- local mine=d.baseBy[cur==nil and -1 or cur]
+ local key=cur==nil and -1 or cur
+ local mine=d.baseBy[key]
+ -- Composé monté depuis moins de BY_MIN tours propres alors que d'autres ont été roulés : ses propres tours d'abord
+ -- (la moyenne de tous les tours serait surtout celle de l'ancien composé).
+ if not mine and count>1 and by[key] then mine=by[key][1]/by[key][2] end
  d.base=mine or a
  if withCurve then d.gripK=slope else d.degLinear=slope end
 end
@@ -208,7 +212,7 @@ function M.model(d,car,cfg,pace,fuelK)
  m.gripK=d.gripK or M.gripPrior(pace)
  m.degLinear=d.degLinear or cfg.degPrior or m.degLinear
  if M.noWear(d) then m.degLinear=0 end
- m.base=d.base or (pace and pace-m.fuelK*m.fuel*0.5) or (d.best and d.best-m.fuelK*m.fuel*0.5) or m.base
+ m.base=d.base or (d.best and d.best-m.fuelK*m.fuel*0.5) or m.base
  m.warmup=cfg.warmup or m.warmup
  m.pitLane=d.laneLoss or cfg.pitLane or m.pitLane
  m.tyreChange=car.tyreChange or m.tyreChange; m.fuelRate=car.fuelRate or m.fuelRate; m.minPit=car.minPit or 0

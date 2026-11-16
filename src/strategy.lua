@@ -62,8 +62,14 @@ end
 -- Perte d'adhérence (%) aux km virtuels donnés d'un essieu ; 0 sans courbe.
 local function loss(curve,km) if not curve then return 0 end return math.max(0,curve.max-M.eval(curve,km)) end
 -- Km virtuels moyens pendant le k-ième tour (0 = premier) d'un relais qui part de km0, à rate km par tour, avec une
--- croissance relative de l'usure de growth par tour (tendance de la température de piste).
-local function kmAt(km0,rate,growth,k) return km0+rate*(k+0.5)*(1+growth*k*0.5) end
+-- croissance relative de l'usure de growth par tour (tendance de la température de piste). Piste qui refroidit
+-- (growth < 0) : tendance prise sur GROWTH_LAPS tours au plus, l'usure projetée ne recule jamais (sinon, au-delà d'une
+-- cinquantaine de tours, les pneus « guérissaient » et un relais sans fin devenait possible).
+M.GROWTH_LAPS=25
+local function kmAt(km0,rate,growth,k)
+ if growth<0 and k>M.GROWTH_LAPS then return km0+rate*(k+0.5)*(1+growth*M.GROWTH_LAPS*0.5) end
+ return km0+rate*(k+0.5)*(1+growth*k*0.5)
+end
 -- Dégradation (s) du k-ième tour d'un relais (pneus partis de km0F/km0R, âge0 tours pour la perte linéaire).
 function M.lapDeg(m,km0F,km0R,age0,k)
  if m.wearF or m.wearR then
@@ -126,7 +132,7 @@ function M.solve(m,race,traffic)
  local done=math.max(0,math.floor(race.done or 0))
  local total=math.max(done+1,math.floor(race.total or done+1))
  local R=total-done
- local plan={ok=false,done=done,total=total,stops=0,laps={},costs={},window=nil,optimal=nil,reason='',tyres={}}
+ local plan={ok=false,done=done,total=total,stops=0,laps={},costs={},losses={},window=nil,optimal=nil,reason='',tyres={}}
  if m.fuelPerLap<=0 or m.base<=0 then plan.reason='model'; return plan end
  local tankLaps=math.floor((m.tank-m.fuelMargin)/m.fuelPerLap)
  if tankLaps<1 then plan.reason='tank'; return plan end
@@ -137,7 +143,8 @@ function M.solve(m,race,traffic)
  local C={}
  for k=1,#list do
   local ch=list[k]
-  local view=setmetatable({wearF=ch.wearF,wearR=ch.wearR},{__index=m})
+  -- Courbe absente d'un essieu : false (aucune courbe), jamais celle du composé monté prise par __index.
+  local view=setmetatable({wearF=ch.wearF or false,wearR=ch.wearR or false},{__index=m})
   local D,life=prefix(view,0,0,0,math.min(R,tankLaps))
   local maxN=math.max(0,math.min(life,tankLaps,R,120))
   if maxN>=1 then C[#C+1]={id=ch.id,short=ch.short,D=D,max=maxN,off=ch.off or 0,other=ch.id~=m.cur} end
@@ -197,12 +204,27 @@ function M.solve(m,race,traffic)
   end
   return bc,bn,bk
  end
+ -- Remplissage de f. Hors fenêtre (ou sans règle), le composé de l'arrivée p ne change rien : un seul calcul copié
+ -- pour chaque p. Dans la fenêtre avec la règle : par composé k, le meilleur relais quand l'arrêt compte (q-1) et
+ -- quand il ne compte pas (q), puis pour chaque p le minimum (k ~= p : compte ; k == p : ne compte pas). Mêmes
+ -- comparaisons, dans le même ordre, que best(x,q,p) : résultat identique au bit près, 4 à 5 fois plus rapide.
+ local Ac,An,Bc,Bn={},{},{},{}
  for x=total,done+1,-1 do
-  f[x]={}; nxtN[x]={}; nxtC[x]={}
+  local fx,nx,cx={},{},{}; f[x]=fx; nxtN[x]=nx; nxtC[x]=cx
   for q=0,Q do
-   for p=0,P do
-    local s2=q*(P+1)+p
-    f[x][s2],nxtN[x][s2],nxtC[x][s2]=best(x,q,p)
+   if rule and q>0 and counts(race,x) then
+    for k=1,#C do Ac[k],An[k]=best(x,q,0,k); Bc[k],Bn[k]=best(x,q,k,k) end
+    for p=0,P do
+     local bc,bn,bk=INF,nil,nil
+     for k=1,#C do
+      local c,n; if k~=p then c,n=Ac[k],An[k] else c,n=Bc[k],Bn[k] end
+      if c<bc then bc=c; bn=n; bk=k end
+     end
+     local s2=q*(P+1)+p; fx[s2],nx[s2],cx[s2]=bc,bn,bk
+    end
+   else
+    local c,n,k=best(x,q,0)
+    for p=0,P do local s2=q*(P+1)+p; fx[s2],nx[s2],cx[s2]=c,n,k end
    end
   end
  end
@@ -215,6 +237,8 @@ function M.solve(m,race,traffic)
   local stint=n1*m.base+Dc[n1]+fuelCost(m,n1,m.fuel)
   local c
   local detail=nil
+  -- Perte de cet arrêt (s) : voie, pneus et ravitaillement pour le relais suivant, comme dans le coût.
+  local loss=nil
   if n1==R then c=Q==0 and stint or INF
   else
    local x=done+n1
@@ -223,6 +247,7 @@ function M.solve(m,race,traffic)
    else rest=f[x] and f[x][s0] or INF; n2=nxtN[x] and nxtN[x][s0]; k2=nxtC[x] and nxtC[x][s0] end
    c=stint+rest
    first[n1]={n=n2,k=k2}
+   if n2 then loss=pitPart[n2] end
    -- Au premier arrêt, la voiture arrive avec le carburant qui reste : ravitaillement plus court que celui compté par
    -- f (arrivée à la marge). Plus de carburant qu'il n'en faut pour le relais suivant : un arrêt n'en retire jamais,
    -- le surplus pèse sur tout ce relais (Beta 2.2.0 : sans cela, un réservoir plein sur une course courte faisait
@@ -232,16 +257,27 @@ function M.solve(m,race,traffic)
     local left=math.max(0,m.fuel-n1*m.fuelPerLap-m.fuelMargin)
     c=c-(M.stationary(m,L)-M.stationary(m,math.max(0,L-left)))
     if left>L then c=c+m.fuelK*(left-L)*n2 end
+    loss=m.pitLane+M.stationary(m,math.max(0,L-left))
    end
-   if traffic and c<INF then local pen,info=traffic(n1); c=c+(pen or 0); detail=info end
+   if traffic and c<INF then local pen,info=traffic(n1,loss); c=c+(pen or 0); detail=info end
   end
   plan.costs[n1]=c<INF and c or nil
+  plan.losses[n1]=loss
   if detail then plan.detail=plan.detail or {}; plan.detail[n1]=detail end
   if c<bestCost then bestCost=c; bestN=n1 end
  end
  if not bestN then
   -- Sans arrêt obligatoire, des relais neufs mènent toujours à l'arrivée : l'échec vient de la fenêtre réglementaire.
   plan.reason=Q>0 and 'mandatory' or 'unreachable'
+  -- Arrêt obligatoire devenu impossible (fenêtre qui ferme avant le premier arrêt possible, dernier tour, composé
+  -- imposé sans changement sous la règle) : le plan reste fait sans lui, pour le carburant et les pneus (sinon plus
+  -- aucun « box », même à sec). plan.mandatoryLost le signale.
+  if Q>0 and not race.noFallback then
+   local r2={}; for k,v in pairs(race) do r2[k]=v end
+   r2.mandatory=0; r2.noFallback=true
+   local p2=M.solve(m,r2,traffic)
+   if p2.ok then p2.mandatoryLost=true; p2.reason='mandatory'; return p2 end
+  end
   return plan
  end
  plan.ok=true; plan.cost=bestCost
@@ -351,7 +387,10 @@ function M.duels(m,done,me,ahead,behind,loss,horizon,R)
  local function cap(h) h=math.min(h,horizon+2); if last then h=math.min(h,last-done) end; return h end
  local out={}
  if ahead and ahead.gap and ahead.gap<6 then
-  local rivalStop=ahead.stop>=0 and ahead.stop or done+2
+  -- Arrêt du rival déjà passé (AdvancedIA en retard sur son plan) : inconnu, comme sans plan (sinon il roulerait sur
+  -- des pneus neufs sans avoir payé l'arrêt).
+  local stop=ahead.stop and ahead.stop>done and ahead.stop or -1
+  local rivalStop=stop>=0 and stop or done+2
   if not last or rivalStop<last then
    local A={gap=-ahead.gap,km0F=me.km0F,km0R=me.km0R,age0=me.age0,stop=done+1}
    local B={gap=0,km0F=ahead.km0F,km0R=ahead.km0R,age0=ahead.age0,stop=rivalStop}
@@ -362,7 +401,7 @@ function M.duels(m,done,me,ahead,behind,loss,horizon,R)
     out.undercut=out.undercutGap>M.DUEL_MARGIN
    end
   end
-  local first=ahead.stop>=0 and ahead.stop or done+1
+  local first=stop>=0 and stop or done+1
   if not last or first+1<last then
    local A2={gap=-ahead.gap,km0F=me.km0F,km0R=me.km0R,age0=me.age0,stop=first+1}
    local B2={gap=0,km0F=ahead.km0F,km0R=ahead.km0R,age0=ahead.age0,stop=first}
