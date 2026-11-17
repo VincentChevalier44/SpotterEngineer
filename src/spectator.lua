@@ -95,10 +95,16 @@ local sayEngineer=Say.as('engineer')
 local saySpotter=Say.as('spotter')
 -- Arrivée sur une voiture (Beta 2.0.0, essai du pilote : rien entendu en restant 15 à 30 s sur une IA sans incident) : son
 -- spotter donne tout de suite sa position et ses écarts devant et derrière (« Tu es P7. Écart devant : 1,2 seconde. »).
+-- Rien avant le départ (essai du pilote du 17/11/2026 : « Tu es P1 », « Tu es P11 » pendant le tour de formation, à
+-- chaque changement de caméra) : grille, feux, tour de formation, appel du départ lancé, vert, drapeau rouge ; sous
+-- neutralisation, la position seule (la file se reforme : écarts sans valeur).
+local START={grid=true,lights=true,form=true,roll=true,go=true}
 local function briefing(x,i)
- local F=x.F; local me=F.cars[i]
- if not F.isRace or not me or not me.valid or (me.position or 0)<1 then return end
+ local F=x.F; local me=F.cars[i]; local d=x.link.d
+ if not F.isRace or F.started==false or not me or not me.valid or (me.position or 0)<1 then return end
+ if d and (d.red or START[d.standing]) then return end
  local parts={{pos=me.position}}
+ if Link.neutralised(d) then saySpotter(x,'gaps',3,parts,{ttl=6}); return end
  local ahead,behind=Position.neighbours(F,me)
  local g=ahead and Timing.gap(x.timing,ahead,i,x.now,true) or nil
  if g then parts[#parts+1]='gapAhead'; parts[#parts+1]={n=g,dec=x.cfg.gapDecimals,unit='s'} end
@@ -172,6 +178,9 @@ function M.step(st,ctx,i,playerSpotter)
   end
   if was<0 then keep(st,ctx.voice) end
   st.s=Spotter.new()
+  -- Écarts de la ligne : le tour du moment sert de référence (l'arrivée a les siens, briefing ; jamais d'écarts dits
+  -- sur la grille quand le briefing s'y tait).
+  st.s.gapLap=nil
   -- Côtés : l'inversion apprise pour le joueur vaut pour toutes les voitures (repère du jeu).
   if playerSpotter then st.s.autoFlip=playerSpotter.autoFlip end
   st.eng={}

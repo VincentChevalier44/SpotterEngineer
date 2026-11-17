@@ -24,6 +24,8 @@ The engineer now compares the car's compounds instead of assuming the fitted one
 
 - **Strategy with too much fuel on board**: a stop never removes fuel, but the plan assumed the stint after the first stop started with only the fuel it needed. With a full tank on a short race, it could advise an early stop to "lighten" the car. The fuel left at the first stop now weighs on the next stint. In 56 of 600 random races, the stop laps change; only this fix changes them (without it, all 600 plans are identical).
 
+- **Watched-car radio before the start**: switching the camera to another car during the formation lap said "You are P1", "You are P11"… at each switch. On arrival on a watched car, nothing is said now on the grid, at the lights, during the formation lap or the rolling-start call, at the green or under a red flag; under a safety car, only its position (no gaps). Lap gaps are never said on the grid or at the lights.
+
 **Adversarial review of the whole app (16 November 2026)**, in three rounds, with a test for each fix (379 checks in all):
 
 - **Strategy**

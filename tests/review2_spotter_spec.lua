@@ -222,4 +222,23 @@ function T.closing_gap_computed_once_per_sample()
  local g,rate=Spotter.closing(s,1)
  check(g and rate and rate>0.5,'closing still measured: '..tostring(g)..' '..tostring(rate))
 end
+-- Essai du 17/11/2026 : « Tu es P1 », « Tu es P11 » à chaque changement de caméra pendant le tour de formation. Arrivée
+-- sur une voiture regardée : rien avant le départ ; position seule sous neutralisation ; position et écarts en course.
+function T.watched_car_briefing_waits_for_the_start()
+ local cases={{d={standing='form',neutral=true,neutralMode='fcy'},n=0},{d={standing='grid'},n=0},{d={standing='lights'},n=0},
+  {d={standing='roll',neutral=true},n=0},{d={standing='go'},n=0},{d={red=true},n=0},{d={neutral=true,safetyPhase='deployed'},n=1,gaps=false},
+  {d={},n=1,gaps=true}}
+ with(Timing,'gap',function() return 1.2 end,function()
+  for k,c in ipairs(cases) do
+   local ctx,v=scene({{spline=0.6},{spline=0.3}},{d=c.d,me={}})
+   ctx.F.focus=1
+   local st=Spectator.new()
+   at(ctx,1); Spectator.step(st,ctx,1,nil)
+   local q
+   for _,e in ipairs(v.queue) do if e.key=='gaps' then q=e end end
+   check(count(v,'gaps')==c.n,'case '..k..': briefing count '..count(v,'gaps')..': '..keys(v)..' '..tostring(q and q.text))
+   if q then check((tostring(q.text):find('cart')~=nil)==c.gaps,'case '..k..': gaps '..(c.gaps and 'said' or 'left out')..': '..tostring(q.text)) end
+  end
+ end)
+end
 return T

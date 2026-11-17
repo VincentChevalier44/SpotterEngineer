@@ -744,7 +744,8 @@ local function gaps(s,ctx)
  if me.laps<1 or me.laps==s.gapLap or me.finished then return end
  s.gapLap=me.laps
  if me.laps%cfg.gapEvery~=0 or me.pitlane then return end
- if d and d.neutral then return end
+ -- Grille et feux (départ arrêté, essai du 17/11/2026) : la ligne est sur la grille, aucun écart n'a de sens.
+ if d and (d.neutral or d.standing=='grid' or d.standing=='lights') then return end
  local ahead,behind=Position.neighbours(F,me)
  local parts={}
  -- Écarts propres (Timing.gap, clean) : jamais sur un passage fait dans la voie des stands ou sous neutralisation.
