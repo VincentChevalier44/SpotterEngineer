@@ -89,7 +89,7 @@ local function positionDue(e,ctx,me)
   if heard and heard>=e.posQueuedAt then e.posQueuedAt=nil
   elseif not Voice.pending(v,'position') and not (v.current and v.current.key=='position') then e.posSaid=e.posBefore; e.posQueuedAt=nil end
  end
- if not ctx.cfg.positionCalls or me.laps<2 or me.pitlane or Position.finished(d) then return false end
+ if not ctx.cfg.positionCalls or Position.raceLaps(F,me)<2 or me.pitlane or Position.finished(d) then return false end
  if Link.neutralised(d) then return false end
  local pos=tonumber(me.position) or 0
  if pos<=0 or pos==e.posSaid then return false end
@@ -114,7 +114,7 @@ end
 local LIVE_POS=2.5
 local function livePosition(e,ctx,me)
  local F=ctx.F; local d=ctx.link.d; local cfg=ctx.cfg
- if not F.isRace or not cfg.positionCalls or not cfg.positionLive or me.laps<2 or me.pitlane or me.finished or Link.neutralised(d) then e.livePos=nil; return end
+ if not F.isRace or not cfg.positionCalls or not cfg.positionLive or Position.raceLaps(F,me)<2 or me.pitlane or me.finished or Link.neutralised(d) then e.livePos=nil; return end
  local pos=tonumber(me.position) or 0
  if pos<=0 then return end
  local lp=e.livePos
@@ -146,7 +146,7 @@ local function pace(e,ctx,lapDone)
  for k in pairs(e.pitted) do e.pitted[k]=nil end
  local d=ctx.link.d
  local plan=t.plan
- if me.laps<2 or e.lastLapPit or me.pitlane or Link.neutralised(d) then
+ if Position.raceLaps(F,me)<2 or e.lastLapPit or me.pitlane or Link.neutralised(d) then
   -- Tour de sortie des stands : la position seule (« tu ressors P8 »), sans consigne ni « bien joué ». Temps cible
   -- repris du plan de maintenant (1.3.1 : celui d'avant l'arrêt, pneus usés, donnait « moins 1,5 s » au premier tour
   -- lancé sur pneus neufs).
@@ -263,7 +263,7 @@ end
 -- Carburant : laps de carburant comparés au besoin (jusqu'à l'arrêt prévu ou l'arrivée), à chaque tour.
 local function fuel(e,ctx,lapDone)
  local F=ctx.F; local cfg=ctx.cfg; local me=F.cars[F.player]; local t=e.strategist
- if not cfg.fuel or not lapDone or not F.isRace or me.laps<1 or e.lastLapPit or me.pitlane then return end
+ if not cfg.fuel or not lapDone or not F.isRace or Position.raceLaps(F,me)<1 or e.lastLapPit or me.pitlane then return end
  local d0=ctx.link.d
  if Link.neutralised(d0) then return end
  local st=M.fuelStatus(e,F,cfg)
@@ -333,7 +333,7 @@ local function tyres(e,ctx,dt)
  e.coldFor=cold>=2 and e.coldFor+dt or 0
  if cold>=2 then e.wasCold=true end
  e.hotFor=hot>=1 and e.hotFor+dt or 0
- if e.coldFor>20 and me.laps>=1 and not e.coldSaid then e.coldSaid=true; e.warm=false; say(ctx,'tyreTemp',4,{'tyresCold'},{ttl=10}) end
+ if e.coldFor>20 and Position.raceLaps(ctx.F,me)>=1 and not e.coldSaid then e.coldSaid=true; e.warm=false; say(ctx,'tyreTemp',4,{'tyresCold'},{ttl=10}) end
  if e.hotFor>15 and not e.hotSaid then e.hotSaid=true; say(ctx,'tyreTemp',3,{'tyresHot'},{ttl=10}) end
  if hot==0 then e.coolFor=e.coolFor+dt; if e.coolFor>60 then e.hotSaid=false end else e.coolFor=0 end
  -- « Pneus froids » réarmé après 60 s à température (pas à chaque passage au seuil : des pneus qui oscillent autour
@@ -390,7 +390,7 @@ local function debrief(e,ctx)
  locks(e,ctx)
  if st.said or not F.isRace or not ctx.cfg.debrief then return end
  local me=F.cars[F.player]
- if not me or not me.valid or (tonumber(me.laps) or 0)<1 then return end
+ if not me or not me.valid or Position.raceLaps(F,me)<1 then return end
  if not (me.finished or F.finishedSession) then return end
  if not st.at then st.at=ctx.real; return end
  if ctx.real-st.at<Debrief.DELAY then return end
@@ -637,7 +637,7 @@ local function countdown(e,ctx,lapDone)
   end
  end
  -- Meilleur tour de la course.
- if cfg.pace and lapDone and me.laps>=3 and (me.lastMs or 0)>0 and not e.lastLapPit and me.laps-x.bestAt>=5 then
+ if cfg.pace and lapDone and Position.raceLaps(F,me)>=3 and (me.lastMs or 0)>0 and not e.lastLapPit and me.laps-x.bestAt>=5 then
   local best=math.huge
   for i=0,F.count-1 do local c=F.cars[i]; if i~=F.player and c.valid and (c.bestMs or 0)>0 then best=math.min(best,c.bestMs) end end
   if me.lastMs<=(me.bestMs or me.lastMs) and me.lastMs<best-100 then x.bestAt=me.laps; say(ctx,'raceFastestLap',5,{'raceFastestLap'},{ttl=12}) end

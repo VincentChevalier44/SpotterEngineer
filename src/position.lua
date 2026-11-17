@@ -4,6 +4,31 @@
 -- les overlays (voitures devant et derrière).
 local Timing=require('src/timing')
 local M={}
+-- Départ d'AdvancedIA (tour de formation, grille, feux, extinction, appel du départ lancé) : AC compte le tour de
+-- formation (son lapCount passe à 1 sur la ligne franchie juste après les feux ou le vert ; un départ avorté en ajoute
+-- un). Tours de course faits par une voiture = laps - F.lap0. F.lap0 : passages de ligne du leader pendant le départ ou
+-- moins de START_LINE s après sa dernière image ; figé au premier passage fait plus tard (vraie course). Comptage brut
+-- d'AC gardé partout ailleurs (tours restants, numéros de tour, pitplan : ceux d'AdvancedIA et de son bandeau).
+-- Seuils « pas au premier tour » seulement (essai du 17/11/2026 : écarts dits au départ, « voiture qui arrive »
+-- pendant le premier vrai tour).
+M.START_PHASE={form=true,roll=true,grid=true,lights=true,go=true}
+M.START_LINE=15
+function M.startNew() return {at=nil,lead=nil,base=0,done=false} end
+function M.startStep(st,F,d,now)
+ if not F.isRace then F.lap0=0; return end
+ if not st.done then
+  if d and M.START_PHASE[d.standing] then st.at=now end
+  local lead=0
+  for i=0,F.count-1 do local c=F.cars[i]; if c.valid and (c.laps or 0)>lead then lead=c.laps end end
+  if st.lead and lead>st.lead then
+   if st.at and now-st.at<M.START_LINE and now>=st.at then st.base=st.base+(lead-st.lead) else st.done=true end
+  end
+  if not st.lead or lead>st.lead then st.lead=lead end
+ end
+ F.lap0=st.base
+end
+-- Tours de course faits par la voiture c (tours d'AC moins ceux du départ).
+function M.raceLaps(F,c) return (tonumber(c.laps) or 0)-(F.lap0 or 0) end
 -- Seuils des consignes (s). Écarts : attaque (voiture devant à portée), chasse (rattrapable si plus rapide), défense
 -- (voiture derrière qui revient), garder la position (personne autour), pneus (personne ne menace derrière) ; dernier
 -- tour : défends, donne tout. Rythme (s/tour, médiane des 3 derniers tours propres) : chasse, comparaison, défense,

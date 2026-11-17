@@ -597,7 +597,7 @@ function M.incoming(s,ctx,me,p,pc)
  local F=ctx.F
  -- Hors conditions : décalages tenus oubliés (revue 1.3.2 : un ancien début de décalage, gardé, dispensait la même
  -- voiture du délai INCOMING.hold à son retour).
- if me.kmh<INCOMING.kmh or not F.started or F.isRace and me.laps<1 or Link.neutralised(ctx.link.d)
+ if me.kmh<INCOMING.kmh or not F.started or F.isRace and Position.raceLaps(F,me)<1 or Link.neutralised(ctx.link.d)
   or (tonumber(F.me.brake) or 0)>INCOMING.brake then U.wipe(s.incomingSince); return end
  local seen=U.wipe(s.incomingSeen)
  for k=1,p.count do
@@ -656,7 +656,9 @@ local SLOW_HOLD=3
 -- Appel du départ lancé (standing « roll » d'AdvancedIA, « Départs réalistes ») : le peloton roule en deux colonnes
 -- décalées, la voisine de l'autre colonne souvent à moitié à hauteur pendant tout l'appel (1.3.6). Seul le premier
 -- « voiture à gauche / à droite » de chaque côté est dit (la file se forme) ; ni « toujours là » ni « dégagé » ensuite,
--- jusqu'au vert (standing repasse à none) : le côte à côte redevient normal.
+-- jusqu'au vert (standing repasse à none) : le côte à côte redevient normal. Pareil pendant le tour de formation
+-- (standing « form », essai du 17/11/2026 : départ par rangées, zigzags, deux files à la fin du tour, dépassement
+-- interdit : « voiture à gauche, toujours là, dégagé » à chaque voisine).
 -- (Les « dégagé » y sont tus plus bas, dans leur propre branche.)
 local ROLL_SILENT={stillLeft=true,stillRight=true}
 local function side(s,ctx)
@@ -679,7 +681,7 @@ local function side(s,ctx)
  local events=Proximity.step(s.prox,pm,F.cars,F.count,F.player,ctx.now,pc)
  local p=s.prox
  local d=ctx.link and ctx.link.d
- local roll=d~=nil and d.standing=='roll'
+ local roll=d~=nil and prestart(d)
  if not roll then s.rollSides=nil elseif not s.rollSides then s.rollSides={} end
  if cfg.anticipation then M.incoming(s,ctx,me,p,pc) end
  -- Début de chaque épisode (voiture qui arrive de ce côté) : « dégagé » ne vaut que si son annonce a été entendue.
@@ -732,6 +734,8 @@ local function side(s,ctx)
  end
 end
 -- Écarts devant / derrière (voitures voisines au classement, src/position.lua), à la fin d'un tour sur gapEvery.
+-- Tours de course (Position.raceLaps) : jamais d'écart sur la ligne franchie juste après le départ d'AdvancedIA, qui
+-- finit le tour de formation (essai du 17/11/2026 : « écart derrière 0,1 s » au départ).
 local function gaps(s,ctx)
  local F=ctx.F; local me=F.cars[F.player]; local cfg=ctx.cfg
  if not F.isRace or not me or not me.valid then return end
@@ -741,11 +745,12 @@ local function gaps(s,ctx)
  if me.pitlane or Link.neutralised(d) then s.lastGaps.ahead=nil; s.lastGaps.behind=nil end
  -- Après une reprise (Spotter.resync) : le tour du moment sert de référence (jamais un écart dit en plein tour).
  if s.gapLap==nil then s.gapLap=me.laps end
- if me.laps<1 or me.laps==s.gapLap or me.finished then return end
+ if Position.raceLaps(F,me)<1 or me.laps==s.gapLap or me.finished then return end
  s.gapLap=me.laps
  if me.laps%cfg.gapEvery~=0 or me.pitlane then return end
- -- Grille et feux (départ arrêté, essai du 17/11/2026) : la ligne est sur la grille, aucun écart n'a de sens.
- if d and (d.neutral or d.standing=='grid' or d.standing=='lights') then return end
+ -- Départ en cours (relance arrêtée ou lancée d'un drapeau rouge, essai du 17/11/2026) : la ligne est sur la grille,
+ -- aucun écart n'a de sens.
+ if d and (d.neutral or Position.START_PHASE[d.standing]) then return end
  local ahead,behind=Position.neighbours(F,me)
  local parts={}
  -- Écarts propres (Timing.gap, clean) : jamais sur un passage fait dans la voie des stands ou sous neutralisation.
@@ -792,7 +797,7 @@ end
 local LIVE={every=0.5,inside=1.0,out=1.4,attack=0.6,attackOut=1.0,free=1.5,again=90,line=0.06}
 local function live(s,ctx)
  local F=ctx.F; local me=F.cars[F.player]; local cfg=ctx.cfg
- if not F.isRace or not me or not me.valid or me.laps<2 or me.pitlane or me.finished then return end
+ if not F.isRace or not me or not me.valid or Position.raceLaps(F,me)<2 or me.pitlane or me.finished then return end
  if ctx.now-s.liveAt<LIVE.every and ctx.now>=s.liveAt then return end
  s.liveAt=ctx.now
  -- Près de la ligne : les écarts du tour y sont dits (gaps), jamais retardés par un écart en direct.
@@ -1150,7 +1155,7 @@ end
 local FINISH_WAIT=1
 function M.finish(s,ctx)
  local F=ctx.F; local cfg=ctx.cfg; local d=ctx.link.d; local me=F.cars[F.player]
- if s.finishSaid or not F.isRace or not cfg.raceControl or not me or not me.valid or (tonumber(me.laps) or 0)<1 then return end
+ if s.finishSaid or not F.isRace or not cfg.raceControl or not me or not me.valid or Position.raceLaps(F,me)<1 then return end
  -- Rechargement de l'app (ou redémarrage après une mise à jour) déjà après la ligne : le damier a été dit avant.
  if not s.finishChecked then s.finishChecked=true; if ctx.resumed and me.finished then s.finishSaid=true; return end end
  if not me.finished then

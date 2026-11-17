@@ -67,8 +67,9 @@ function M.update(d,s)
   pit=d.lapPit,neutral=d.lapNeutral,invalid=d.lapInvalid,out=d.outLap}
  d.records[#d.records+1]=rec; if #d.records>200 then table.remove(d.records,1) end
  local okTime=U.finite(rec.time) and rec.time>10
- -- Tour 1 (départ arrêté) jamais propre ; tour invalide jamais meilleur tour.
- local normal=okTime and rec.lap>=2 and not rec.pit and not rec.neutral and not rec.out and not rec.invalid
+ -- Premier tour de course (départ arrêté ; tours du départ d'AdvancedIA ôtés : s.lap0) jamais propre ; tour invalide
+ -- jamais meilleur tour.
+ local normal=okTime and rec.lap-(s.lap0 or 0)>=2 and not rec.pit and not rec.neutral and not rec.out and not rec.invalid
  if normal and (d.best==nil or rec.time<d.best) then d.best=rec.time end
  rec.clean=normal and d.best~=nil and rec.time<=d.best*1.04
  -- Consommation : tours sans arrêt ni neutralisation (un plein à l'arrêt fausserait la différence).

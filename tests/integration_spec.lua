@@ -1154,4 +1154,56 @@ function T.superhud_radar_and_blocks()
  ui.transparentWindow=base; H.onStep=nil; H.extraFiles=nil
  if not ok then error(err,0) end
 end
+-- Essai du 17/11/2026 (« Tu es P1 » pendant le tour de formation) : départ d'AdvancedIA joué en entier par son vrai
+-- pont : tour de formation (FCY), puis grille, feux, extinction (départ arrêté) ou appel puis vert (départ lancé) ; AC
+-- compte le tour de formation (passage de la ligne juste après le départ, comme en jeu). Pour le joueur, puis pour une
+-- voiture regardée (joueur garé) : avant le départ et au passage de la ligne qui suit, seules les annonces du départ,
+-- des drapeaux et des pneus froids ; jamais position, écarts, rythme, carburant, tours restants, voiture qui arrive.
+local START_OK={formation=true,standing=true,grid=true,start=true,tyreTemp=true}
+local function startPhases(kind,watched)
+ local calls={}
+ local last=0
+ H.onStep=function(now,e)
+  local inc=e.incidents
+  if watched and now>=2 then H.cars[0].isRetired=true end
+  if now<85 then
+   inc.formation=true; inc.neutral=true; inc.neutralMode='fcy'; inc.relaunch=true; inc.rollCall=kind=='roll' and now>=70
+  elseif kind=='standing' then
+   inc.formation=false; inc.rollCall=false; inc.neutral=false; inc.relaunch=false; inc.neutralMode='local'
+   inc.standing=now<88 and 'grid' or now<91 and 'lights' or now<94 and 'go' or 'none'
+  else
+   inc.formation=false; inc.rollCall=false; inc.neutral=false; inc.relaunch=false; inc.neutralMode='local'; inc.standing='none'
+  end
+  local app=SPE_TEST and SPE_TEST.app
+  if app then for _,x in ipairs(app.voice.log) do if x.serial>last then last=x.serial; calls[#calls+1]=x end end end
+ end
+ if watched then H.sim.focusedCar=1 end
+ race(true,112,false)
+ H.onStep=nil; H.sim.focusedCar=nil
+ return calls
+end
+function T.start_phases_say_only_start_calls()
+ local entry=require('src/config').index.spectatorRadio
+ local old=entry[2]; entry[2]=true
+ local ok,err=pcall(function()
+  for _,kind in ipairs({'standing','roll'}) do
+   for _,watched in ipairs({false,true}) do
+    local calls=startPhases(kind,watched)
+    local bad,seen={}, {}
+    for _,x in ipairs(calls) do
+     local key=tostring(x.key)
+     seen[#seen+1]=string.format('%.1f %s %s',x.queued or x.at or -1,key,tostring(x.text))
+     local base=key:match('^([^:]+)')
+     local firstSide=key=='side:left' or key=='side:right' or key=='side:three'
+     if (x.queued or x.at or 0)<=99 and not START_OK[base] and not firstSide and base~='panel' and base~='test' then bad[#bad+1]=string.format('%.1f %s|%s',x.queued or x.at or -1,key,tostring(x.text)) end
+    end
+    check(SPE_TEST.app.F.lap0==1,kind..': formation lap counted by AC taken out of the race laps: '..tostring(SPE_TEST.app.F.lap0))
+    check(#seen>=1,kind..': start calls heard')
+    check(#bad==0,kind..(watched and ' (watched car)' or ' (player)')..': race calls before the start: '..table.concat(bad,' / '))
+   end
+  end
+ end)
+ entry[2]=old
+ if not ok then error(err,0) end
+end
 return T

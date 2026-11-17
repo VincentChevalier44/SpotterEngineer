@@ -241,4 +241,32 @@ function T.watched_car_briefing_waits_for_the_start()
   end
  end)
 end
+-- Tours consommés par le départ d'AdvancedIA (F.lap0) : tour de formation compté par AC (ligne franchie juste après le
+-- vert ou les feux), départ avorté (un tour de plus) ; départ arrêté seul ou course sans départ d'AdvancedIA : aucun.
+function T.start_laps_counted_only_for_the_start()
+ local Position=require('src/position')
+ local function run(seq)
+  local F={isRace=true,count=2,cars={[0]={valid=true,laps=0},{valid=true,laps=0}}}
+  local st=Position.startNew()
+  for _,x in ipairs(seq) do
+   F.cars[0].laps=x[3]; F.cars[1].laps=math.max(0,x[3]-1)
+   Position.startStep(st,F,{standing=x[2]},x[1])
+  end
+  return F.lap0,st.done
+ end
+ local base,done=run({{0,'form',0},{80,'form',0},{85,'roll',0},{90,'none',0},{94,'none',1},{200,'none',2}})
+ check(base==1 and done,'formation then rolling start: 1 lap, then frozen: '..tostring(base))
+ base=run({{0,'form',0},{85,'grid',0},{88,'lights',0},{91,'go',0},{92,'go',1},{200,'none',2}})
+ check(base==1,'formation then standing start: 1 lap: '..tostring(base))
+ base=run({{0,'form',0},{85,'grid',0},{90,'form',1},{180,'grid',1},{185,'go',1},{186,'none',2},{290,'none',3}})
+ check(base==2,'aborted start, one more formation lap: 2 laps: '..tostring(base))
+ base,done=run({{0,'grid',0},{3,'lights',0},{6,'go',0},{8,'none',0},{100,'none',1}})
+ check(base==0 and done,'standing start without formation: none')
+ base=run({{0,'none',0},{100,'none',1},{200,'none',2},{300,'grid',2},{305,'go',2},{306,'none',3}})
+ check(base==0,'plain start, red-flag standing restart later: none')
+ base=run({{0,'none',5},{10,'none',5},{100,'none',6}})
+ check(base==0,'app loaded mid-race: none')
+ local F={isRace=true,lap0=1}
+ check(Position.raceLaps(F,{laps=1})==0 and Position.raceLaps({},{laps=3})==3,'race laps')
+end
 return T

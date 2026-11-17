@@ -61,6 +61,7 @@ local Voice=require('src/voice')
 local Say=require('src/say')
 local Timing=require('src/timing')
 local Spotter=require('src/spotter')
+local Position=require('src/position')
 local Engineer=require('src/engineer')
 local Emergency=require('src/emergency')
 local Strategist=require('src/strategist')
@@ -554,7 +555,7 @@ local function step(dt)
   -- SetupLab installé ou retiré entre deux séances : la section des réglages suit (jamais relu à chaque image).
   app.has.setuplab=SetupLab.installed(Port.setupLabManifest())
   app.has.superhud=SuperHUD.installed(Port.superhudManifest())
-  app.focus=Focus.new(); app.spectator=Spectator.new()
+  app.focus=Focus.new(); app.spectator=Spectator.new(); app.start=Position.startNew()
   Side.reset(side); TyreRule.reset(tyrerule,not ctx.resumed); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
   if ctx.resumed then Voice.heardLoad(voice,Port.keep.load('heard'),radio) end
   -- Avis d'AdvancedIA du moment pris tout de suite comme référence (pont lisible) : un vrai avis publié à la première
@@ -564,6 +565,9 @@ local function step(dt)
    tonumber(F.trackLength) or 0,F.player or -1,restarted and ' (redémarrage)' or switched and ' (autre voiture)' or ''))
   lapLogged=nil
  end
+ -- Tours consommés par le départ d'AdvancedIA (F.lap0, src/position.lua), avant tout module.
+ app.start=app.start or Position.startNew()
+ protected(Position.startStep,app.start,F,link.d,F.clock)
  -- Données de la voiture du joueur (courbes d'usure du composé monté, réservoir, temps d'arrêt).
  if F.player~=carPlayer or F.me.compound~=carCompound then
   local ok,carInfo=pcall(Port.carData,math.max(0,F.player),F.me.compound)

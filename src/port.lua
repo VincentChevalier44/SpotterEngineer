@@ -500,7 +500,7 @@ local names={}
 local dims={}
 local wetTypes={[0]=true,true,true,true,true,true,true,true,true,true,true,true,true,true,true}
 function M.newFrame()
- local F={cars={},me={tyres={{},{},{},{}},brakes={0,0,0,0},damage={0,0,0,0,0},susp={0,0,0,0},hit=-1},count=0,player=-1,valid=false,clock=0,
+ local F={cars={},me={tyres={{},{},{},{}},brakes={0,0,0,0},damage={0,0,0,0,0},susp={0,0,0,0},hit=-1},count=0,player=-1,valid=false,clock=0,lap0=0,
   -- Voiture suivie par la caméra (Beta 2.0.0, overlays seulement : src/focus.lua) : indice (-1 : aucune autre) et données.
   focus=-1,view={ok=false,index=-1,fuel=0,maxFuel=100,compound=0,tyres={{core=0},{core=0},{core=0},{core=0}},brakes={0,0,0,0},damage={0,0,0,0,0}}}
  for i=0,Layout.maxCars-1 do F.cars[i]={index=i,valid=false,name='',x=0,z=0,lookX=0,lookZ=1,kmh=0,spline=0,laps=0} end

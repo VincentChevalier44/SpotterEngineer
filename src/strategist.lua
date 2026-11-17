@@ -369,7 +369,7 @@ function M.step(t,ctx)
  -- Mesures de l'image dans une table gardée (aucune table neuve par image).
  local s=t.sample
  if not s then s={}; t.sample=s end
- s.now=ctx.now; s.laps=me.laps; s.lapTime=me.lastMs/1000; s.fuel=F.me.fuel
+ s.now=ctx.now; s.laps=me.laps; s.lap0=F.lap0 or 0; s.lapTime=me.lastMs/1000; s.fuel=F.me.fuel
  s.kmF=(tyres[1].vkm+tyres[2].vkm)*0.5; s.kmR=(tyres[3].vkm+tyres[4].vkm)*0.5
  s.pit=me.pitlane; s.road=F.road; s.ambient=F.ambient; s.neutral=Link.neutralised(d); s.valid=F.me.lapValid; s.compound=F.me.compound
  local curves=t.car and t.car.curves or NONE

@@ -26,6 +26,10 @@ The engineer now compares the car's compounds instead of assuming the fitted one
 
 - **Watched-car radio before the start**: switching the camera to another car during the formation lap said "You are P1", "You are P11"… at each switch. On arrival on a watched car, nothing is said now on the grid, at the lights, during the formation lap or the rolling-start call, at the green or under a red flag; under a safety car, only its position (no gaps). Lap gaps are never said on the grid or at the lights.
 
+- **Formation lap counted by AC**: AdvancedIA's formation lap is lap 1 for AC (and for AdvancedIA's LAP banner), so every "not on the first lap" rule of the app came one lap early: gaps said on the line just after the lights or the green, "car coming fast" during the first racing lap, the position call after one racing lap instead of two, the standing-start lap taken as a clean lap for the pace model. The app now counts the laps used by the start (formation laps, plus one per aborted start) and applies these rules to racing laps only. Lap numbers, laps left and the pit plan still use AC's count, like AdvancedIA.
+
+- **Side calls during the formation lap**: as during the rolling-start call, only the first "car left / right" on each side is said; no "still there" or "clear" while the field weaves and forms two columns.
+
 **Adversarial review of the whole app (16 November 2026)**, in three rounds, with a test for each fix (379 checks in all):
 
 - **Strategy**
