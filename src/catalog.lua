@@ -354,6 +354,14 @@ local list={
  {'tyreInter',287,'287_intermediaires',"les intermédiaires.",'287_intermediates',"the intermediates."},
  {'tyreWet',288,'288_pneus_pluie',"les pneus pluie.",'288_wets',"the wets."},
  {'tyreOther',289,'289_autre_compose',"l'autre composé.",'289_other_compound',"the other compound."},
+ -- Marqueurs de vigilance d'AILineStudio (Beta 2.2.0, src/markers.lua) : spotter, à l'approche du point posé par le
+ -- pilote ; « rejoint de piste » : une voie qui rejoint la trajectoire hors sortie des stands (choix du pilote, 30/11/2026).
+ {'markPitExit',290,'290_sortie_stands_devant',"Attention, sortie des stands devant.",'290_pit_exit_ahead',"Pit exit ahead."},
+ {'markBlind',291,'291_virage_aveugle_devant',"Attention, virage aveugle devant.",'291_blind_corner_ahead',"Blind corner ahead."},
+ {'markMerge',292,'292_rejoint_piste_devant',"Attention, rejoint de piste devant.",'292_track_merge_ahead',"Track merge ahead."},
+ {'markNarrow',293,'293_passage_etroit_devant',"Attention, passage étroit devant.",'293_narrow_section_ahead',"Narrow section ahead."},
+ {'markOther',294,'294_point_vigilance_devant',"Attention, point de vigilance devant.",'294_caution_point_ahead',"Caution point ahead."},
+ {'markPitExitCar',295,'295_voiture_sort_stands',"Attention, voiture qui sort des stands devant.",'295_car_leaving_pits',"Car coming out of the pits ahead."},
 }
 -- Précisions écrites seulement sur la radio (jamais dites), par langue : format string.format (src/say.lua, Say.note).
 C.notes={
@@ -382,7 +390,7 @@ C.spotterOnly={
  'stoppedAhead_b','onLeft','onRight','onMiddle','offTrack','passLeft','passRight','tangleAhead','incomingLeft',
  'incomingRight','clearPassed','formationRoll','blueAdvise','blueClass','pitShort','slowWarn','pitSprint',
  'startDelayed','startDelayedRoll','limiter','pitReopened','giveBackNow','trackWarnOf','outOf','trackLastWarn',
- 'aheadRetired','behindRetired',}
+ 'aheadRetired','behindRetired','markPitExit','markBlind','markMerge','markNarrow','markOther','markPitExitCar',}
 -- lastReach commun (16/11/2026) : dit aussi par le spotter avec « Dernier tour ! » (src/position.lua, lastLapParts).
 C.shared={
  'red','white','pitOpen','closing','hesClosing','boxThisLap','tyresCold','tyresHot','brakesHot','laps','lastDefend',

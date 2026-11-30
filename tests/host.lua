@@ -109,6 +109,10 @@ function ac.getUI() return {windowSize=vec2(1920,1080),currentDesktop=H.desktop 
 -- Touches tenues : H.keys[code]=true.
 H.keys={}
 function ac.isKeyDown(k) return H.keys[k]==true end
+-- Événements partagés entre apps (canal de la suite VC, AILineStudio) : écoutes gardées, envois notés dans H.broadcasts.
+H.sharedListeners={}; H.broadcasts={}
+function ac.onSharedEvent(ch,fn) H.sharedListeners[ch]=fn; return {} end
+function ac.broadcastSharedEvent(ch,data) H.broadcasts[#H.broadcasts+1]={ch=ch,data=data}; return 0 end
 local S=ac.StructItem
 for _,t in ipairs({'boolean','int32','uint32','float','double'}) do S[t]=function() return {t=t} end end
 function S.string(n) return {t='string',n=n} end

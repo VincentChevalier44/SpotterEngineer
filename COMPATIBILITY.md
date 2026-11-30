@@ -68,6 +68,10 @@ The details of the announcements read by SpotterEngineer are in [docs/PONT_ACADV
 
 SpotterEngineer never needs SetupLab: no install or update check looks for it. From Beta 2.0.0, when SetupLab is installed, the engineer reads its `SetupLab.state` key (contract v1, written by SetupLab 1.5.12 or later) for its trial lap verdicts, the new version ready and the planned fuel consumption. With an older SetupLab or none, nothing changes. See [README.md](README.md#with-setuplab-optional).
 
+## AILineStudio (optional)
+
+SpotterEngineer never needs AILineStudio. From Beta 2.2.0, when AILineStudio is installed, the spotter reads its `AILineStudio.markers` key and its `Documents/Assetto Corsa/AILineStudio/markers/<track>.ini` file (contract v1, AILineStudio Beta 1.0.0 or later, its `docs/CONTRACTS.md` §2 and §5), and answers its hello on the `VC_SUITE_SYNC_V1` shared event. With no AILineStudio, nothing changes. See [README.md](README.md#with-ailinestudio-optional).
+
 ## Game and CSP
 
 - **Assetto Corsa** for PC with **Custom Shaders Patch 0.3.2 or later** and Lua apps working.

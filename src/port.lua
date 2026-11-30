@@ -178,6 +178,63 @@ function M.companionManifest(folder)
 end
 function M.superhudManifest() return M.companionManifest('SuperHUD') end
 function M.setupLabManifest() return M.companionManifest('SetupLab') end
+function M.aiLineStudioManifest() return M.companionManifest('AILineStudio') end
+-- Clé du circuit chargé, règle de TrackFile.key d'AdvancedIA (reprise par AILineStudio, contrat confirmé le 30/11/2026) :
+-- « track », ou « track__layout » ; lettres, chiffres, « _ » et « - » seulement, 96 caractères au plus ; sinon nil.
+local function plainId(v,allowEmpty)
+ if type(v)~='string' or #v>96 then return false end
+ if v=='' then return allowEmpty end
+ return v:match('^[%w_%-]+$')~=nil
+end
+function M.trackKey()
+ if not callable(ac.getTrackID) then return nil end
+ local okT,track=pcall(ac.getTrackID)
+ local layout=''
+ if callable(ac.getTrackLayout) then local okL,l=pcall(ac.getTrackLayout); if okL and type(l)=='string' then layout=l end end
+ if not okT or not plainId(track,false) or not plainId(layout,true) then return nil end
+ local key=layout=='' and track or track..'__'..layout
+ return #key<=96 and key or nil
+end
+-- Dossier Documents/Assetto Corsa (ac.FolderID.ACDocuments, comme AILineStudio ; sinon le parent de cfg/extension/state).
+local function acDocuments()
+ if not callable(ac.getFolder) or type(ac.FolderID)~='table' then return nil end
+ if ac.FolderID.ACDocuments~=nil then
+  local ok,p=pcall(ac.getFolder,ac.FolderID.ACDocuments)
+  if ok and type(p)=='string' and p~='' then return (p:gsub('\\','/')) end
+ end
+ if ac.FolderID.ExtCfgState~=nil then
+  local ok,p=pcall(ac.getFolder,ac.FolderID.ExtCfgState)
+  if ok and type(p)=='string' then local base=p:gsub('\\','/'):match('^(.*)/cfg/extension/state/?$'); if base then return base end end
+ end
+ return nil
+end
+-- Liste complète des marqueurs d'AILineStudio pour un circuit (Documents/Assetto Corsa/AILineStudio/markers/<clé>.ini),
+-- 64 Ko au plus ; texte ou nil.
+function M.markersFile(key)
+ if type(key)~='string' or not key:match('^[%w_%-]+$') then return nil end
+ local docs=acDocuments()
+ if not docs then return nil end
+ local path=docs..'/AILineStudio/markers/'..key..'.ini'
+ if not io.fileExists(path) then return nil end
+ local ok,text=pcall(io.load,path,'')
+ if not ok or type(text)~='string' or #text>65536 then return nil end
+ return text
+end
+-- Canal de la suite VC (ac.onSharedEvent / ac.broadcastSharedEvent, contrat d'AILineStudio §2) : écoute (une fois),
+-- envoi. Inertes sans ces fonctions de CSP. Écoute posée une fois par canal ; le dernier fn donné reçoit les messages.
+local suiteHandlers={}
+function M.suiteListen(channel,fn)
+ local first=suiteHandlers[channel]==nil
+ suiteHandlers[channel]=fn
+ if not first or not callable(ac.onSharedEvent) then return not first end
+ local ok=pcall(ac.onSharedEvent,channel,function(data) local h=suiteHandlers[channel]; if h then pcall(h,data) end end)
+ if not ok then suiteHandlers[channel]=nil end
+ return ok
+end
+function M.suiteSend(channel,text)
+ if not callable(ac.broadcastSharedEvent) then return false end
+ return (pcall(ac.broadcastSharedEvent,channel,text))
+end
 -- Structures du pont : constructeur identique à Applier.bridgeOpen d'AdvancedIA (même format, mêmes clés).
 local function item(f)
  local S=ac.StructItem; local kind=f[2]

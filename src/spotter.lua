@@ -15,6 +15,7 @@ local Side=require('src/side')
 local Position=require('src/position')
 local Debrief=require('src/debrief')
 local Hazards=require('src/hazards')
+local Markers=require('src/markers')
 local M={}
 local FIELDS={'neutral','neutralMode','ending','safetyPhase','red','greenLeft','zone','zoneDouble','slipperyLeft','slowCar',
  'panelDecided','warnLeft','meatballLeft','disqualified','nativePenalty','finished','deltaOn','deltaValue',
@@ -1204,6 +1205,8 @@ function M.step(s,ctx)
  if ctx.cfg.gaps then gaps(s,ctx) end
  live(s,ctx)
  if ctx.cfg.hazards then Hazards.step(s.haz,ctx) end
+ -- Marqueurs d'AILineStudio (src/markers.lua) : joueur seulement (jamais la voiture regardée).
+ if ctx.cfg.markers and ctx.cfg.playerOnly~=false and ctx.markers then Markers.step(ctx.markers,ctx) end
  sampleAll(s,ctx)
  traffic(s,ctx)
  crawl(s,ctx)

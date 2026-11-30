@@ -4,6 +4,17 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 
 ## Unreleased
 
+### AILineStudio caution markers
+
+When AILineStudio is installed (`apps/lua/AILineStudio`, the AI line editor of the suite), the spotter calls the caution markers you place along the track with it. Asked by the driver on 30 November 2026; contract agreed with AILineStudio's session.
+
+- **Five kinds**: *"Pit exit ahead."*, *"Blind corner ahead."*, *"Track merge ahead."* (a lane rejoining the racing line, other than the pit exit), *"Narrow section ahead."*, *"Caution point ahead."* (other). The marker's note is written on the radio, never spoken.
+- **When**: each marker once per session, the first time you reach it, about 6 s before it (between 40 and 450 m), and never after you have passed it. After that, only when it is useful: *"Car coming out of the pits ahead."* when a car in the pit lane reaches the pit exit with you, or the blind corner or narrow section again when a stopped, spinning or wrong-way car is just after it (up to 300 m).
+- **Never** during the start (formation lap, grid, lights, rolling-start call), the first racing lap, a red flag, in the pit lane, below 40 km/h, when reversing, or for the watched car.
+- **Source**: AILineStudio's `AILineStudio.markers` key (16 markers at most), and the full list with the notes in `Documents/Assetto Corsa/AILineStudio/markers/<track>.ini`. Markers of another track are ignored. A new publication is read at once.
+- **Suite channel**: SpotterEngineer answers AILineStudio's hello on `VC_SUITE_SYNC_V1` with its version (`type=ack`).
+- Setting **AILineStudio markers** (on), Spotter tab, group **Traffic and position**, shown only when AILineStudio is installed. 6 new spotter clips (12 files). 8 new checks (390 in all), including a full race and the full start with markers published.
+
 ### Compound strategy
 
 The engineer now compares the car's compounds instead of assuming the fitted one for every stint (setting **Compare compounds**, group **Model**, on by default). Asked by the driver on 16 November 2026, after consulting AdvancedIA, SetupLab and SuperHUD.

@@ -11,7 +11,7 @@ M.schema={
  -- Spotter
  {'spotterOn',true},{'spotterVolume',1.0,0,2,0.05},{'raceControl',true},{'sideBySide',true},{'flipSides',false},
  {'stillThere',true},{'gaps',true},{'gapEvery',2,1,5,1},{'gapDecimals',1,0,2,1},{'closingAlert',0.3,0.1,1.5,0.05},
- {'blueFlags',true},{'vscCountdown',true},{'shRadar',true},{'shAvoid',true},{'spectatorRadio',true},{'backmarkers',true},{'fasterBehind',true},{'pitExit',true},{'hazards',true},{'rivalPenalties',true},
+ {'blueFlags',true},{'vscCountdown',true},{'shRadar',true},{'shAvoid',true},{'spectatorRadio',true},{'backmarkers',true},{'fasterBehind',true},{'pitExit',true},{'hazards',true},{'markers',true},{'rivalPenalties',true},
  -- 1.3.0 : anticipation, urgences, écarts en direct.
  {'anticipation',true},{'emergencies',true},{'gapEvents',true},
  {'trackLimits',true},{'drsVoice',false},{'deltaVoice',true},{'penaltiesVoice',true},{'flashVoice',true},{'aaiMessages',true},{'sec_penalties',true},{'sec_traffic',true},
@@ -76,6 +76,8 @@ M.sections={
    -- Radio de la voiture regardée (src/spectator.lua) : active par défaut (migration 5).
    {id='spectator',master='spectatorRadio',keys={},gate=true},
    {id='pitExit',master='pitExit',keys={},gate=true},
+   -- Marqueurs d'AILineStudio (Beta 2.2.0) : montrée seulement quand AILineStudio est installé.
+   {id='markers',master='markers',keys={},gate=true,requires='ailinestudio'},
    {id='gaps',master='gaps',keys={'gapEvents','gapEvery','gapDecimals','closingAlert'},gate=true}}}},
  engineer={
   {'raceGroup',{

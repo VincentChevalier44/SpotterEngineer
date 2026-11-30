@@ -8,7 +8,7 @@ the content, not the extension). For another voice, record files with the same n
 nothing, the call is then only written on the overlay radio.
 This list is rebuilt by `python tests/run.py` from `src/catalog.lua`.
 
-1702 files in all (2 languages).
+1714 files in all (2 languages).
 
 ## Calls
 
@@ -301,6 +301,12 @@ This list is rebuilt by `python tests/run.py` from `src/catalog.lua`.
 | 287 | `287_intermediaires.wav` | les intermédiaires. | `287_intermediates.wav` | the intermediates. |
 | 288 | `288_pneus_pluie.wav` | les pneus pluie. | `288_wets.wav` | the wets. |
 | 289 | `289_autre_compose.wav` | l'autre composé. | `289_other_compound.wav` | the other compound. |
+| 290 | `290_sortie_stands_devant.wav` | Attention, sortie des stands devant. | `290_pit_exit_ahead.wav` | Pit exit ahead. |
+| 291 | `291_virage_aveugle_devant.wav` | Attention, virage aveugle devant. | `291_blind_corner_ahead.wav` | Blind corner ahead. |
+| 292 | `292_rejoint_piste_devant.wav` | Attention, rejoint de piste devant. | `292_track_merge_ahead.wav` | Track merge ahead. |
+| 293 | `293_passage_etroit_devant.wav` | Attention, passage étroit devant. | `293_narrow_section_ahead.wav` | Narrow section ahead. |
+| 294 | `294_point_vigilance_devant.wav` | Attention, point de vigilance devant. | `294_caution_point_ahead.wav` | Caution point ahead. |
+| 295 | `295_voiture_sort_stands.wav` | Attention, voiture qui sort des stands devant. | `295_car_leaving_pits.wav` | Car coming out of the pits ahead. |
 
 ## Numbers
 

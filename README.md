@@ -57,6 +57,7 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
   - [Voices and radio](#voices-and-radio)
   - [With SetupLab (optional)](#with-setuplab-optional)
   - [With SuperHUD (optional)](#with-superhud-optional)
+  - [With AILineStudio (optional)](#with-ailinestudio-optional)
 - [Settings overview](#settings-overview)
   - [Settings reference](#settings-reference)
 - [Honest limitations](#honest-limitations)
@@ -556,6 +557,16 @@ When SuperHUD 1.9.6 or later is installed (`apps/lua/SuperHUD`), SpotterEngineer
 - **Sound radar**: while SuperHUD's radar sound alerts are on, the spotter no longer says car left, right, three wide or clear, so the alerts are not doubled. It takes over again as soon as SuperHUD turns them off or stops (3 s). Setting **Leave side by side to SuperHUD radar** (on), Spotter tab, group **Traffic and position**.
 - **No overlap**: overlays left in automatic position move up or down to the nearest free spot so they do not cover the blocks SuperHUD shows on the same desktop. A block hidden for a moment keeps its place for 2 minutes, so the overlays do not jump. An overlay you placed yourself never moves. Setting **Avoid SuperHUD blocks** (on), Overlays tab.
 
+### With AILineStudio (optional)
+
+When AILineStudio is installed (`apps/lua/AILineStudio`), the spotter calls the caution markers you place along the track with it, once you publish them from AILineStudio. Without AILineStudio nothing of this appears, not even its settings section.
+
+- **Calls**: *"Pit exit ahead."*, *"Blind corner ahead."*, *"Track merge ahead."* (a lane rejoining the racing line, other than the pit exit), *"Narrow section ahead."*, *"Caution point ahead."* (any other marker). The marker's note, if any, is written on the radio.
+- **Once per session**: each marker is said the first time you reach it, about 6 s before it (between 40 and 450 m). After that, only when it is useful: *"Car coming out of the pits ahead."* when a car in the pit lane reaches the pit exit at the same time as you, or the blind corner or narrow section again when a stopped, spinning or wrong-way car is just after it.
+- **Never** during the start, the first racing lap or a red flag, in the pit lane, below 40 km/h, or for the watched car.
+- Only the markers of the track you are on are read: AILineStudio's `AILineStudio.markers` key, and its file `Documents/Assetto Corsa/AILineStudio/markers/<track>.ini` for the notes and for more than 16 markers. The session log says how many were read.
+- Setting **AILineStudio markers** (on), Spotter tab, group **Traffic and position**.
+
 ## Settings overview
 
 The settings window has seven tabs: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays** and **Diagnostics** (see [The settings window](#the-settings-window)). Each role tab has its role switch at the top of the left column, then its sections in groups.
@@ -593,6 +604,7 @@ Group **Traffic and position**:
 | Traffic (on) | Backmarkers ahead (on), Faster traffic behind (on), Hazards ahead (on), Anticipation (on), Flash understood (on) |
 | Emergencies (on) | — |
 | Pit exit (on) | — |
+| AILineStudio markers, only with AILineStudio installed (on) | — |
 | Radio of the watched car (on) | When you are not driving, the spotter and engineer of the car the camera follows (after 2 s on it); while you drive, only your own radio |
 | Gaps (on) | Live gaps (on), Gaps every … laps (2) [1–5], Gap decimals (1) [0–2], "Closing" threshold (s) (0.3) [0.1–1.5] |
 

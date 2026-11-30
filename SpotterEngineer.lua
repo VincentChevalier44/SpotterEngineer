@@ -71,6 +71,7 @@ local SuperHUD=require('src/superhud')
 local TyreRule=require('src/tyrerule')
 local Focus=require('src/focus')
 local Spectator=require('src/spectator')
+local Markers=require('src/markers')
 local UI=require('src/ui')
 local Overlays=require('src/overlays')
 local Editor=require('src/editor')
@@ -140,7 +141,7 @@ voice.onEvent=function(kind,item,again)
  elseif kind=='repeat' then jlog('radio non redite (déjà entendue) : '..tostring(item.key)) end
 end
 local app={cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),
- oldFolder=Port.oldFolderInstalled(),has={setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount(),now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}
+ oldFolder=Port.oldFolderInstalled(),has={setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest()),ailinestudio=Markers.installed(Port.aiLineStudioManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount(),now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}
 -- Horloge de la radio (app.radioNow, ctx.real, Voice.step) : le temps réel sans les pauses du jeu. En pause, les délais
 -- de la radio (validité, délai par clé, rythme, redite) ne s'écoulent pas ; la phrase en cours finit, et l'essai de la
 -- voix (priorité 1) part quand même.
@@ -431,7 +432,15 @@ local tyrerule=TyreRule.new()
 local trLogged=nil
 local shLogged={}
 local slLogged=nil
-local ctx={side=side,setuplab=setuplab,tyrerule=tyrerule,F=F,link=link,say=sayer,voice=voice,cfg=run,timing=timing,now=0,real=0,clock=Port.clock,sectorName=Port.sectorName,
+-- Marqueurs de vigilance d'AILineStudio (Beta 2.2.0, app facultative : src/markers.lua) : clé relue chaque seconde
+-- quand AILineStudio est installé ; réponse à son hello sur le canal de la suite (VC_SUITE_SYNC_V1), installé ou non.
+local markers=Markers.new()
+app.markers=markers
+Port.suiteListen(Markers.EVENT,function(data)
+ local ack=Markers.onMessage(markers,data,Port.clock(),app.version)
+ if ack then Port.suiteSend(Markers.EVENT,ack) end
+end)
+local ctx={side=side,setuplab=setuplab,tyrerule=tyrerule,markers=markers,recall=Port.recall,markersFile=Port.markersFile,trackKey=Port.trackKey(),F=F,link=link,say=sayer,voice=voice,cfg=run,timing=timing,now=0,real=0,clock=Port.clock,sectorName=Port.sectorName,
  trackLateral=Port.trackLateral,strategist=function() return engineer.strategist end,journal=jlog,emergency=emergency,keep=Port.keep,resumed=false}
 -- Journal : état de l'app, tour du joueur, point d'état périodique.
 local lastActive,lapLogged,stateAt=nil,nil,-1e9
@@ -555,6 +564,8 @@ local function step(dt)
   -- SetupLab installé ou retiré entre deux séances : la section des réglages suit (jamais relu à chaque image).
   app.has.setuplab=SetupLab.installed(Port.setupLabManifest())
   app.has.superhud=SuperHUD.installed(Port.superhudManifest())
+  app.has.ailinestudio=Markers.installed(Port.aiLineStudioManifest())
+  ctx.trackKey=Port.trackKey(); Markers.reset(markers)
   app.focus=Focus.new(); app.spectator=Spectator.new(); app.start=Position.startNew()
   Side.reset(side); TyreRule.reset(tyrerule,not ctx.resumed); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
   if ctx.resumed then Voice.heardLoad(voice,Port.keep.load('heard'),radio) end
@@ -622,6 +633,7 @@ local function step(dt)
   protected(Side.step,side,Port.recall,radio)
   protected(tyreRuleStep,radio)
   if app.has.setuplab then protected(setupLabStep,real) end
+  if app.has.ailinestudio then protected(Markers.read,markers,ctx,real) end
   -- Spotter.step suit toujours la direction de course (appels de stands de l'ingénieur) ; ses annonces se taisent avec
   -- le rôle Spotter coupé (radio).
   -- Radio de la voiture regardée (src/spectator.lua) : seulement quand le joueur ne pilote pas ; sa radio ne tourne

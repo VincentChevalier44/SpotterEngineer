@@ -1160,10 +1160,26 @@ end
 -- voiture regardée (joueur garé) : avant le départ et au passage de la ligne qui suit, seules les annonces du départ,
 -- des drapeaux et des pneus froids ; jamais position, écarts, rythme, carburant, tours restants, voiture qui arrive.
 local START_OK={formation=true,standing=true,grid=true,start=true,tyreTemp=true}
+-- Marqueurs d'AILineStudio (Beta 2.2.0, src/markers.lua) publiés sur le circuit « testtrack » : installée, clé publiée dès
+-- la première seconde (H.onStep), liste complète dans Documents/Assetto Corsa/AILineStudio/markers (notes).
+local MARKERS='v=1;key=testtrack;serial=3;count=3;m=0.3000:blind,0.5500:narrow,0.8000:merge'
+local MARKERS_FILE=table.concat({'; AILineStudio — marqueurs de vigilance (testtrack)','','[MARKER_0]','POS=0.3','KIND=blind','NOTE=Bosse',
+ '','[MARKER_1]','POS=0.55','KIND=narrow','NOTE=','','[MARKER_2]','POS=0.8','KIND=merge','NOTE=Fin de variante',''},'\r\n')
+local function withMarkers(fn)
+ local id,layout,state=ac.getTrackID,ac.getTrackLayout,H.stateDir
+ ac.getTrackID=function() return 'testtrack' end; ac.getTrackLayout=function() return '' end
+ H.stateDir='C:/Docs/cfg/extension/state'
+ H.extraFiles={[H.appsDir..'/AILineStudio/manifest.ini']='[ABOUT]\r\nNAME=AILineStudio\r\nVERSION=Beta 1.0.0\r\n',
+  ['C:/Docs/AILineStudio/markers/testtrack.ini']=MARKERS_FILE}
+ local ok,err=pcall(fn)
+ ac.getTrackID,ac.getTrackLayout,H.stateDir=id,layout,state; H.extraFiles=nil
+ if not ok then error(err,0) end
+end
 local function startPhases(kind,watched)
  local calls={}
  local last=0
  H.onStep=function(now,e)
+  if now>=1 then ac.store('AILineStudio.markers',MARKERS) end
   local inc=e.incidents
   if watched and now>=2 then H.cars[0].isRetired=true end
   if now<85 then
@@ -1188,7 +1204,8 @@ function T.start_phases_say_only_start_calls()
  local ok,err=pcall(function()
   for _,kind in ipairs({'standing','roll'}) do
    for _,watched in ipairs({false,true}) do
-    local calls=startPhases(kind,watched)
+    local calls
+    withMarkers(function() calls=startPhases(kind,watched) end)
     local bad,seen={}, {}
     for _,x in ipairs(calls) do
      local key=tostring(x.key)
@@ -1197,6 +1214,7 @@ function T.start_phases_say_only_start_calls()
      local firstSide=key=='side:left' or key=='side:right' or key=='side:three'
      if (x.queued or x.at or 0)<=99 and not START_OK[base] and not firstSide and base~='panel' and base~='test' then bad[#bad+1]=string.format('%.1f %s|%s',x.queued or x.at or -1,key,tostring(x.text)) end
     end
+    check(#SPE_TEST.app.markers.list==3,kind..': AILineStudio markers read (silent during the start)')
     check(SPE_TEST.app.F.lap0==1,kind..': formation lap counted by AC taken out of the race laps: '..tostring(SPE_TEST.app.F.lap0))
     check(#seen>=1,kind..': start calls heard')
     check(#bad==0,kind..(watched and ' (watched car)' or ' (player)')..': race calls before the start: '..table.concat(bad,' / '))
@@ -1205,5 +1223,35 @@ function T.start_phases_say_only_start_calls()
  end)
  entry[2]=old
  if not ok then error(err,0) end
+end
+-- Marqueurs d'AILineStudio dans une course de l'app entière : chacun dit une fois (premier passage), jamais avant le
+-- premier tour de course, la note du fichier écrite ; réponse au hello d'AILineStudio avec la version du manifeste.
+function T.ailinestudio_markers_said_once_and_hello_answered()
+ local calls,last={},0
+ withMarkers(function()
+  H.onStep=function(now)
+   if now>=1 then ac.store('AILineStudio.markers',MARKERS) end
+   local app=SPE_TEST and SPE_TEST.app
+   if app then for _,x in ipairs(app.voice.log) do if x.serial>last then last=x.serial; calls[#calls+1]=x end end end
+  end
+  race(true,330,false)
+  H.onStep=nil
+  H.broadcasts={}
+  local listen=H.sharedListeners['VC_SUITE_SYNC_V1']
+  check(listen~=nil,'listening on the suite channel')
+  if listen then listen('v=1;type=hello;from=AILineStudio;release=Beta 1.0.0;caps=zones,geometry,markers,telemetry') end
+  local version=APP_MANIFEST:match('VERSION%s*=%s*([^\r\n]+)')
+  local b=H.broadcasts[1]
+  check(b and b.ch=='VC_SUITE_SYNC_V1' and b.data=='v=1;type=ack;from=SpotterEngineer;release='..version,'hello answered: '..tostring(b and b.data))
+ end)
+ local said,seen={},{}
+ for _,x in ipairs(calls) do
+  if x.key=='marker' then said[#said+1]=x; seen[#seen+1]=string.format('%.1f %s',x.queued or x.at or -1,tostring(x.text)) end
+ end
+ check(#said==3,'each marker said once: '..table.concat(seen,' / '))
+ for _,x in ipairs(said) do check((x.queued or x.at or 0)>90,'after the first racing lap: '..tostring(x.queued or x.at)) end
+ local note=false
+ for _,x in ipairs(said) do if tostring(x.text):find('(Bosse)',1,true) and tostring(x.text):find('aveugle',1,true) then note=true end end
+ check(note,'note of the file written with the call')
 end
 return T
