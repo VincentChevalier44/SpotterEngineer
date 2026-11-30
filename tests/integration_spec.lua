@@ -1162,9 +1162,10 @@ end
 local START_OK={formation=true,standing=true,grid=true,start=true,tyreTemp=true}
 -- Marqueurs d'AILineStudio (Beta 2.2.0, src/markers.lua) publiés sur le circuit « testtrack » : installée, clé publiée dès
 -- la première seconde (H.onStep), liste complète dans Documents/Assetto Corsa/AILineStudio/markers (notes).
-local MARKERS='v=1;key=testtrack;serial=3;count=3;m=0.3000:blind,0.5500:narrow,0.8000:merge'
+local MARKERS='v=1;key=testtrack;serial=3;count=4;m=0.3000:blind,0.3600:blind,0.5500:narrow,0.8000:merge'
 local MARKERS_FILE=table.concat({'; AILineStudio — marqueurs de vigilance (testtrack)','','[MARKER_0]','POS=0.3','KIND=blind','NOTE=Bosse',
- '','[MARKER_1]','POS=0.55','KIND=narrow','NOTE=','','[MARKER_2]','POS=0.8','KIND=merge','NOTE=Fin de variante',''},'\r\n')
+ '','[MARKER_1]','POS=0.36','KIND=blind','NOTE=','','[MARKER_2]','POS=0.55','KIND=narrow','NOTE=','','[MARKER_3]','POS=0.8','KIND=merge',
+ 'NOTE=Fin de variante',''},'\r\n')
 local function withMarkers(fn)
  local id,layout,state=ac.getTrackID,ac.getTrackLayout,H.stateDir
  ac.getTrackID=function() return 'testtrack' end; ac.getTrackLayout=function() return '' end
@@ -1214,7 +1215,7 @@ function T.start_phases_say_only_start_calls()
      local firstSide=key=='side:left' or key=='side:right' or key=='side:three'
      if (x.queued or x.at or 0)<=99 and not START_OK[base] and not firstSide and base~='panel' and base~='test' then bad[#bad+1]=string.format('%.1f %s|%s',x.queued or x.at or -1,key,tostring(x.text)) end
     end
-    check(#SPE_TEST.app.markers.list==3,kind..': AILineStudio markers read (silent during the start)')
+    check(#SPE_TEST.app.markers.list==4,kind..': AILineStudio markers read (silent during the start)')
     check(SPE_TEST.app.F.lap0==1,kind..': formation lap counted by AC taken out of the race laps: '..tostring(SPE_TEST.app.F.lap0))
     check(#seen>=1,kind..': start calls heard')
     check(#bad==0,kind..(watched and ' (watched car)' or ' (player)')..': race calls before the start: '..table.concat(bad,' / '))
@@ -1224,8 +1225,9 @@ function T.start_phases_say_only_start_calls()
  entry[2]=old
  if not ok then error(err,0) end
 end
--- Marqueurs d'AILineStudio dans une course de l'app entière : chacun dit une fois (premier passage), jamais avant le
--- premier tour de course, la note du fichier écrite ; réponse au hello d'AILineStudio avec la version du manifeste.
+-- Marqueurs d'AILineStudio dans une course de l'app entière : chacun joué une fois (premier passage ; deux virages
+-- aveugles à 8 s d'écart, ou spotter qui vient de parler : le suivant attend un autre tour), jamais avant le premier tour de course, la note du fichier écrite ;
+-- réponse au hello d'AILineStudio avec la version du manifeste.
 function T.ailinestudio_markers_said_once_and_hello_answered()
  local calls,last={},0
  withMarkers(function()
@@ -1234,8 +1236,9 @@ function T.ailinestudio_markers_said_once_and_hello_answered()
    local app=SPE_TEST and SPE_TEST.app
    if app then for _,x in ipairs(app.voice.log) do if x.serial>last then last=x.serial; calls[#calls+1]=x end end end
   end
-  race(true,330,false)
+  race(true,650,false)
   H.onStep=nil
+  check(#H.logs==0,'errors: '..table.concat(H.logs,' | '))
   H.broadcasts={}
   local listen=H.sharedListeners['VC_SUITE_SYNC_V1']
   check(listen~=nil,'listening on the suite channel')
@@ -1246,12 +1249,48 @@ function T.ailinestudio_markers_said_once_and_hello_answered()
  end)
  local said,seen={},{}
  for _,x in ipairs(calls) do
-  if x.key=='marker' then said[#said+1]=x; seen[#seen+1]=string.format('%.1f %s',x.queued or x.at or -1,tostring(x.text)) end
+  if tostring(x.key):sub(1,7)=='marker:' and x.spoken then said[#said+1]=x; seen[#seen+1]=string.format('%.1f %s',x.queued or x.at or -1,tostring(x.text)) end
  end
- check(#said==3,'each marker said once: '..table.concat(seen,' / '))
+ local once={}
+ for _,x in ipairs(said) do check(not once[x.key],'said twice: '..x.key); once[x.key]=true end
+ check(#said>=3,'markers said (each at most once): '..table.concat(seen,' / '))
+ local n={}
+ for _,p in ipairs(H.played) do local c=p:match('/(29%d)_[^/]*%.wav$'); if c then n[c]=(n[c] or 0)+1 end end
+ check(n['291']==2 and n['292']==1 and (n['293'] or 0)<=1 and not n['290'] and not n['295'],'clips played: two blind corners, merge, narrow at most once ('..table.concat((function() local t={}; for k,v in pairs(n) do t[#t+1]=k..'x'..v end; return t end)(),' ')..')')
+ local first,second
+ for _,x in ipairs(said) do if x.key:find('0.3000',1,true) then first=x.at elseif x.key:find('0.3600',1,true) then second=x.at end end
+ check(first and second and second-first>60,'second blind corner 8 s after the first: on the next lap')
  for _,x in ipairs(said) do check((x.queued or x.at or 0)>90,'after the first racing lap: '..tostring(x.queued or x.at)) end
  local note=false
  for _,x in ipairs(said) do if tostring(x.text):find('(Bosse)',1,true) and tostring(x.text):find('aveugle',1,true) then note=true end end
  check(note,'note of the file written with the call')
+end
+-- Circuit chargé de marqueurs (16, tous les 250 m, tous les genres) sur la course du budget : jamais plus de 4 annonces
+-- du spotter dans une minute, chaque marqueur joué au plus une fois.
+function T.radio_budget_with_markers()
+ local kinds={'pitexit','blind','merge','narrow','other'}
+ local m={}
+ for k=0,15 do m[#m+1]=string.format('%.4f:%s',k/16,kinds[k%5+1]) end
+ local text='v=1;key=testtrack;serial=1;count=16;m='..table.concat(m,',')
+ H.raceDt=0.1
+ local Voice=require('src/voice'); local new=Voice.new
+ Voice.new=function(port) local v=new(port); v.logMax=5000; return v end
+ local ok,err=pcall(withMarkers,function()
+  H.onStep=function(now) if now>=1 then ac.store('AILineStudio.markers',text) end end
+  race(true,1000,false)
+ end)
+ Voice.new=new; H.raceDt=nil; H.onStep=nil
+ if not ok then error(err,0) end
+ local at,keys,count={},{},0
+ for _,e in ipairs(SPE_TEST.app.voice.log) do
+  if e.spoken and e.prio>=3 and e.role=='spotter' then at[#at+1]=e.at end
+  if e.spoken and tostring(e.key):sub(1,7)=='marker:' then count=count+1; keys[e.key]=(keys[e.key] or 0)+1 end
+ end
+ local w=0; for k=1,#at do local n=0; for j=k,#at do if at[j]-at[k]<60 then n=n+1 end end; if n>w then w=n end end
+ local twice={}; for k,v in pairs(keys) do if v>1 then twice[#twice+1]=k end end
+ print(string.format('markers budget: %d markers said, spotter worst minute %d',count,w))
+ check(w<=RADIO_BUDGET.spotterMinute,'spotter worst minute with markers: '..w)
+ check(#twice==0,'markers said twice: '..table.concat(twice,', '))
+ check(count>=8,'markers spread over the laps, not dropped: '..count)
 end
 return T

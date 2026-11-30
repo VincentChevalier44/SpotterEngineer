@@ -18,9 +18,15 @@ local FILE=table.concat({'; AILineStudio — marqueurs de vigilance (monza__monz
 local function radio()
  local port={play=function(p) return {p=p} end,playing=function() return false end,stop=function() end}
  local v=Voice.new(port)
- return v,Say.new(v,{},'vox','FR',nil)
+ -- Clips présents (une annonce écrite seulement ne compte jamais comme entendue).
+ local files={}
+ for _,c in pairs(require('src/catalog').clips) do files['FR/'..c.FR]=true end
+ return v,Say.new(v,files,'vox','FR',nil)
 end
-local function queued(v,key) for _,q in ipairs(v.queue) do if q.key==key then return q end end return nil end
+-- Annonce en file : clé exacte, ou toute annonce de marqueur (« marker:<genre>:<pos> ») pour « marker ».
+local function queued(v,key) for _,q in ipairs(v.queue) do if q.key==key or key=='marker' and tostring(q.key):sub(1,7)=='marker:' then return q end end return nil end
+-- Radio jouée jusqu'au bout (le faux port ne joue rien : chaque annonce finit à l'image suivante).
+local function play(v,t) Voice.step(v,t); Voice.step(v,t+0.05) end
 -- Joueur (indice 0) à 200 km/h sur une piste de 5000 m, en course (5 tours faits) ; autres voitures données.
 local function scene(cars,opts)
  opts=opts or {}
@@ -83,19 +89,57 @@ function T.markers_first_pass_once_per_session()
  local q=queued(v,'marker')
  check(q and q.prio==3 and q.text:find('virage aveugle',1,true),'first pass: blind corner said ('..tostring(q and q.text)..')')
  check(q and q.ttl<=Markers.TTL and q.ttl<=300/(200/3.6)-1.5,'never said after the marker')
- v.queue={}
+ play(v,2)
+ check(#v.queue==0 and q and v.done[q.key],'heard')
  -- Dans la fenêtre : rien de plus ; au tour suivant, rien (déjà dit, rien d'utile).
  ctx.F.cars[0].spline=0.14; at(ctx,3); Markers.step(m,ctx)
  ctx.F.cars[0].spline=0.17; at(ctx,4); Markers.step(m,ctx)
  ctx.F.cars[0].spline=0.50; at(ctx,30); Markers.step(m,ctx)
  ctx.F.cars[0].spline=0.12; at(ctx,90); Markers.step(m,ctx)
- local blind=0; for _,x in ipairs(v.queue) do if x.key=='marker' and x.text:find('aveugle',1,true) then blind=blind+1 end end
+ local blind=0; for _,x in ipairs(v.queue) do if tostring(x.key):sub(1,7)=='marker:' and x.text:find('aveugle',1,true) then blind=blind+1 end end
  check(blind==0,'next lap: not said again')
  -- Nouvelle séance : redit.
  Markers.reset(m); Markers.read(m,ctx,100)
  ctx.F.cars[0].spline=0.10; at(ctx,100); Markers.step(m,ctx)
  ctx.F.cars[0].spline=0.12; at(ctx,101); Markers.step(m,ctx)
  check(queued(v,'marker'),'new session: said again')
+end
+-- Premier passage pas entendu (périmé derrière une annonce plus urgente) : redit au passage suivant ; entendu : jamais.
+-- Deux marqueurs du même genre : chacun le sien. Deux premiers passages à moins de M.SPACING s : le second attend.
+function T.markers_first_pass_counted_once_heard()
+ local key='v=1;key=monza__monza_f1_2026;serial=1;count=2;m=0.1800:blind,0.3000:blind'
+ local ctx,v,m=scene({},{spline=0.12,key=key})
+ at(ctx,1); Markers.step(m,ctx)
+ check(queued(v,'marker'),'first blind corner queued')
+ v.queue={}
+ -- Jamais joué : M.HEARD s plus tard, oublié ; redit au tour suivant.
+ ctx.F.cars[0].spline=0.5; at(ctx,40); Markers.step(m,ctx)
+ ctx.F.cars[0].spline=0.12; at(ctx,100); Markers.step(m,ctx)
+ local q=queued(v,'marker')
+ check(q and q.key:find('0.1800',1,true),'not heard: said again next lap')
+ play(v,100)
+ -- Deuxième virage aveugle 25 s plus tard : le spotter vient de parler (M.BUSY), il attend ; 70 s plus tard, le sien
+ -- (autre clé), dit.
+ ctx.F.cars[0].spline=0.24; at(ctx,125); Markers.step(m,ctx)
+ check(not queued(v,'marker'),'spotter spoke 25 s ago: second blind corner waits')
+ ctx.F.cars[0].spline=0.5; at(ctx,140); Markers.step(m,ctx)
+ ctx.F.cars[0].spline=0.24; at(ctx,170); Markers.step(m,ctx)
+ local q2=queued(v,'marker')
+ check(q2 and q2.key:find('0.3000',1,true),'second blind corner: its own call')
+ play(v,170)
+ ctx.F.cars[0].spline=0.5; at(ctx,190); Markers.step(m,ctx)
+ ctx.F.cars[0].spline=0.12; at(ctx,260); Markers.step(m,ctx); ctx.F.cars[0].spline=0.24; at(ctx,290); Markers.step(m,ctx)
+ check(not queued(v,'marker'),'both heard: never again this session')
+ -- Espacement : deux marqueurs à 5 s l'un de l'autre au premier tour.
+ local key2='v=1;key=monza__monza_f1_2026;serial=1;count=2;m=0.1800:blind,0.2000:narrow'
+ local c2,v2,m2=scene({},{spline=0.12,key=key2})
+ at(c2,1); Markers.step(m2,c2); play(v2,1)
+ c2.F.cars[0].spline=0.14; at(c2,6); Markers.step(m2,c2)
+ check(not queued(v2,'marker'),'second first pass 5 s later: kept for the next lap')
+ c2.F.cars[0].spline=0.5; at(c2,30); Markers.step(m2,c2)
+ c2.F.cars[0].spline=0.14; at(c2,95); Markers.step(m2,c2)
+ local q3=queued(v2,'marker')
+ check(q3 and q3.text:find('étroit',1,true),'said on the next lap')
 end
 function T.markers_said_again_only_when_useful()
  -- Deuxième passage à la sortie des stands (0,0123 ; le joueur à 300 m, 5,4 s) avec une voiture dans la voie à 80 km/h,

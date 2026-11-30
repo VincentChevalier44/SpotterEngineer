@@ -1,6 +1,7 @@
 -- Marqueurs de vigilance d'AILineStudio (Beta 2.2.0, app facultative de la suite, choix du pilote du 30/11/2026) :
 -- points posés par le pilote le long de la piste (sortie des stands, virage aveugle, rejoint, passage étroit, autre),
--- dits par le spotter à l'approche. Chaque marqueur une fois par séance, au premier passage ; ensuite seulement quand
+-- dits par le spotter à l'approche. Chaque marqueur une fois par séance, au premier passage où la radio est calme
+-- (M.SPACING, M.BUSY : sinon au tour suivant ; compté dit une fois entendu) ; ensuite seulement quand
 -- c'est utile : voiture qui sort des stands au même moment (sortie des stands), voiture arrêtée, en tête-à-queue ou à
 -- contresens juste après (virage aveugle, passage étroit). Jamais pendant le départ ni le premier tour de course
 -- (demande du pilote du 17/11/2026 : rien d'autre que le départ pendant le tour de formation), jamais pour la voiture
@@ -41,6 +42,14 @@ M.FROM=40
 M.TTL=4
 M.SPEED=40
 M.SAME=40
+-- SPACING : délai minimal (s) entre deux premiers passages (un circuit chargé de marqueurs est réparti sur plusieurs
+-- tours, jamais une rafale au premier ; au plus 3 par minute, sous le plafond de 4 annonces du spotter par minute) ; HEARD : délai (s) pour qu'un premier passage soit entendu (dit jusqu'au bout,
+-- v.done de src/voice.lua), sinon il est redit au passage suivant (coupé ou périmé derrière une annonce plus urgente).
+M.SPACING=20
+M.HEARD=30
+-- BUSY : annonces du spotter (priorité 3 et plus, dites ou en file) dans la dernière minute à partir desquelles un premier
+-- passage attend le tour suivant (plafond de 4 par minute du test radio_budget, jamais dépassé à cause des marqueurs).
+M.BUSY=1
 -- Sortie des stands utile : voiture dans la voie des stands, à moins de PIT_BACK m avant le marqueur, qui l'atteint à
 -- PIT_ETA s près du joueur (au-dessus de PIT_SPEED km/h). Après un virage aveugle ou un passage étroit : danger à
 -- moins de AFTER m après le marqueur.
@@ -127,9 +136,9 @@ function M.ack(version)
  local v=tostring(version or '?'):gsub('[;=%c]',''):match('^%s*(.-)%s*$')
  return 'v=1;type=ack;from=SpotterEngineer;release='..(v~='' and v or '?')
 end
-function M.new() return {readAt=-1e9,text=nil,key=nil,serial=nil,fileSerial=nil,list={},said={},st={},dirty=false,ackAt=-1e9} end
+function M.new() return {readAt=-1e9,text=nil,key=nil,serial=nil,fileSerial=nil,list={},said={},pending={},st={},dirty=false,ackAt=-1e9,lastAt=-1e9} end
 -- Nouvelle séance : chaque marqueur redevient « jamais dit » ; la clé est relue tout de suite.
-function M.reset(m) m.said={}; m.st={}; m.text=nil; m.readAt=-1e9 end
+function M.reset(m) m.said={}; m.pending={}; m.st={}; m.text=nil; m.readAt=-1e9; m.lastAt=-1e9 end
 -- Message reçu sur le canal de la suite. Renvoie le texte de l'ack à envoyer, ou nil.
 function M.onMessage(m,data,now,version)
  local f=M.message(data)
@@ -166,13 +175,34 @@ function M.read(m,ctx,now)
  m.list=list; m.key=p and p.key or nil; m.serial=p and p.serial or nil
  if ctx.journal and p and p.key==ctx.trackKey then ctx.journal(string.format('AILineStudio : %d marqueurs (série %s)',#list,tostring(p.serial))) end
 end
--- Déjà dit dans cette séance (même genre, à moins de M.SAME m).
-local function saidBefore(m,mk,length)
- for k=1,#m.said do
-  local s=m.said[k]
+-- Déjà dit dans cette séance, ou en attente d'être entendu (même genre, à moins de M.SAME m).
+local function near(list,mk,length)
+ for k=1,#list do
+  local s=list[k]
   if s.kind==mk.kind and math.abs(U.wrap(s.pos-mk.pos))*length<M.SAME then return true end
  end
  return false
+end
+local function saidBefore(m,mk,length) return near(m.said,mk,length) or near(m.pending,mk,length) end
+-- Spotter déjà chargé : annonces de priorité 3 et plus dites dans la dernière minute (journal de la radio) ou en file.
+local function busy(ctx)
+ local v=ctx.voice
+ if not v then return false end
+ local n=0
+ for _,e in ipairs(v.log or {}) do if e.spoken and e.role=='spotter' and (e.prio or 5)>=3 and ctx.real-(e.at or -1e9)<60 and ctx.real>=(e.at or 0) then n=n+1 end end
+ for _,q in ipairs(v.queue or {}) do if q.role=='spotter' and (q.prio or 5)>=3 then n=n+1 end end
+ return n>=M.BUSY
+end
+-- Premiers passages en attente : entendus (v.done de leur clé depuis l'envoi) : dits pour la séance ; pas entendus
+-- dans les M.HEARD s : oubliés (redits au passage suivant).
+local function settle(m,ctx)
+ local done=ctx.voice and ctx.voice.done
+ for k=#m.pending,1,-1 do
+  local p=m.pending[k]
+  local at=done and done[p.key]
+  if not done or at and at>=p.at then m.said[#m.said+1]={kind=p.kind,pos=p.pos}; table.remove(m.pending,k)
+  elseif ctx.real-p.at>M.HEARD or ctx.real<p.at then table.remove(m.pending,k) end
+ end
 end
 -- Distance (m) d'un point de la piste devant une position (pos et spline : fractions de tour).
 local function dist(from,to,length,open)
@@ -210,6 +240,7 @@ end
 -- seulement quand c'est utile.
 function M.step(m,ctx)
  local F=ctx.F; local me=F.cars and F.cars[F.player]
+ settle(m,ctx)
  if #m.list==0 then return end
  local length=math.max(U.MIN_TRACK,F.trackLength or 0)
  local d=ctx.link and ctx.link.d
@@ -233,7 +264,8 @@ function M.step(m,ctx)
     local clip=M.CLIPS[mk.kind] or M.CLIPS.other
     local first=not saidBefore(m,mk,length)
     local parts,prio,why=nil,3,nil
-    if first then parts={clip}; why='premier passage'
+    -- Premier passage trop près du précédent, ou spotter déjà chargé : gardé pour le tour suivant.
+    if first then if (ctx.real-m.lastAt>=M.SPACING or ctx.real<m.lastAt) and not busy(ctx) then parts={clip}; why='premier passage' end
     elseif mk.kind=='pitexit' then
      local i=pitCar(ctx,mk,eta,length)
      if i then parts={'markPitExitCar'}; prio=2; why='voiture '..tostring(F.cars[i].name or i)..' dans les stands' end
@@ -243,8 +275,10 @@ function M.step(m,ctx)
     end
     if parts then
      if mk.note then parts[#parts+1]={text='('..mk.note..')'} end
-     if say(ctx,'marker',prio,parts,{ttl=ttl,cooldown=2}) then
-      if first then m.said[#m.said+1]={kind=mk.kind,pos=mk.pos} end
+     -- Une clé par marqueur : deux marqueurs proches ne se remplacent jamais dans la file de la radio.
+     local key=string.format('marker:%s:%.4f',mk.kind,mk.pos)
+     if say(ctx,key,prio,parts,{ttl=ttl,cooldown=2}) then
+      if first then m.lastAt=ctx.real; m.pending[#m.pending+1]={kind=mk.kind,pos=mk.pos,key=key,at=ctx.real} end
       if ctx.journal then ctx.journal(string.format('marqueur AILineStudio : %s à %.0f m (%.1f s), %s',mk.kind,ahead,eta,why)) end
      end
     end
