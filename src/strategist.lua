@@ -398,13 +398,14 @@ function M.step(t,ctx)
    -- Pénalité vue pendant ce passage : rien à dire, même quand elle s'efface avant la sortie de la voie.
    if c.pitlane and lcp and (lcp.pending or 0)~=0 then t.rivalSaid[i]=true end
    local held=c.pitlane and t.rivalLaneAt[i] and ctx.now-t.rivalLaneAt[i]>=M.RIVAL_LANE and not t.rivalSaid[i]
-   if held and not (lcp and (lcp.pending or 0)~=0) and i~=F.player and F.started then
+   -- Voiture de sécurité qui rentre (c.sc, sans place) : jamais un rival.
+   if held and not c.sc and not (lcp and (lcp.pending or 0)~=0) and i~=F.player and F.started then
     t.rivalSaid[i]=true
     -- Voiture directement devant qui rentre aux stands ; overcut favorable (1.3.0, réglage « Stratégie commentée ») :
     -- « on reste dehors, on fait l'overcut ». Voiture directement derrière qui rentre et peut passer devant par l'undercut :
     -- « il rentre, on couvre, box ce tour-ci » si l'arrêt ce tour-ci reste dans la fenêtre et coûte peu (M.cover).
     -- Jamais « on reste dehors » quand l'arrêt est pour ce tour-ci.
-    if F.isRace and c.position==me.position-1 and cfg.strategyOn and cfg.rivalPitVoice then
+    if F.isRace and me.position>1 and c.position==me.position-1 and cfg.strategyOn and cfg.rivalPitVoice then
      local over=cfg.strategyTalk and t.duel and t.duel.overcut and M.duelTalk(t,ctx) and not stopping(t,me)
      say(ctx,'rivalPitted',3,over and {'rivalPitted','overcutStay'} or {'rivalPitted'},{ttl=8})
     elseif F.isRace and c.position==me.position+1 and cfg.strategyOn and cfg.strategyTalk and M.cover(t,ctx) then

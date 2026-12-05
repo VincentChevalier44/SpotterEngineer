@@ -120,8 +120,8 @@ local function race(withBridge,seconds,draw,flipTrack)
   for k=0,3 do me.wheels[k]={tyreCoreTemperature=82,tyreInsideTemperature=85,tyreMiddleTemperature=83,tyreOutsideTemperature=80,
    tyreOptimumTemperature=80,tyrePressure=27,tyreWear=0.08,tyreVirtualKM=vkm,tyreGrain=0,tyreBlister=0,tyreFlatSpot=0,isBlown=false,tyreDirty=0,discTemperature=450,brakeTemperature=0} end
   frame.player=1
-  -- Point d'accroche des tests : état d'AdvancedIA modifié à cet instant (annonces, etc.).
-  if H.onStep then H.onStep(now,e) end
+  -- Point d'accroche des tests : état d'AdvancedIA modifié à cet instant (annonces, voitures de son image, etc.).
+  if H.onStep then H.onStep(now,e,frame) end
   if port then Bridge.beat(b,port.hello); Bridge.publish(b,port.data,e,frame) end
   -- Mesure (tools : coût par image) : temps et mémoire allouée par l'app seule.
   local t0,m0=os.clock(),collectgarbage('count')
@@ -174,6 +174,24 @@ function T.debrief_at_the_line_while_suspended()
  check(debriefAt and debriefAt-lineAt<12,'debrief said a few seconds after the line: '..tostring(debriefAt and debriefAt-lineAt))
  local n=0; for _,x in ipairs(H.played) do if x:find('143_damier',1,true) then n=n+1 end end
  check(n==1,'chequered once: '..n)
+end
+-- Voiture de sécurité d'AdvancedIA (voiture 5, signalée par son pont) classée en tête par AC (course du 3 décembre
+-- 2026 : « P23 sur 22 ») : places de l'app refaites sans elle à chaque image (src/position.lua), elle n'en a plus.
+function T.safety_car_ranked_ahead_not_counted()
+ local raw={}
+ H.onStep=function(_,_,frame)
+  frame.cars[6].safetyCar=true
+  local r=H.cars[5].racePosition
+  for i=0,4 do local p=H.cars[i].racePosition; if p<r then H.cars[i].racePosition=p+1 end end
+  H.cars[5].racePosition=1
+  for i=0,5 do raw[i]=H.cars[i].racePosition end
+ end
+ race(true,60,false)
+ H.onStep=nil
+ check(#H.logs==0,'errors: '..table.concat(H.logs,' | '))
+ local F=SPE_TEST.app.F
+ check(F.cars[5].sc==true and F.cars[5].position==0,'safety car has no place: '..tostring(F.cars[5].position))
+ for i=0,4 do check(F.cars[i].position==raw[i]-1,'car '..i..' one place up: '..F.cars[i].position..' (AC '..raw[i]..')') end
 end
 -- Plan d'arrêt publié pour AdvancedIA pendant une course (clé SpotterEngineer.pitplan, contrat v1).
 function T.pitplan_published()

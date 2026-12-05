@@ -524,6 +524,8 @@ local function step(dt)
  if linkChanged then
   jlog(string.format('liaison : %s%s%s',link.state,link.reason~='' and ' ('..link.reason..')' or '',link.remoteRelease~='' and ' · AdvancedIA '..link.remoteRelease or ''))
  end
+ -- Places d'AC sans la voiture de sécurité d'AdvancedIA, avant toute lecture (radio, overlays, bilan).
+ protected(Position.withoutSafetyCar,F,link)
  -- AdvancedIA absent, arrêté ou rechargé, ou app coupée : la référence de la direction de course est oubliée (pas
  -- de comparaison avec l'état d'une autre instance au retour). Gardée en pause (suspendu).
  -- Liaison perdue plus de LINK_GRACE s (1.3.1 : un à-coup du jeu de plus de 2,5 s rendait la liaison « perdue » une

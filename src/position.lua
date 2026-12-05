@@ -3,7 +3,33 @@
 -- consigne de la ligne), le spotter (« Dernier tour ! Tu es P7 » et le conseil, en une seule transmission ; écarts) et
 -- les overlays (voitures devant et derrière).
 local Timing=require('src/timing')
+local Link=require('src/link')
 local M={}
+-- Voiture de sécurité d'AdvancedIA (pont : safety) : AC la classe comme une voiture du plateau, parfois devant le
+-- joueur (« Arrivée P23 sur 22 », course du 3 décembre 2026). Places refaites sans elle à chaque image, juste après la
+-- lecture du pont, avec la même règle qu'AdvancedIA 2.0.7 (placeOf) : elle n'a plus de place (0, inconnue) et c.sc la
+-- marque ; chaque voiture classée derrière elle remonte d'une place. Sans pont : places d'AC telles quelles. Les places
+-- publiées par AdvancedIA (finalPosition, gridPosition, correctedPosition) ne sont jamais retouchées ici.
+local scPos={}
+function M.withoutSafetyCar(F,link)
+ local n=0
+ for i=0,F.count-1 do
+  local c=F.cars[i]
+  local lc=c.valid and Link.car(link,i) or nil
+  c.sc=(lc and lc.safety) and true or false
+  if c.sc then n=n+1; scPos[n]=tonumber(c.position) or 0; c.position=0 end
+ end
+ if n==0 then return end
+ for i=0,F.count-1 do
+  local c=F.cars[i]
+  local p=tonumber(c.position) or 0
+  if c.valid and p>0 then
+   local k=0
+   for j=1,n do if scPos[j]>0 and scPos[j]<p then k=k+1 end end
+   c.position=p-k
+  end
+ end
+end
 -- Départ d'AdvancedIA (tour de formation, grille, feux, extinction, appel du départ lancé) : AC compte le tour de
 -- formation (son lapCount passe à 1 sur la ligne franchie juste après les feux ou le vert ; un départ avorté en ajoute
 -- un). Tours de course faits par une voiture = laps - F.lap0. F.lap0 : passages de ligne du leader pendant le départ ou
