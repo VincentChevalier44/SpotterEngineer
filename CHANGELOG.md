@@ -2,7 +2,7 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
-## Unreleased
+## Beta 2.2.0 — 5 December 2026
 
 ### AILineStudio caution markers
 
@@ -33,7 +33,7 @@ The engineer now compares the car's compounds instead of assuming the fitted one
 
 ### Fixed
 
-- **Positions without the safety car**: AC ranks AdvancedIA's safety car like any car on the grid, sometimes ahead of you. A player saw "Finished P23 of 22" on 3 December. The app now renumbers the places every frame without it, using the same rule as AdvancedIA 2.0.7: each car ranked behind the safety car moves up one place, and the safety car has no place. This fixes "You are P5", the cars ahead and behind, the gap to the leader and the debrief, which never counts the safety car as an overtake either. The places AdvancedIA publishes (grid, finish, corrected) are used as they are.
+- **Positions without the safety car**: AC ranks AdvancedIA's safety car like any car on the grid, sometimes ahead of you. A player saw "Finished P23 of 22" on 3 December. The app now renumbers the places every frame without it, using the same rule as AdvancedIA 2.0.7: each car ranked behind the safety car moves up one place, and the safety car has no place. This fixes "You are P5", the cars ahead and behind, the gap to the leader and the debrief, which never counts the safety car as an overtake either. The places AdvancedIA publishes (grid, finish, corrected) are used as they are: from AdvancedIA Beta 2.0.7.1, they leave the safety car out too.
 
 - **Strategy summary in the settings**: once a "box" is called, it shows the lap of that box, like the Strategy overlay. It no longer shows the optimal lap recalculated beside it.
 

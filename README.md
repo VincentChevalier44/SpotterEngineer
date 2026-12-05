@@ -18,7 +18,7 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
 > **Requires AdvancedIA (Beta 2.0.2 or later) — not a standalone app.**
 > SpotterEngineer reads the race state decided by [AdvancedIA](https://github.com/VincentChevalier44/AdvancedIA) (flags, neutralisations, delta, penalties, pit window, AI sanctions and stops). Without AdvancedIA installed **and** running, it says nothing.
 
-- **Current version:** Beta 2.1.1. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
+- **Current version:** Beta 2.2.0. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
 - **Voices:** French and English.
 - **Interface:** French and English (setting **Language**, which sets the voice and the interface together). French on a first installation.
 - **Author:** Vincent Chevalier / LHK Informatique.
@@ -149,7 +149,7 @@ Until the copy starts, **Cancel** stops everything and the app folder is never t
 
 **Pit plan for AdvancedIA (new in 1.2.0, contract v1).** SpotterEngineer also publishes its pit plan (`ac.store` key `SpotterEngineer.pitplan`): `v=1;lap=<N>;compound=<short name>|-;state=planned|boxnow|done|none;window=<a>-<b>;boxcalls=0|1;stamp=<s>`, 160 characters at most. From AdvancedIA Beta 1.59, its pit overlay follows this plan: a short notice when the window opens, then *box this lap* only on the planned lap.
 - `lap`: the lap in progress when entering the pits (the lap of the engineer's "box", fixed once "box next lap" is said).
-- `compound` (from the next release; `-` before): the compound the plan fits at the next stop, as AC's short name (`ac.getTyresName`, 8 characters at most, `;`, `=` and `,` replaced by `_`), when the plan picks compounds (see [Compounds](#compounds)). Otherwise, and in the `done` and `none` states, it is `-`. AdvancedIA and SuperHUD accepted the value on 16 November 2026: AdvancedIA ignores it, and SuperHUD Beta 2.0.5 shows it next to the planned stop. AdvancedIA's own rules stay the reference for what AC fits: its "same compound planned" warning reads the pit menu, never this value.
+- `compound` (from Beta 2.2.0; `-` before): the compound the plan fits at the next stop, as AC's short name (`ac.getTyresName`, 8 characters at most, `;`, `=` and `,` replaced by `_`), when the plan picks compounds (see [Compounds](#compounds)). Otherwise, and in the `done` and `none` states, it is `-`. AdvancedIA and SuperHUD accepted the value on 16 November 2026: AdvancedIA ignores it, and SuperHUD Beta 2.0.5 shows it next to the planned stop. AdvancedIA's own rules stay the reference for what AC fits: its "same compound planned" warning reads the pit menu, never this value.
 - `state`: `planned` once the plan is ready (never on the estimates of the first laps); `boxnow` on the planned lap from 10 % of the lap, or when a stop under neutralisation is called; `done` after the pit lane, until a next stop is planned; `none` without a ready plan, outside races, or with the engineer or strategy off.
 - `window`: the engineer's pit window; `boxcalls`: whether the "box" calls are said on the radio.
 - `stamp`: simulation time in whole seconds; AdvancedIA treats the plan as frozen when it stops moving for 6 s (paused: neither clock moves) and starts over when it goes back.
@@ -418,7 +418,7 @@ The solution is computed again every lap, at every stop and at the start of a ne
   - minimum time from the rules.
 - **AdvancedIA's rules**: mandatory stops and their window.
 - **Traffic when rejoining**: the position of every car at the moment you would rejoin, computed from their pace and from the AI stops planned by AdvancedIA.
-- **Compounds** (from the next release): every new stint has a length **and** a compound; see [Compounds](#compounds).
+- **Compounds** (from Beta 2.2.0): every new stint has a length **and** a compound; see [Compounds](#compounds).
 
 Shown and called:
 
@@ -439,7 +439,7 @@ On the radio:
 
 ### Compounds
 
-From the next release (setting **Compare compounds**, group **Model**, on by default), the engineer compares the car's compounds instead of assuming the fitted one for every stint.
+From Beta 2.2.0 (setting **Compare compounds**, group **Model**, on by default), the engineer compares the car's compounds instead of assuming the fitted one for every stint.
 
 - **Which compounds**: those of the car, read with AC's names (`ac.getTyresName`, as AdvancedIA does), with their `WEAR_CURVE` and their reference grip (`DX_REF` and `DY_REF`) from `tyres.ini`. Only dry compounds that are allowed (`ac.areTyresLegal`) and have a wear curve are considered, and only when the fitted compound is dry too. On a wet track, the fitted compound stays alone.
 - **Dry, intermediate, wet and hardness**: the same rule as AdvancedIA, shared with its session on 16 November 2026 (`src/compounds.lua`): intermediate for the short name I or INT or a name containing *intermedia*; wet for W or a name containing *wet*, *rain* or *pluie*; hardness from the long name (hyper, ultra, extra soft, super soft, soft, medium, extra hard, super hard, hard), else from the short name, else Pirelli C1 to C6.
@@ -632,7 +632,7 @@ Role switch **Pit strategy** (window, optimal lap, traffic). Group **Model**:
 | Section | Settings (default) |
 |---|---|
 | Current plan (always on) | Shows the plan: pit window, optimal lap, degradation, pit loss, rejoin and duels |
-| Wear and pace (always on) | Compare compounds (on, from the next release), Window width (s) (2.0) [0.5–6], Minimum tyre grip (%) (94) [85–99], Wear vs track (/°C) (0.02) [0–0.06], Prior degradation (s/lap) (0.05) [0–0.5] |
+| Wear and pace (always on) | Compare compounds (on, from Beta 2.2.0), Window width (s) (2.0) [0.5–6], Minimum tyre grip (%) (94) [85–99], Wear vs track (/°C) (0.02) [0–0.06], Prior degradation (s/lap) (0.05) [0–0.5] |
 | Stop and rejoin (always on) | Pit lane loss (s) (22) [8–60], before the first measurement; Out lap (s) (1.5) [0–6]; Rejoin traffic cost (s) (1.5) [0–5]; Stop under neutralisation (on); Loss under neutralisation (×) (0.55) [0.2–1] |
 
 Group **Radio**:

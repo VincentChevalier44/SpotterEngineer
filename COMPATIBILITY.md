@@ -6,6 +6,7 @@ SpotterEngineer is not a standalone app: it works only on top of [AdvancedIA](ht
 
 | SpotterEngineer | AdvancedIA required | Bridge version |
 |---|---|---|
+| Beta 2.2.0 | Beta 2.0.2 or later (tested with Beta 2.0.7.1; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |
 | Beta 2.1.1 | Beta 2.0.2 or later (recognises the new `SpotterEngineer` folder) | v2 |
 | Beta 2.0.0 | Beta 2.0.0 or later | v2 |
 | 1.3.8 | Beta 1.46 or later (flying lap call: Beta 1.51; formation lap and rolling start: Beta 1.60; two-stage blue flag and tyre crossover: Beta 1.61) | v1 |
@@ -33,7 +34,8 @@ The required AdvancedIA version is also written in SpotterEngineer's `manifest.i
 | Beta 1.51 | *"Car on a flying lap behind, let it through."* in practice and qualifying (`fastCar`). |
 | Beta 1.59 | Real values for spin, wrong way and off track on every car (they were always off before); AdvancedIA reads SpotterEngineer's pit plan. SpotterEngineer 1.3.3 or later recommended (no "wrong way" call while reversing). |
 | Beta 1.61 | Blue flag in two stages and faster class (setting *Nuanced lapped cars and classes*, key `AdvancedIA.traffic`), tyre crossover announced ahead of time (setting *Live weather*, key `AdvancedIA.weather`). Used by SpotterEngineer 1.3.5 or later; both settings are off by default. |
-| Beta 2.0.3 | Key `AdvancedIA.tyres` (contract v1: `v=1;rule=0\|1;used=<short>,<short>\|-;stamp=<s>`): whether the F1 two-dry-compounds rule applies to the player, and the dry compounds already run. Used by SpotterEngineer from the next release (compound strategy); with an older AdvancedIA, SpotterEngineer falls back on AdvancedIA's compound notices and on the compounds it saw you drive. Not a bridge change: bridge v2 is unchanged. |
+| Beta 2.0.3 | Key `AdvancedIA.tyres` (contract v1: `v=1;rule=0\|1;used=<short>,<short>\|-;stamp=<s>`): whether the F1 two-dry-compounds rule applies to the player, and the dry compounds already run. Used by SpotterEngineer from Beta 2.2.0 (compound strategy); with an older AdvancedIA, SpotterEngineer falls back on AdvancedIA's compound notices and on the compounds it saw you drive. Not a bridge change: bridge v2 is unchanged. |
+| Beta 2.0.7.1 | Grid, finish and corrected places (`gridPosition`, `finalPosition`, `correctedPosition`) without the Safety Car when AC ranks it ahead of the player; the POS banner too. SpotterEngineer Beta 2.2.0 renumbers its live places the same way and reads these published places as they are. Not a bridge change. |
 | Beta 1.60 | Formation lap and rolling start (option *Race start*), contact penalties, wrong way judged on the car's heading; AdvancedIA shows SpotterEngineer's undercut / overcut verdict. **SpotterEngineer 1.3.4 or later is needed for the formation lap and the rolling start.** |
 
 **Folder.** SpotterEngineer looks for `apps/lua/AdvancedIA/manifest.ini` first, then the old `apps/lua/ACAdvancedIA/manifest.ini` for installations not yet migrated. Only the manifest counts: an empty old folder is ignored. AdvancedIA, for its part, only opens the bridge when `apps/lua/SpotterEngineer/manifest.ini` exists, so the SpotterEngineer folder name must be exactly `SpotterEngineer`.
