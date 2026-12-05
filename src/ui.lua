@@ -317,11 +317,13 @@ local function summaryLines(app,t,plan,o,mark)
  local m=summary
  local fs=Engineer.fuelStatus(app.engineer,app.F,app.cfg)
  local w1,w2=plan.window and plan.window[1] or false,plan.window and plan.window[2] or false
+ -- Arrêt engagé : tour du « box » dit à la radio, comme l'overlay Stratégie (jamais l'optimum recalculé à côté).
+ local opt=t.boxLap or plan.optimal or false
  local a,b,l,d=round(plan.degNow or 0,2),round(plan.degAtStop or 0,2),round(t.loss or 0,1),fs and round(fs.delta,1) or false
- if m.lang~=L.lang or m.opt~=(plan.optimal or false) or m.w1~=w1 or m.w2~=w2 or m.stops~=plan.stops then
-  m.lang=L.lang; m.opt=plan.optimal or false; m.w1=w1; m.w2=w2; m.stops=plan.stops; m.a=nil
-  if plan.optimal and w1 then
-   m.line1=string.format('%s %s'..SEP..'%s T%d'..SEP..'%s %d',o.window,U.lapRange(w1,w2),o.optimal,plan.optimal,o.stops,plan.stops)
+ if m.lang~=L.lang or m.opt~=opt or m.w1~=w1 or m.w2~=w2 or m.stops~=plan.stops then
+  m.lang=L.lang; m.opt=opt; m.w1=w1; m.w2=w2; m.stops=plan.stops; m.a=nil
+  if opt and w1 then
+   m.line1=string.format('%s %s'..SEP..'%s T%d'..SEP..'%s %d',o.window,U.lapRange(w1,w2),o.optimal,opt,o.stops,plan.stops)
   else m.line1=o.noStop end
  end
  if m.a~=a or m.b~=b or m.l~=l or m.d~=d or m.lang2~=L.lang then

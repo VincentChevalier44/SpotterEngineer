@@ -435,7 +435,9 @@ function T.ai_mistake_during_stop_not_said_later()
 end
 -- Identifiants et numéros de clips uniques (un doublon remplacerait l'autre clip en silence).
 function T.clip_ids_unique()
- local src=io.open('src/catalog.lua','r'); local text=src:read('*a'); src:close()
+ -- Source du catalogue lue par le chemin du module (jamais relatif au dossier courant : test lancé d'ailleurs).
+ local path=package.searchpath and package.searchpath('src.catalog',package.path) or 'src/catalog.lua'
+ local src=assert(io.open(path,'r')); local text=src:read('*a'); src:close()
  local seen,num,dup={}, {}, {}
  for id,n in text:gmatch("%s{'([%w_]+)',(%d+),") do
   if seen[id] then dup[#dup+1]=id end; seen[id]=true

@@ -255,8 +255,6 @@ local function defect(t,ov,c,warm)
  return nil
 end
 local LIFE={'tyreL1','tyreL2','tyreL3','tyreL4'}
--- Hauteur du dernier dessin des overlays à contenu variable (cadre dessiné avant le contenu).
-local heights={}
 local IMO={'tyreS1','tyreS2','tyreS3','tyreS4'}
 -- km virtuels sans décimale à partir de 100 km (case de pneu : jamais sur les températures à gauche).
 local TYRE_KM0={'tyreKi1','tyreKi2','tyreKi3','tyreKi4'}
@@ -378,19 +376,31 @@ end
 -- Stratégie : fenêtre, tour optimal, dégradation, ressortie, duels, coût selon le tour d'arrêt.
 -- Stratégie d'une autre voiture (caméra) : le plan qu'AdvancedIA publie pour elle au pont (arrêts prévus et faits,
 -- prochain arrêt, raison, limite, panne, appel aux stands, relais), jamais celui de votre ingénieur.
+-- Hauteur du volet de la voiture regardée, calculée avant le dessin à partir des mêmes lignes (le fond suit le contenu
+-- de cette image, jamais celui de l'image d'avant) : sans plan, abandon, sinon bandeau d'appel, quatre lignes fixes,
+-- sanction et panne.
+local function otherHeight(t0,lc)
+ if not lc then return t0+30 end
+ if lc.retired then return t0+2+34 end
+ local y=t0+2+((lc.called or lc.boxed) and 30 or 0)+20+24+20+20
+ if (lc.lastReason or 0)>0 then y=y+20 end
+ if (Layout.failures[lc.failure or 0] or '')~='' then y=y+20 end
+ return y+8
+end
+M.otherHeight=otherHeight
 local function otherStrategy(app,f,o,sub)
  local ov=L.t.ov; local c=W.colors()
  local t0=top(app,o); local car=sub.car
  local lc=Link.car(app.link,sub.index)
- local h=heights.other or t0+150
+ local h=otherHeight(t0,lc)
  frameBox(app,o,f,h,car and car.name or '',ov.aiPlan,ov.camera)
  local y=t0+2
- if not lc then W.text(ov.noPlan,12,y+2,12,c.muted); h=t0+30; heights.other=h; return h end
+ if not lc then W.text(ov.noPlan,12,y+2,12,c.muted); return h end
  -- Pont v2 (AdvancedIA 1.64) : IA abandonnée (dépannée, garée jusqu'à la fin) : seulement l'abandon.
  if lc.retired then
   W.rect(10,y-2,f.w-20,26,c.block)
   local tw=W.width(ov.retired,18,'display'); W.text(ov.retired,(f.w-tw)/2,y,18,c.danger,'display')
-  h=y+34; heights.other=h; return h
+  return h
  end
  if lc.called or lc.boxed then
   W.rect(10,y-2,f.w-20,26,c.block)
@@ -435,7 +445,8 @@ local function otherStrategy(app,f,o,sub)
   W.text(ov.failures[failure] or failure,110,y,12,lc.critical and c.danger or c.warn,'cond')
   y=y+20
  end
- h=y+8; heights.other=h
+ -- Garde-fou des tests : écart entre le contenu dessiné et la hauteur calculée d'avance (0 attendu).
+ M.otherMismatch=y+8-h
  return h
 end
 -- Frise de la course (votre plan) : tours faits, fenêtre, tour d'arrêt prévu, tour en cours, arrivée.

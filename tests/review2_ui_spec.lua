@@ -183,6 +183,20 @@ function T.plan_summary_matches_strategy_overlay()
  end
  L.set('FR')
 end
+-- Arrêt engagé (« box » dit à la radio) : le résumé montre son tour, comme l'overlay Stratégie, jamais l'optimum
+-- recalculé à côté.
+function T.plan_summary_shows_engaged_box_lap()
+ local UI=require('src/ui')
+ local app=strategyApp()
+ local t=app.engineer.strategist
+ local opt=t.plan.optimal
+ local line1=UI.planLines(app)
+ check(line1:find('T'..opt,1,true),'optimum without a box: '..line1)
+ t.boxLap=opt+2
+ line1=UI.planLines(app)
+ check(line1:find('T'..(opt+2),1,true),'engaged box lap shown: '..line1)
+ t.boxLap=false
+end
 -- 9. Bornes des curseurs X et Y : l'écran moins la taille de l'overlay.
 function T.overlay_size_for_slider_bounds()
  local w,h=O.size('strategy',{strategyScale=2})

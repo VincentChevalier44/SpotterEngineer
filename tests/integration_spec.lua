@@ -484,7 +484,15 @@ function T.overlays_follow_the_camera_car()
  check(texted('PLAN ADVANCEDIA'),'watched car: the plan AdvancedIA publishes for it')
  check(not texted('COÛT SELON LE TOUR'),'watched car: never the player\'s cost chart')
  -- Pont v2 : dernière sanction, puis abandon (champs lus tels que publiés par AdvancedIA).
- local lc=app.link.cars[2]; lc.lastReason=5; hud()
+ -- Hauteur du volet calculée avant le dessin : jamais celle de l'image d'avant (bandeau d'appel, sanction, panne).
+ local Overlays=require('src/overlays')
+ check(Overlays.otherMismatch==0,'watched car panel height matches its content: '..tostring(Overlays.otherMismatch))
+ local lc=app.link.cars[2]
+ lc.called=true; lc.failure=1; hud()
+ check(Overlays.otherMismatch==0,'height with the call banner and a failure: '..tostring(Overlays.otherMismatch))
+ lc.called=false; lc.failure=0
+ lc.lastReason=5; hud()
+ check(Overlays.otherMismatch==0,'height with a penalty line: '..tostring(Overlays.otherMismatch))
  check(texted('SANCTION') and texted('contact'),'watched car: its last penalty and reason')
  lc.lastReason=42; hud(); check(texted('autre'),'unknown reason code: other')
  lc.retired=true; hud()
