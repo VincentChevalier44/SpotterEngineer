@@ -18,7 +18,7 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
 > **Requires AdvancedIA (Beta 2.0.2 or later) — not a standalone app.**
 > SpotterEngineer reads the race state decided by [AdvancedIA](https://github.com/VincentChevalier44/AdvancedIA) (flags, neutralisations, delta, penalties, pit window, AI sanctions and stops). Without AdvancedIA installed **and** running, it says nothing.
 
-- **Current version:** Beta 2.2.1. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
+- **Current version:** Beta 2.2.2. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
 - **Voices:** French and English.
 - **Interface:** French and English (setting **Language**, which sets the voice and the interface together). French on a first installation.
 - **Author:** Vincent Chevalier / LHK Informatique.
@@ -261,7 +261,7 @@ The interface follows the **Racing 26** theme of the other apps (SetupLab, Advan
 The window is organised like AdvancedIA's:
 
 - **Header**: logo, name, version, current desktop, link state, **Radio muted** chip, language and the master switch.
-- **Tabs at the top**: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays**, **Diagnostics**, **WHK Racing**. An orange dot marks a role that is switched off.
+- **Tabs at the top**: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays**, **Diagnostics**. An orange dot marks a role that is switched off.
 - **Left column** (every tab except Home and Diagnostics): at the top, the role switch (spotter, engineer, strategy) and the number of active sections; below, the sections in groups. Each section has its switch and the number of its changed settings.
 - **Right pane**: the chosen section, with its title, its **On** or **Off** chip (and the desktop, for the overlays), its switch, its description, **Reset** when a setting there is changed, then its settings.
 - **A section switched off** says nothing of what it covers, but the choices made inside it are kept. Its settings stay visible, dimmed and editable, and come back as they were when you switch it on again.
@@ -279,9 +279,8 @@ The window is organised like AdvancedIA's:
 
 The sections that are always on have nothing to switch off: they set a calculation (the plan is always computed, the Strategy overlay needs it), volumes or the language, or they show a state. Switching **Strategy calls** off silences the "box", the undercut, the overcut and the car ahead pitting, but the Strategy overlay keeps the plan and the duels.
 
-- **Home**: the link, the **Spotter**, **Engineer**, **Strategy** and **Overlays** tiles (each one switches its role on or off), the voice clips found and the **Test the voice** buttons.
+- **Home**: the link, the **Spotter**, **Engineer**, **Strategy** and **Overlays** tiles (each one switches its role on or off), the voice clips found and the **Test the voice** buttons. At the very bottom, the **WHK Racing** section shared by the WHK Racing apps (from Beta 2.2.2; a tab of its own in Beta 2.2.1): the apps are free, two links to the WHK Racing Patreon page (*Support WHK Racing on Patreon*, *Join for free · Follow development*), and tiles opening the Overtake pages of AdvancedIA and SetupLab. Nothing opens by itself: the links open in the system browser only when clicked.
 - **Diagnostics**: the **UPDATE** block, then state, bridge, errors, strategy model, desktop, settings, and **Reset all settings (overlays: this desktop)**, confirmed by a second click; the overlays of the other desktops are kept.
-- **WHK Racing** (from Beta 2.2.1): the section shared by the WHK Racing apps: the apps are free, two links to the WHK Racing Patreon page (*Support WHK Racing on Patreon*, *Join for free · Follow development*), and tiles opening the Overtake pages of AdvancedIA and SetupLab. Nothing opens by itself: the links open in the system browser only when clicked.
 
 ### Overlays
 
@@ -562,7 +561,7 @@ When AILineStudio is installed (`apps/lua/AILineStudio`), the spotter calls the 
 
 ## Settings overview
 
-The settings window has eight tabs: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays**, **Diagnostics** and **WHK Racing** (see [The settings window](#the-settings-window)). Each role tab has its role switch at the top of the left column, then its sections in groups.
+The settings window has seven tabs: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays** and **Diagnostics** (see [The settings window](#the-settings-window)). Each role tab has its role switch at the top of the left column, then its sections in groups.
 
 ### Settings reference
 

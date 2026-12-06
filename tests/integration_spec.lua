@@ -1319,22 +1319,25 @@ function T.radio_budget_with_markers()
  check(#twice==0,'markers said twice: '..table.concat(twice,', '))
  check(count>=8,'markers spread over the laps, not dropped: '..count)
 end
--- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : dernier onglet, jamais choisi par l'app ; Patreon
--- par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette app sans lien ; trois
--- tuiles, aucune app non publiée nommée ; logo dessiné ; liens https seulement (Port.openURL).
+-- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : tout en bas de l'Accueil (Beta 2.2.2), plus
+-- d'onglet ; Patreon par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette
+-- app sans lien ; trois tuiles, aucune app non publiée nommée ; logo dessiné ; liens https seulement (Port.openURL).
 function T.whk_section_links()
  H.extraFiles={[H.appsDir..'/SpotterEngineer/whk_logo.png']='png'}
  race(true,10,false)
  H.extraFiles=nil
  local app=SPE_TEST.app
  local Config=require('src/config'); local UI=require('src/ui'); local Port=require('src/port')
- check(Config.tabs[#Config.tabs]=='whk','last tab')
+ for _,tab in ipairs(Config.tabs) do check(tab~='whk','no WHK Racing tab') end
  check(app.openURL==Port.openURL,'links go through Port.openURL')
  H.space=vec2(860,640); script.SPE__MAIN()
- check(app.view.tab~='whk','never opened by the app')
  local opened={}
  app.openURL=function(url) opened[#opened+1]=url end
- app.view.tab='whk'
+ app.view.tab='diag'
+ H.texts={}; H.images=0; script.SPE__MAIN()
+ check(not texted('Nos applications gratuites'),'only on the Home tab')
+ app.view.tab='home'
+ H.space=vec2(860,4200)
  H.texts={}; H.images=0; script.SPE__MAIN()
  check(texted('WHK RACING') and texted('Nos applications gratuites vous plaisent ?') and texted('SOUTENIR WHK RACING SUR PATREON')
   and texted('CETTE APP') and not texted('SuperHUD'),'French content, published apps only')

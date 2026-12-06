@@ -4,7 +4,8 @@ les opérations de dessin (rectangles, lignes, textes, images) sont enregistrée
 polices livrées, les largeurs de texte étant mesurées par ces mêmes polices.
 Rien n'est écrit dans le dossier de l'app (CSP la recharge en jeu dès qu'un de ses fichiers change) : aperçus dans le
 dossier temporaire par défaut, pas de bytecode Python.
-Usage : python tools/apercu_ui.py [dossier de sortie]"""
+Usage : python tools/apercu_ui.py [dossier de sortie]
+(APERCU_HAUTEUR=1400 : fenêtre de réglages plus haute, pour voir le bas des pages qui défilent ; 640 par défaut)"""
 from pathlib import Path
 import sys
 import tempfile
@@ -15,6 +16,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(APP / 'tests'))
 import run  # noqa: E402
 
+HAUTEUR = int(__import__('os').environ.get('APERCU_HAUTEUR', '640'))
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.gettempdir()) / 'SpotterEngineer_apercus'
 FONTS = {
     ('Barlow', 'Regular', ''): 'barlow/Barlow-Regular.ttf', ('Barlow', 'SemiBold', ''): 'barlow/Barlow-SemiBold.ttf',
@@ -112,10 +114,10 @@ def main():
                 app.view.tab = tab
                 if sid:
                     app.view.section[tab] = sid
-                lua.execute("HOST.ops={}; HOST.space=vec2(860,640)")
+                lua.execute(f"HOST.ops={{}}; HOST.space=vec2(860,{HAUTEUR})")
                 lua.execute("script.SPE__MAIN()")
                 name = f'reglages_{lang}_{tab}' + (f'_{sid}' if sid else '')
-                render(host.ops, 860, 640, OUT / f'{name}.png')
+                render(host.ops, 860, HAUTEUR, OUT / f'{name}.png')
         app.has.superhud = has['superhud']
         app.has.setuplab = has['setuplab']
         lua.execute("HOST.ops={}; HOST.windowIds={}")

@@ -2,6 +2,13 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Beta 2.2.2 — 6 December 2026
+
+### WHK Racing section on the Home tab
+
+- The **WHK Racing** section moves to the very bottom of the **Home** tab, full width, after the voice clips. The **WHK Racing** tab of Beta 2.2.1 is gone: the settings window has seven tabs again.
+- Same content and same rules: two links to the WHK Racing Patreon page, tiles opening the Overtake pages of AdvancedIA and SetupLab, nothing that opens by itself.
+
 ## Beta 2.2.1 — 6 December 2026
 
 ### WHK Racing tab

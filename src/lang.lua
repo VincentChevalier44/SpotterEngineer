@@ -4,7 +4,7 @@ local L={lang='FR'}
 local T={
  FR={
   appTitle='Spotter · Ingénieur',
-  nav={home='Accueil',spotter='Spotter',engineer='Ingénieur',strategy='Stratégie',radio='Radio et voix',overlays='Overlays',diag='Diagnostic',whk='WHK Racing'},
+  nav={home='Accueil',spotter='Spotter',engineer='Ingénieur',strategy='Stratégie',radio='Radio et voix',overlays='Overlays',diag='Diagnostic'},
   link={absent='AdvancedIA absent',nobridge='AdvancedIA sans pont',waiting='En attente d\'AdvancedIA',closed='AdvancedIA arrêté',
    version='Version du pont différente',suspended='AdvancedIA suspendu',connected='Connecté à AdvancedIA'},
   linkWhy={absent='Installez AdvancedIA (apps/lua/AdvancedIA) : SpotterEngineer travaille uniquement avec lui.',
@@ -180,7 +180,7 @@ local T={
  },
  EN={
   appTitle='Spotter · Engineer',
-  nav={home='Home',spotter='Spotter',engineer='Engineer',strategy='Strategy',radio='Radio & voice',overlays='Overlays',diag='Diagnostics',whk='WHK Racing'},
+  nav={home='Home',spotter='Spotter',engineer='Engineer',strategy='Strategy',radio='Radio & voice',overlays='Overlays',diag='Diagnostics'},
   link={absent='AdvancedIA missing',nobridge='AdvancedIA without bridge',waiting='Waiting for AdvancedIA',closed='AdvancedIA stopped',
    version='Different bridge version',suspended='AdvancedIA suspended',connected='Connected to AdvancedIA'},
   linkWhy={absent='Install AdvancedIA (apps/lua/AdvancedIA): SpotterEngineer only works with it.',
