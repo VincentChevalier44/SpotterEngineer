@@ -2,6 +2,16 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Unreleased
+
+### WHK Racing tab
+
+A new last tab of the settings window, **WHK Racing**, the same section as in the other WHK Racing apps, in SpotterEngineer's colours:
+
+- The WHK Racing logo and motto, a short word on the apps being free, and two links to the WHK Racing Patreon page (*Support WHK Racing on Patreon*, *Join for free · Follow development*).
+- *Discover our other applications*: AdvancedIA and SetupLab, each tile opening the app's Overtake page; SpotterEngineer's own tile is marked *This app*.
+- Nothing opens by itself: no reminder, no pop-up, nothing in the overlays or while driving. Links open in the system browser only when clicked (https only).
+
 ## Beta 2.2.0 — 5 December 2026
 
 ### AILineStudio caution markers

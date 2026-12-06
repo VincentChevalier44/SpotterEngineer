@@ -58,7 +58,8 @@ for k=1,#M.schema do M.index[M.schema[k][1]]=M.schema[k] end
 -- gate : section d'annonces seulement ; coupée, ses options booléennes valent « non » pour le spotter, l'ingénieur et
 -- la stratégie (vue effective, M.effective), sans changer les choix enregistrés. Une seule table, lue par l'interface
 -- et par la vue effective : ce qui est montré coupé est ce qui se tait.
-M.tabs={'home','spotter','engineer','strategy','radio','overlays','diag'}
+-- whk : section WHK Racing (soutien Patreon, autres apps WHK Racing), sans réglage, en dernier.
+M.tabs={'home','spotter','engineer','strategy','radio','overlays','diag','whk'}
 M.roles={spotter='spotterOn',engineer='engineerOn',strategy='strategyOn'}
 M.sections={
  spotter={

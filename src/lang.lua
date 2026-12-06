@@ -4,7 +4,7 @@ local L={lang='FR'}
 local T={
  FR={
   appTitle='Spotter · Ingénieur',
-  nav={home='Accueil',spotter='Spotter',engineer='Ingénieur',strategy='Stratégie',radio='Radio et voix',overlays='Overlays',diag='Diagnostic'},
+  nav={home='Accueil',spotter='Spotter',engineer='Ingénieur',strategy='Stratégie',radio='Radio et voix',overlays='Overlays',diag='Diagnostic',whk='WHK Racing'},
   link={absent='AdvancedIA absent',nobridge='AdvancedIA sans pont',waiting='En attente d\'AdvancedIA',closed='AdvancedIA arrêté',
    version='Version du pont différente',suspended='AdvancedIA suspendu',connected='Connecté à AdvancedIA'},
   linkWhy={absent='Installez AdvancedIA (apps/lua/AdvancedIA) : SpotterEngineer travaille uniquement avec lui.',
@@ -167,6 +167,11 @@ local T={
     aaiOld='Mettez d\'abord AdvancedIA à jour : la %s attend un pont plus récent (AdvancedIA %s ou plus).',
     aaiNewer='AdvancedIA installé publie un pont plus récent que celui de la %s : attendez une version de SpotterEngineer qui le connaît.',
     aaiMissing='AdvancedIA introuvable : SpotterEngineer ne fonctionne qu\'avec lui. Installez AdvancedIA, puis réessayez.'}},
+  -- Section WHK Racing (texte commun aux apps WHK Racing, demande du pilote du 06/12/2026).
+  whk={tagline='Conçu par un pilote virtuel, pour les pilotes virtuels.',question='Nos applications gratuites vous plaisent ?',
+   body="Toutes les applications WHK Racing sont gratuites et le resteront. Aidez-nous à continuer de les développer, de les améliorer et d'accompagner vos courses.",
+   support='Soutenir WHK Racing sur Patreon',follow='Rejoindre gratuitement · Suivre le développement',
+   others='Découvrez nos autres applications',thisApp='Cette app',soon='Lien bientôt disponible.'},
   diag={title='Diagnostic',state='État',beat='Battement',release='Version',session='Session',player='Joueur',
    panel='Panneau',cost='Calcul',model='Modèle',radio='Radio',bridge='Pont',errors='Erreurs',duck='Son voiture',fonts='Polices',settings='Réglages',desktop='Bureau',
    sessionFmt='%d · type %d · profil %s',playerFmt='%d · %d voitures',
@@ -175,7 +180,7 @@ local T={
  },
  EN={
   appTitle='Spotter · Engineer',
-  nav={home='Home',spotter='Spotter',engineer='Engineer',strategy='Strategy',radio='Radio & voice',overlays='Overlays',diag='Diagnostics'},
+  nav={home='Home',spotter='Spotter',engineer='Engineer',strategy='Strategy',radio='Radio & voice',overlays='Overlays',diag='Diagnostics',whk='WHK Racing'},
   link={absent='AdvancedIA missing',nobridge='AdvancedIA without bridge',waiting='Waiting for AdvancedIA',closed='AdvancedIA stopped',
    version='Different bridge version',suspended='AdvancedIA suspended',connected='Connected to AdvancedIA'},
   linkWhy={absent='Install AdvancedIA (apps/lua/AdvancedIA): SpotterEngineer only works with it.',
@@ -335,6 +340,11 @@ local T={
     aaiOld='Update AdvancedIA first: %s expects a newer bridge (AdvancedIA %s or later).',
     aaiNewer='The installed AdvancedIA publishes a newer bridge than %s knows: wait for a SpotterEngineer version that supports it.',
     aaiMissing='AdvancedIA not found: SpotterEngineer only works with it. Install AdvancedIA, then try again.'}},
+  -- WHK Racing section (text shared by the WHK Racing apps).
+  whk={tagline='Built by a sim racer, for sim racers.',question='Enjoying our free apps?',
+   body='All WHK Racing applications are free and always will be. Help us keep developing, improving and supporting your racing experience.',
+   support='Support WHK Racing on Patreon',follow='Join for free · Follow development',
+   others='Discover our other applications',thisApp='This app',soon='Link coming soon.'},
   diag={title='Diagnostics',state='State',beat='Heartbeat',release='Release',session='Session',player='Player',
    panel='Panel',cost='Solve',model='Model',radio='Radio',bridge='Bridge',errors='Errors',duck='Car sound',fonts='Fonts',settings='Settings',desktop='Desktop',
    sessionFmt='%d · type %d · profile %s',playerFmt='%d · %d cars',

@@ -90,7 +90,7 @@ function ui.transparentWindow(id,pos,size,noPadding,inputs,content)
 end
 H.windowIds={}
 function ui.drawImage(path,p1,p2) assert(type(path)=='string','image path'); assert(p2.x>p1.x and p2.y>p1.y,'image box'); H.images=(H.images or 0)+1; H.draws=H.draws+1
- rec({kind='image',path=H.realIcon or path,x1=p1.x+H.ox,y1=p1.y+H.oy,x2=p2.x+H.ox,y2=p2.y+H.oy}) end
+ rec({kind='image',path=(H.realIcon and path:find('icon_v2',1,true)) and H.realIcon or path,x1=p1.x+H.ox,y1=p1.y+H.oy,x2=p2.x+H.ox,y2=p2.y+H.oy}) end
 function ui.pushStyleColor() end
 function ui.popStyleColor() end
 -- ac

@@ -1319,4 +1319,46 @@ function T.radio_budget_with_markers()
  check(#twice==0,'markers said twice: '..table.concat(twice,', '))
  check(count>=8,'markers spread over the laps, not dropped: '..count)
 end
+-- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : dernier onglet, jamais choisi par l'app ; Patreon
+-- par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette app sans lien ; trois
+-- tuiles, aucune app non publiée nommée ; logo dessiné ; liens https seulement (Port.openURL).
+function T.whk_section_links()
+ H.extraFiles={[H.appsDir..'/SpotterEngineer/whk_logo.png']='png'}
+ race(true,10,false)
+ H.extraFiles=nil
+ local app=SPE_TEST.app
+ local Config=require('src/config'); local UI=require('src/ui'); local Port=require('src/port')
+ check(Config.tabs[#Config.tabs]=='whk','last tab')
+ check(app.openURL==Port.openURL,'links go through Port.openURL')
+ H.space=vec2(860,640); script.SPE__MAIN()
+ check(app.view.tab~='whk','never opened by the app')
+ local opened={}
+ app.openURL=function(url) opened[#opened+1]=url end
+ app.view.tab='whk'
+ H.texts={}; H.images=0; script.SPE__MAIN()
+ check(texted('WHK RACING') and texted('Nos applications gratuites vous plaisent ?') and texted('SOUTENIR WHK RACING SUR PATREON')
+  and texted('CETTE APP') and not texted('SuperHUD'),'French content, published apps only')
+ check(H.images==2,'app logo and WHK Racing logo drawn: '..tostring(H.images))
+ check(#opened==0,'nothing opened without a click')
+ for _,id in ipairs({'whk_patreon','whk_follow'}) do H.clickId='##spe_'..id; script.SPE__MAIN(); H.clickId=nil end
+ check(#opened==2 and opened[1]=='https://www.patreon.com/cw/WHKRacing' and opened[2]==opened[1],'both buttons open Patreon')
+ H.clickId='##spe_whk_app_AdvancedIA'; script.SPE__MAIN(); H.clickId=nil
+ check(opened[3]=='https://www.overtake.gg/downloads/88581/','AdvancedIA tile opens its Overtake page')
+ H.clickId='##spe_whk_app_SetupLab'; script.SPE__MAIN(); H.clickId=nil
+ check(opened[4]=='https://www.overtake.gg/downloads/87820/','SetupLab tile opens its Overtake page')
+ H.clickId='##spe_whk_app_SpotterEngineer'; script.SPE__MAIN(); H.clickId=nil
+ check(#opened==4,'this app opens nothing')
+ check(#UI.whkApps==3,'three tiles')
+ for _,a in ipairs(UI.whkApps) do check(a[2]==false or a[2]=='self' or a[2]:match('^https://www%.overtake%.gg/downloads/%d+/$')~=nil,'Overtake address: '..a[1]) end
+ app.set('language','EN'); H.texts={}; script.SPE__MAIN()
+ check(texted('Enjoying our free apps?') and texted('SUPPORT WHK RACING ON PATREON') and texted('THIS APP'),'English content')
+ app.set('language','FR')
+ local got
+ os.openURL=function(url) got=url end
+ check(Port.openURL('https://www.patreon.com/cw/WHKRacing')==true and got=='https://www.patreon.com/cw/WHKRacing','opens https')
+ got=nil
+ check(Port.openURL('http://example.com/')==false and Port.openURL(nil)==false and got==nil,'refuses anything but https')
+ os.openURL=nil
+ check(Port.openURL('https://www.patreon.com/cw/WHKRacing')==false,'no browser: nothing, no error')
+end
 return T

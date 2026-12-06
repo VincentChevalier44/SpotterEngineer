@@ -341,7 +341,8 @@ local function buttonStyle(style,active,hover,pressed)
  return pressed and s[3] or hover and s[2] or s[1],s[4],s[5]
 end
 -- Bouton en parallélogramme (.b) : libellé condensé extra-gras italique en capitales, réduit s'il est trop long.
--- icon (Beta 1.38, facultatif) : 'warn', triangle d'alerte devant le libellé (bouton PANIQUE de la maquette).
+-- icon (Beta 1.38, facultatif) : 'warn', triangle d'alerte devant le libellé (bouton PANIQUE de la maquette) ;
+-- 'heart', cœur plein (section WHK Racing : les polices de l'app n'ont pas le caractère ♥).
 function W.button(id,label,x,y,w,h,active,tip,style,icon)
  local clicked,hover,pressed,right=W.hit(id,x,y,w,h)
  if style=='disabled' then clicked=false end
@@ -356,8 +357,12 @@ function W.button(id,label,x,y,w,h,active,tip,style,icon)
  local tx=x+(w-tw-iw)/2+iw
  if icon then
   local ix,iy=tx-iw,y+(h-12)/2
+  if icon=='heart' then
+   W.circle(ix+3.4,iy+3.6,3.3,ink); W.circle(ix+9.6,iy+3.6,3.3,ink); W.tri(ix+0.3,iy+4.8,ix+12.7,iy+4.8,ix+6.5,iy+11.4,ink)
+  else
   W.line(ix+6,iy+1.2,ix+11,iy+10.4,ink,1.6); W.line(ix+11,iy+10.4,ix+1,iy+10.4,ink,1.6); W.line(ix+1,iy+10.4,ix+6,iy+1.2,ink,1.6)
   W.line(ix+6,iy+5,ix+6,iy+7.6,ink,1.6)
+  end
  end
  W.text(fitted(text,w-18-iw,size,'display'),tx,y+(h-size*1.2)/2,size,ink,'display')
  W.help(tip,x,y,w,h,5)

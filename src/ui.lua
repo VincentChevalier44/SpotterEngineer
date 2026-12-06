@@ -436,6 +436,68 @@ local function diag(app,x,y,w)
  end
  return y+40
 end
+-- Section WHK Racing (standard commun aux quatre apps WHK Racing, demande du pilote du 06/12/2026) : soutien Patreon
+-- et autres apps, aux couleurs de l'app. Un seul endroit, cet onglet : jamais ouvert seul, aucun rappel, rien en
+-- conduite ni en surimpression. Liens ouverts par app.openURL (Port.openURL : https seulement).
+M.whkPatreon='https://www.patreon.com/cw/WHKRacing'
+-- Page Overtake de chaque app publiée (trois tuiles, décision du pilote : seules les apps publiées sont nommées) ;
+-- 'self' : cette app (sans lien) ; false : adresse pas encore confirmée (tuile sans lien).
+M.whkApps={{'AdvancedIA','https://www.overtake.gg/downloads/88581/'},{'SetupLab','https://www.overtake.gg/downloads/87820/'},
+ {'SpotterEngineer','self'}}
+local function open(app,url) if app.openURL then app.openURL(url) end end
+-- Petit drapeau d'une tuile (mât et toile) à la couleur d'accent.
+local function flag(x,y,col)
+ W.line(x+1,y,x+1,y+14,col,1.6)
+ W.quad(x+1,y,x+11,y+1.5,x+11,y+7.5,x+1,y+6.5,col)
+end
+local function whk(app,x,y,w)
+ local c=W.colors(); local K=L.t.whk
+ local cw=math.min(w,640); local cx=x+math.floor((w-cw)/2); local pad=22; local iw=cw-2*pad
+ local body=W.lines(K.body,iw,13,'body')
+ local tileH,gap=50,10
+ local cols=math.min(3,#M.whkApps); local rows=math.ceil(#M.whkApps/cols)
+ local h=pad+72+18+1+16+26+#body*13*1.35+16+40+10+34+20+16+rows*tileH+(rows-1)*gap+pad
+ W.panel(cx,y,cw,h,c.panel,12)
+ local ty=y+pad
+ -- Logo et titre : « WHK RACING » à la couleur d'accent de l'app, la devise dessous.
+ local lx=cx+pad
+ if app.whkLogo and (type(ui.drawImage)=='function' or type(ui.drawImage)=='cdata') then
+  if pcall(ui.drawImage,app.whkLogo,W.point(cx+pad,ty),W.point(cx+pad+72,ty+72)) then lx=cx+pad+86 end
+ end
+ W.text('WHK RACING',lx,ty+12,28,c.cyan,'display')
+ W.cell(K.tagline,lx,ty+48,cx+cw-pad-lx,13,c.soft,'body')
+ ty=ty+72+18
+ W.rect(cx+pad,ty,iw,1,c.rule); ty=ty+1+16
+ W.text(K.question,cx+pad,ty,16,c.text,'sb'); ty=ty+26
+ for i,line in ipairs(body) do W.text(line,cx+pad,ty+(i-1)*13*1.35,13,c.body,'body') end
+ ty=ty+#body*13*1.35+16
+ if W.button('whk_patreon',K.support,cx+pad,ty,iw,40,true,M.whkPatreon,'primary','heart') then open(app,M.whkPatreon) end
+ ty=ty+40+10
+ if W.button('whk_follow',K.follow,cx+pad,ty,iw,34,false,M.whkPatreon,'outline') then open(app,M.whkPatreon) end
+ ty=ty+34+20
+ local others=W.upper(K.others)
+ W.text(others,cx+(cw-W.width(others,11,'label'))/2,ty,11,c.label,'label'); ty=ty+16
+ -- Tuiles des apps, trois par ligne : la page Overtake d'un clic (adresse en infobulle) ; cette app marquée.
+ local tw=(iw-gap*(cols-1))/cols
+ for i,a in ipairs(M.whkApps) do
+  local tx=cx+pad+((i-1)%cols)*(tw+gap); local yy=ty+math.floor((i-1)/cols)*(tileH+gap)
+  local url=a[2]
+  local link=type(url)=='string' and url~='self'
+  local hover,pressed=false,false
+  if link then
+   local clicked; clicked,hover,pressed=W.hit(idOf('whk_app_',a[1]),tx,yy,tw,tileH)
+   if clicked then open(app,url) end
+  end
+  W.panel(tx,yy,tw,tileH,pressed and c.blockActive or hover and c.blockHover or c.block,8)
+  if hover then W.rect(tx,yy+tileH-2,tw,2,c.cyan) end
+  flag(tx+14,yy+11,link and c.cyan or url=='self' and c.cyanText or c.off)
+  W.cell(a[1],tx+34,yy+8,tw-34-10,15,c.text,'cond')
+  local caption=url=='self' and K.thisApp or link and 'Overtake' or K.soon
+  W.cell(W.upper(caption),tx+34,yy+29,tw-34-10,11,url=='self' and c.cyanText or c.label,'label')
+  if link then W.help(url,tx,yy,tw,tileH,3) end
+ end
+ return y+h+14
+end
 -- Contenu propre à certaines sections, dessiné avant ou après leurs réglages ; renvoie le bas.
 local CUSTOM={}
 local BEFORE={plan=true,log=true,desktops=true,overlay=true,hotkeys=true,editor=true}
@@ -725,15 +787,15 @@ function M.draw(v,app)
  if x+W.width(W.upper(L.t.appTitle),11,'label')<left-16 then W.label(L.t.appTitle,x,18) end
  tabs(app,v,w)
  local top=94
- if v.tab=='home' or v.tab=='diag' then
-  -- Accueil et Diagnostic : pleine largeur, contenu qui défile.
+ if v.tab=='home' or v.tab=='diag' or v.tab=='whk' then
+  -- Accueil, Diagnostic et WHK Racing : pleine largeur, contenu qui défile.
   local x0,cw2=16,w-32-10
   local ch=h-top-10
   local key=idOf('page_',v.tab)
   local offset=v.scroll[key] or 0
   W.clip(x0,top,cw2+8,ch)
   local t0=top-offset
-  local bottom=v.tab=='home' and home(app,x0,t0,cw2) or diag(app,x0,t0,cw2)
+  local bottom=v.tab=='home' and home(app,x0,t0,cw2) or v.tab=='whk' and whk(app,x0,t0,cw2) or diag(app,x0,t0,cw2)
   W.clip()
   W.scroll(v.scroll,key,x0,top,cw2+10,ch,bottom-t0+10)
  else

@@ -124,6 +124,12 @@ function M.keyDown(code)
  local ok,down=pcall(ac.isKeyDown,code)
  return ok and down==true
 end
+-- Page web dans le navigateur du système (section WHK Racing) : adresse https seulement, jamais d'erreur ; vrai si
+-- elle est partie.
+function M.openURL(url)
+ if type(url)~='string' or url:sub(1,8)~='https://' or not os or not callable(os.openURL) then return false end
+ return pcall(os.openURL,url)==true
+end
 -- Fichier de l'app (chemin complet) s'il existe, ou nil (logo de l'en-tête).
 function M.appFile(name)
  local dir=M.appDir():gsub('\\','/')

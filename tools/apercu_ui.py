@@ -91,6 +91,7 @@ def main():
     app = g.SPE_TEST.app
     # Polices livrées (l'hôte factice ne voit pas le dossier fonts) : rechargées au prochain dessin.
     app.fontDir = 'fonts'
+    app.whkLogo = str(APP / 'whk_logo.png')
     lua.execute("script.SPE__MAIN()")
     app.view.fonts = False
     lua.execute("HOST.recordOn=true")
