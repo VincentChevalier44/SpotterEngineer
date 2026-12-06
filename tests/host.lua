@@ -48,12 +48,14 @@ function ui.availableSpace() return H.space end
 function ui.windowSize() return H.space end
 -- Enregistrement des opérations de dessin (tools/apercu_ui.py) : coordonnées de l'écran (H.ox, H.oy : origine de la
 -- fenêtre transparente en cours), police active, mesure exacte des textes (H.measure, fourni par Python).
+H.textX={}; H.textY={}
 H.ops={}; H.recordOn=false; H.ox=0; H.oy=0; H.fontStack={}
 local function rec(op) if H.recordOn then H.ops[#H.ops+1]=op end end
 function ui.pushDWriteFont(name) assert(type(name)=='string' or type(name)=='table','font'); H.fonts=H.fonts+1; if H.fonts>H.maxFonts then H.maxFonts=H.fonts end; H.fontStack[#H.fontStack+1]=name end
 function ui.popDWriteFont() H.fonts=H.fonts-1; assert(H.fonts>=0,'font popped twice'); H.fontStack[#H.fontStack]=nil end
 local function currentFont() local f=H.fontStack[#H.fontStack]; return type(f)=='string' and f or 'Barlow' end
 function ui.dwriteDrawText(str,size,pos,col) assert(type(str)=='string','text '..tostring(str)); assert(size>0,'size'); assert(pos.x==pos.x,'nan pos'); H.draws=H.draws+1; H.texts[#H.texts+1]=str
+ H.textX[#H.texts]=pos.x; H.textY[#H.texts]=pos.y
  rec({kind='text',str=str,size=size,x=pos.x+H.ox,y=pos.y+H.oy,col=col,font=currentFont()}) end
 function ui.measureDWriteText(str,size)
  if H.measure then return vec2(H.measure(currentFont(),str,size),size*1.2) end

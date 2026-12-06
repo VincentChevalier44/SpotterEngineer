@@ -1319,8 +1319,8 @@ function T.radio_budget_with_markers()
  check(#twice==0,'markers said twice: '..table.concat(twice,', '))
  check(count>=8,'markers spread over the laps, not dropped: '..count)
 end
--- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : tout en bas de l'Accueil (Beta 2.2.2), plus
--- d'onglet ; Patreon par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette
+-- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : carte compacte de l'Accueil (Beta 2.2.3), à
+-- droite et visible sans défiler (fenêtre par défaut et la plus étroite) ; plus d'onglet ; Patreon par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette
 -- app sans lien ; trois tuiles, aucune app non publiée nommée ; logo dessiné ; liens https seulement (Port.openURL).
 function T.whk_section_links()
  H.extraFiles={[H.appsDir..'/SpotterEngineer/whk_logo.png']='png'}
@@ -1336,10 +1336,12 @@ function T.whk_section_links()
  app.view.tab='diag'
  H.texts={}; H.images=0; script.SPE__MAIN()
  check(not texted('Nos applications gratuites'),'only on the Home tab')
- app.view.tab='home'
- H.space=vec2(860,4200)
+ app.view.tab='home'; app.view.scroll={}
  H.texts={}; H.images=0; script.SPE__MAIN()
- check(texted('WHK RACING') and texted('Nos applications gratuites vous plaisent ?') and texted('SOUTENIR WHK RACING SUR PATREON')
+ local function at(pattern) for i,s in ipairs(H.texts) do if s:find(pattern,1,true) then return H.textX[i],H.textY[i] end end end
+ local wx=at('WHK RACING'); local _,py=at('SOUTENIR WHK RACING SUR PATREON')
+ check(wx and wx>560 and py and py+30<640,'default window: card in the right column, Patreon visible without scrolling')
+ check(texted('WHK RACING') and texted('Nos applications gratuites') and texted('SOUTENIR WHK RACING SUR PATREON')
   and texted('CETTE APP') and not texted('SuperHUD'),'French content, published apps only')
  check(H.images==2,'app logo and WHK Racing logo drawn: '..tostring(H.images))
  check(#opened==0,'nothing opened without a click')
@@ -1356,6 +1358,19 @@ function T.whk_section_links()
  app.set('language','EN'); H.texts={}; script.SPE__MAIN()
  check(texted('Enjoying our free apps?') and texted('SUPPORT WHK RACING ON PATREON') and texted('THIS APP'),'English content')
  app.set('language','FR')
+ -- Fenêtre la plus étroite (560 × 420, canevas réduit à l'échelle) : toujours deux colonnes, Patreon visible sans
+ -- défiler ; liens et tuiles des rôles actifs.
+ H.space=vec2(560,420); H.texts={}; script.SPE__MAIN()
+ local nx=at('WHK RACING'); local _,ny=at('SOUTENIR WHK RACING SUR PAT'); local vx=at('TESTER LA VOIX')
+ check(nx and vx and nx>280 and vx<100 and ny and ny+25<420,'narrow window: card on the right, Patreon visible')
+ H.clickId='##spe_whk_patreon'; script.SPE__MAIN(); H.clickId=nil
+ H.clickId='##spe_whk_app_AdvancedIA'; script.SPE__MAIN(); H.clickId=nil
+ check(#opened==6 and opened[5]==UI.whkPatreon and opened[6]=='https://www.overtake.gg/downloads/88581/','narrow window: links open')
+ local spotterOn=app.cfg.spotterOn
+ H.clickId='##spe_tile_spotter'; script.SPE__MAIN(); H.clickId=nil
+ check(app.cfg.spotterOn==not spotterOn,'narrow window: role tiles switch')
+ app.set('spotterOn',spotterOn)
+ H.space=vec2(860,640)
  local got
  os.openURL=function(url) got=url end
  check(Port.openURL('https://www.patreon.com/cw/WHKRacing')==true and got=='https://www.patreon.com/cw/WHKRacing','opens https')

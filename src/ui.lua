@@ -259,9 +259,9 @@ local function updateBlock(app,x,y,w)
  return y+W.message(U2.kept,x,y+4,w,'mut')+10
 end
 -- Section WHK Racing (standard commun aux apps WHK Racing, demande du pilote du 06/12/2026) : soutien Patreon et
--- autres apps, aux couleurs de l'app. Un seul endroit, tout en bas de l'Accueil (Beta 2.2.2 : à la place de l'onglet
--- WHK Racing de la 2.2.1) : jamais ouverte seule, aucun rappel, rien en conduite ni en surimpression. Liens ouverts par
--- app.openURL (Port.openURL : https seulement).
+-- autres apps, aux couleurs de l'app. Un seul endroit, l'Accueil (Beta 2.2.3 : carte compacte dans la colonne de droite,
+-- à la place de la grande section du bas de la 2.2.2 et de l'onglet de la 2.2.1) : jamais ouverte seule, aucun rappel,
+-- rien en conduite ni en surimpression. Liens ouverts par app.openURL (Port.openURL : https seulement).
 M.whkPatreon='https://www.patreon.com/cw/WHKRacing'
 -- Page Overtake de chaque app publiée (trois tuiles, décision du pilote : seules les apps publiées sont nommées) ;
 -- 'self' : cette app (sans lien) ; false : adresse pas encore confirmée (tuile sans lien).
@@ -273,64 +273,73 @@ local function flag(x,y,col)
  W.line(x+1,y,x+1,y+14,col,1.6)
  W.quad(x+1,y,x+11,y+1.5,x+11,y+7.5,x+1,y+6.5,col)
 end
+-- Carte WHK Racing compacte (Beta 2.2.3, demande du pilote : la section du bas de l'Accueil était bien trop grande) :
+-- logo, titre et devise ; question et texte ; Patreon (deux boutons) ; les apps WHK Racing en lignes, la page Overtake
+-- d'un clic (adresse en infobulle), cette app marquée. Rend le bas de la carte.
 local function whk(app,x,y,w)
  local c=W.colors(); local K=L.t.whk
- local cw=w; local cx=x; local pad=22; local iw=cw-2*pad
- local body=W.lines(K.body,iw,13,'body')
- local tileH,gap=50,10
- local cols=math.min(3,#M.whkApps); local rows=math.ceil(#M.whkApps/cols)
- local h=pad+72+18+1+16+26+#body*13*1.35+16+40+10+34+20+16+rows*tileH+(rows-1)*gap+pad
- W.panel(cx,y,cw,h,c.panel,12)
+ local pad,logo,rowH,rowGap=14,44,26,4
+ local iw=w-2*pad
+ local hasLogo=app.whkLogo and (type(ui.drawImage)=='function' or type(ui.drawImage)=='cdata')
+ local tx=hasLogo and x+pad+logo+10 or x+pad
+ local tag=W.lines(K.tagline,x+w-pad-tx,11,'body')
+ local question=W.lines(K.question,iw,13,'sb')
+ local body=W.lines(K.body,iw,11,'body')
+ local headH=math.max(hasLogo and logo or 0,26+#tag*14)
+ local h=pad+headH+10+1+10+#question*17+4+#body*14+12+30+6+24+14+14+#M.whkApps*(rowH+rowGap)-rowGap+pad
+ W.panel(x,y,w,h,c.panel,12)
  local ty=y+pad
- -- Logo et titre : « WHK RACING » à la couleur d'accent de l'app, la devise dessous.
- local lx=cx+pad
- if app.whkLogo and (type(ui.drawImage)=='function' or type(ui.drawImage)=='cdata') then
-  if pcall(ui.drawImage,app.whkLogo,W.point(cx+pad,ty),W.point(cx+pad+72,ty+72)) then lx=cx+pad+86 end
- end
- W.text('WHK RACING',lx,ty+12,28,c.cyan,'display')
- W.cell(K.tagline,lx,ty+48,cx+cw-pad-lx,13,c.soft,'body')
- ty=ty+72+18
- W.rect(cx+pad,ty,iw,1,c.rule); ty=ty+1+16
- W.text(K.question,cx+pad,ty,16,c.text,'sb'); ty=ty+26
- for i,line in ipairs(body) do W.text(line,cx+pad,ty+(i-1)*13*1.35,13,c.body,'body') end
- ty=ty+#body*13*1.35+16
- if W.button('whk_patreon',K.support,cx+pad,ty,iw,40,true,M.whkPatreon,'primary','heart') then open(app,M.whkPatreon) end
- ty=ty+40+10
- if W.button('whk_follow',K.follow,cx+pad,ty,iw,34,false,M.whkPatreon,'outline') then open(app,M.whkPatreon) end
- ty=ty+34+20
- local others=W.upper(K.others)
- W.text(others,cx+(cw-W.width(others,11,'label'))/2,ty,11,c.label,'label'); ty=ty+16
- -- Tuiles des apps, trois par ligne : la page Overtake d'un clic (adresse en infobulle) ; cette app marquée.
- local tw=(iw-gap*(cols-1))/cols
+ if hasLogo then pcall(ui.drawImage,app.whkLogo,W.point(x+pad,ty),W.point(x+pad+logo,ty+logo)) end
+ W.text('WHK RACING',tx,ty+1,20,c.cyan,'display')
+ for i,line in ipairs(tag) do W.text(line,tx,ty+26+(i-1)*14,11,c.soft,'body') end
+ ty=ty+headH+10
+ W.rect(x+pad,ty,iw,1,c.rule); ty=ty+1+10
+ for i,line in ipairs(question) do W.text(line,x+pad,ty+(i-1)*17,13,c.text,'sb') end
+ ty=ty+#question*17+4
+ for i,line in ipairs(body) do W.text(line,x+pad,ty+(i-1)*14,11,c.body,'body') end
+ ty=ty+#body*14+12
+ if W.button('whk_patreon',K.support,x+pad,ty,iw,30,true,M.whkPatreon,'primary','heart') then open(app,M.whkPatreon) end
+ ty=ty+30+6
+ if W.button('whk_follow',K.follow,x+pad,ty,iw,24,false,M.whkPatreon,'outline') then open(app,M.whkPatreon) end
+ ty=ty+24+14
+ W.text(W.upper(K.others),x+pad,ty,10,c.label,'label'); ty=ty+14
  for i,a in ipairs(M.whkApps) do
-  local tx=cx+pad+((i-1)%cols)*(tw+gap); local yy=ty+math.floor((i-1)/cols)*(tileH+gap)
+  local ry=ty+(i-1)*(rowH+rowGap)
   local url=a[2]
   local link=type(url)=='string' and url~='self'
   local hover,pressed=false,false
   if link then
-   local clicked; clicked,hover,pressed=W.hit(idOf('whk_app_',a[1]),tx,yy,tw,tileH)
+   local clicked; clicked,hover,pressed=W.hit(idOf('whk_app_',a[1]),x+pad,ry,iw,rowH)
    if clicked then open(app,url) end
   end
-  W.panel(tx,yy,tw,tileH,pressed and c.blockActive or hover and c.blockHover or c.block,8)
-  if hover then W.rect(tx,yy+tileH-2,tw,2,c.cyan) end
-  flag(tx+14,yy+11,link and c.cyan or url=='self' and c.cyanText or c.off)
-  W.cell(a[1],tx+34,yy+8,tw-34-10,15,c.text,'cond')
-  local caption=url=='self' and K.thisApp or link and 'Overtake' or K.soon
-  W.cell(W.upper(caption),tx+34,yy+29,tw-34-10,11,url=='self' and c.cyanText or c.label,'label')
-  if link then W.help(url,tx,yy,tw,tileH,3) end
+  W.rect(x+pad,ry,iw,rowH,pressed and c.blockActive or hover and c.blockHover or c.block)
+  if hover then W.rect(x+pad,ry+rowH-2,iw,2,c.cyan) end
+  flag(x+pad+10,ry+6,link and c.cyan or url=='self' and c.cyanText or c.off)
+  local caption=W.upper(url=='self' and K.thisApp or link and 'Overtake' or K.soon)
+  local capW=W.width(caption,10,'label')
+  W.text(caption,x+pad+iw-10-capW,ry+7,10,url=='self' and c.cyanText or c.label,'label')
+  W.cell(a[1],x+pad+28,ry+5,iw-28-capW-20,13,c.text,'cond')
+  if link then W.help(url,x+pad,ry,iw,rowH,3) end
  end
- return y+h+14
+ return y+h
 end
+-- Accueil sur deux colonnes (Beta 2.2.3, demande du pilote) : réglages à gauche, carte WHK Racing à droite en haut de
+-- la page (visible sans faire défiler). Le canevas fait au moins W.minWidth (760) px virtuels : les deux colonnes
+-- tiennent toujours. Tuiles des rôles par quatre quand la colonne est large, deux par deux sinon.
 local function home(app,x,y,w)
+ local top,rw=y,math.max(260,math.min(300,math.floor(w*0.34)))
+ w=w-rw-16
  -- Renommage (Beta 2.1.1) : l'ancien dossier SpotterEnginer encore installé ferait parler deux radios.
  if app.oldFolder then y=y+W.message(L.t.home.oldFolder,x,y,w,'er')+10 end
  y=y+linkPanel(app,x,y,w)+14
- local tw=(w-30)/4
+ local four=w>=600
+ local tw=four and (w-30)/4 or (w-10)/2
+ local dy=four and 0 or 80
  tile(app,'spotter','spotterOn',L.t.home.spotter,L.t.keys.spotterOn[2],x,y,tw)
  tile(app,'engineer','engineerOn',L.t.home.engineer,L.t.keys.engineerOn[2],x+tw+10,y,tw)
- tile(app,'strategy','strategyOn',L.t.home.strategy,L.t.keys.strategyOn[2],x+2*(tw+10),y,tw)
- tile(app,'overlays','overlaysOn',L.t.home.overlaysTile,L.t.keys.overlaysOn[2],x+3*(tw+10),y,tw)
- y=y+84
+ tile(app,'strategy','strategyOn',L.t.home.strategy,L.t.keys.strategyOn[2],four and x+2*(tw+10) or x,y+dy,tw)
+ tile(app,'overlays','overlaysOn',L.t.home.overlaysTile,L.t.keys.overlaysOn[2],four and x+3*(tw+10) or x+tw+10,y+dy,tw)
+ y=y+dy+84
  -- Tous les overlays verrouillés ou déverrouillés d'un clic (comme « Déverrouiller tous les blocs » de SuperHUD), sur
  -- ce bureau ; l'état à côté.
  do
@@ -346,8 +355,8 @@ local function home(app,x,y,w)
  y=y+W.message(L.t.home.silent,x,y,w,'mut')+10
  voiceTest(app,x,y,'')
  y=y+40
- y=y+W.message(L.t.home.overlays,x,y,w,'ok')+24
- return whk(app,x,y,w)
+ y=y+W.message(L.t.home.overlays,x,y,w,'ok')+14
+ return math.max(y,whk(app,x+w+16,top,rw)+14)
 end
 -- Bureaux d'applications AC (comme SuperHUD) : bureau courant, overlays affichés sur chacun, copie, vidage.
 local function desktopPanel(app,x,y,w)
