@@ -2,7 +2,7 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
-## Unreleased
+## Beta 2.2.1 — 6 December 2026
 
 ### WHK Racing tab
 

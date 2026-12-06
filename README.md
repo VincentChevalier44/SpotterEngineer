@@ -18,7 +18,7 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
 > **Requires AdvancedIA (Beta 2.0.2 or later) — not a standalone app.**
 > SpotterEngineer reads the race state decided by [AdvancedIA](https://github.com/VincentChevalier44/AdvancedIA) (flags, neutralisations, delta, penalties, pit window, AI sanctions and stops). Without AdvancedIA installed **and** running, it says nothing.
 
-- **Current version:** Beta 2.2.0. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
+- **Current version:** Beta 2.2.1. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
 - **Voices:** French and English.
 - **Interface:** French and English (setting **Language**, which sets the voice and the interface together). French on a first installation.
 - **Author:** Vincent Chevalier / LHK Informatique.
@@ -56,7 +56,6 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
   - [Message pacing](#message-pacing)
   - [Voices and radio](#voices-and-radio)
   - [With SetupLab (optional)](#with-setuplab-optional)
-  - [With SuperHUD (optional)](#with-superhud-optional)
   - [With AILineStudio (optional)](#with-ailinestudio-optional)
 - [Settings overview](#settings-overview)
   - [Settings reference](#settings-reference)
@@ -106,7 +105,7 @@ The repository download also contains the test bench, the tools and the document
 2. **Start an offline session** with AdvancedIA enabled. The link chip in the header of the settings window reads **Connected to AdvancedIA** once both apps run (see [Link states](#link-states)).
 3. **Open SpotterEngineer** from the apps bar to reach its settings. The window is also available in the setup menu.
 4. **Language.** The voices and the interface are in French on a first installation. Change **Language** (tab **Radio & voice**, section **Voice and language**, or in the header) to **EN**.
-5. **The three overlays** (Spotter, Engineer, Strategy) are drawn in game by the app, like those of SuperHUD and AdvancedIA. Only the settings window appears in the apps bar. Set them up in the **Overlays** tab (see [Overlays](#overlays)).
+5. **The three overlays** (Spotter, Engineer, Strategy) are drawn in game by the app, like those of AdvancedIA. Only the settings window appears in the apps bar. Set them up in the **Overlays** tab (see [Overlays](#overlays)).
 6. **Test the voice** on the **Home** tab (buttons **Spotter** and **Engineer**); the volumes are in the **Radio & voice** tab.
 
 ## Updating
@@ -149,7 +148,7 @@ Until the copy starts, **Cancel** stops everything and the app folder is never t
 
 **Pit plan for AdvancedIA (new in 1.2.0, contract v1).** SpotterEngineer also publishes its pit plan (`ac.store` key `SpotterEngineer.pitplan`): `v=1;lap=<N>;compound=<short name>|-;state=planned|boxnow|done|none;window=<a>-<b>;boxcalls=0|1;stamp=<s>`, 160 characters at most. From AdvancedIA Beta 1.59, its pit overlay follows this plan: a short notice when the window opens, then *box this lap* only on the planned lap.
 - `lap`: the lap in progress when entering the pits (the lap of the engineer's "box", fixed once "box next lap" is said).
-- `compound` (from Beta 2.2.0; `-` before): the compound the plan fits at the next stop, as AC's short name (`ac.getTyresName`, 8 characters at most, `;`, `=` and `,` replaced by `_`), when the plan picks compounds (see [Compounds](#compounds)). Otherwise, and in the `done` and `none` states, it is `-`. AdvancedIA and SuperHUD accepted the value on 16 November 2026: AdvancedIA ignores it, and SuperHUD Beta 2.0.5 shows it next to the planned stop. AdvancedIA's own rules stay the reference for what AC fits: its "same compound planned" warning reads the pit menu, never this value.
+- `compound` (from Beta 2.2.0; `-` before): the compound the plan fits at the next stop, as AC's short name (`ac.getTyresName`, 8 characters at most, `;`, `=` and `,` replaced by `_`), when the plan picks compounds (see [Compounds](#compounds)). Otherwise, and in the `done` and `none` states, it is `-`. AdvancedIA accepted the value on 16 November 2026 and ignores it. AdvancedIA's own rules stay the reference for what AC fits: its "same compound planned" warning reads the pit menu, never this value.
 - `state`: `planned` once the plan is ready (never on the estimates of the first laps); `boxnow` on the planned lap from 10 % of the lap, or when a stop under neutralisation is called; `done` after the pit lane, until a next stop is planned; `none` without a ready plan, outside races, or with the engineer or strategy off.
 - `window`: the engineer's pit window; `boxcalls`: whether the "box" calls are said on the radio.
 - `stamp`: simulation time in whole seconds; AdvancedIA treats the plan as frozen when it stops moving for 6 s (paused: neither clock moves) and starts over when it goes back.
@@ -257,12 +256,12 @@ Until AdvancedIA is connected **and** running, SpotterEngineer says nothing. It 
 
 ### The settings window
 
-The interface follows the **Racing 26** theme of the other apps (SuperHUD, SetupLab, AdvancedIA), in the colours of the app's helmet: the logo at the top left of the settings window, and a **periwinkle** accent (#A09BFF) instead of AdvancedIA's cyan. The fonts are bundled in `fonts/` (Barlow, Barlow Condensed, JetBrains Mono).
+The interface follows the **Racing 26** theme of the other apps (SetupLab, AdvancedIA), in the colours of the app's helmet: the logo at the top left of the settings window, and a **periwinkle** accent (#A09BFF) instead of AdvancedIA's cyan. The fonts are bundled in `fonts/` (Barlow, Barlow Condensed, JetBrains Mono).
 
 The window is organised like AdvancedIA's:
 
 - **Header**: logo, name, version, current desktop, link state, **Radio muted** chip, language and the master switch.
-- **Tabs at the top**: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays**, **Diagnostics**. An orange dot marks a role that is switched off.
+- **Tabs at the top**: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays**, **Diagnostics**, **WHK Racing**. An orange dot marks a role that is switched off.
 - **Left column** (every tab except Home and Diagnostics): at the top, the role switch (spotter, engineer, strategy) and the number of active sections; below, the sections in groups. Each section has its switch and the number of its changed settings.
 - **Right pane**: the chosen section, with its title, its **On** or **Off** chip (and the desktop, for the overlays), its switch, its description, **Reset** when a setting there is changed, then its settings.
 - **A section switched off** says nothing of what it covers, but the choices made inside it are kept. Its settings stay visible, dimmed and editable, and come back as they were when you switch it on again.
@@ -282,10 +281,11 @@ The sections that are always on have nothing to switch off: they set a calculati
 
 - **Home**: the link, the **Spotter**, **Engineer**, **Strategy** and **Overlays** tiles (each one switches its role on or off), the voice clips found and the **Test the voice** buttons.
 - **Diagnostics**: the **UPDATE** block, then state, bridge, errors, strategy model, desktop, settings, and **Reset all settings (overlays: this desktop)**, confirmed by a second click; the overlays of the other desktops are kept.
+- **WHK Racing** (from Beta 2.2.1): the section shared by the WHK Racing apps: the apps are free, two links to the WHK Racing Patreon page (*Support WHK Racing on Patreon*, *Join for free · Follow development*), and tiles opening the Overtake pages of AdvancedIA and SetupLab. Nothing opens by itself: the links open in the system browser only when clicked.
 
 ### Overlays
 
-Same settings as in SuperHUD and AdvancedIA.
+Same settings as in AdvancedIA.
 
 **For each overlay:**
 - show or hide;
@@ -316,14 +316,14 @@ Same settings as in SuperHUD and AdvancedIA.
 
 **Placing an overlay from the settings window:** unlock it, drag it, pull its bottom-right corner for the size, then right-click to lock it. Unlocked, it stays visible even without AdvancedIA; locked, it only shows when AdvancedIA is connected.
 
-**Keyboard shortcuts** (a setting; they avoid SuperHUD's H and G keys):
+**Keyboard shortcuts** (a setting):
 - **Ctrl+Alt+J**: show or hide the overlays of the current desktop;
 - **Ctrl+Alt+K**: open or close in-game editing (closing locks every overlay);
 - **Ctrl+Alt+M**: mute or unmute the radio for the session.
 
 ### AC app desktops
 
-Like SuperHUD, each of CSP's 4 app desktops keeps its own overlays.
+Each of CSP's 4 app desktops keeps its own overlays.
 
 - **Per desktop**: overlays shown, positions, sizes, backgrounds, band, header, opacities, click-through, hiding in replays or in the pits, the overlay radio.
 - **Shared by all desktops**: spotter, engineer, strategy, voices and volumes.
@@ -550,13 +550,6 @@ SpotterEngineer needs AdvancedIA only. When [SetupLab](https://github.com/Vincen
 - **Fuel**: before the engineer has measured a lap, it starts from SetupLab's planned consumption for a race setup instead of AC's; its own measurement then takes over.
 - Settings: Engineer tab, group **SetupLab**, shown only when SetupLab is installed. SetupLab publishes its state in the `SetupLab.state` key, read once its text belongs to the current session.
 
-### With SuperHUD (optional)
-
-When SuperHUD 1.9.6 or later is installed (`apps/lua/SuperHUD`), SpotterEngineer reads its `SuperHUD.state` key. Without SuperHUD, nothing of this appears, not even its settings.
-
-- **Sound radar**: while SuperHUD's radar sound alerts are on, the spotter no longer says car left, right, three wide or clear, so the alerts are not doubled. It takes over again as soon as SuperHUD turns them off or stops (3 s). Setting **Leave side by side to SuperHUD radar** (on), Spotter tab, group **Traffic and position**.
-- **No overlap**: overlays left in automatic position move up or down to the nearest free spot so they do not cover the blocks SuperHUD shows on the same desktop. A block hidden for a moment keeps its place for 2 minutes, so the overlays do not jump. An overlay you placed yourself never moves. Setting **Avoid SuperHUD blocks** (on), Overlays tab.
-
 ### With AILineStudio (optional)
 
 When AILineStudio is installed (`apps/lua/AILineStudio`), the spotter calls the caution markers you place along the track with it, once you publish them from AILineStudio. Without AILineStudio nothing of this appears, not even its settings section.
@@ -569,7 +562,7 @@ When AILineStudio is installed (`apps/lua/AILineStudio`), the spotter calls the 
 
 ## Settings overview
 
-The settings window has seven tabs: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays** and **Diagnostics** (see [The settings window](#the-settings-window)). Each role tab has its role switch at the top of the left column, then its sections in groups.
+The settings window has eight tabs: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays**, **Diagnostics** and **WHK Racing** (see [The settings window](#the-settings-window)). Each role tab has its role switch at the top of the left column, then its sections in groups.
 
 ### Settings reference
 
@@ -600,7 +593,6 @@ Group **Traffic and position**:
 | Section | Settings (default) |
 |---|---|
 | Side by side (on) | "Still there" (on), Swap left and right (off; only if sides are called the wrong way) |
-| SuperHUD, only with SuperHUD installed | Leave side by side to SuperHUD radar (on) |
 | Traffic (on) | Backmarkers ahead (on), Faster traffic behind (on), Hazards ahead (on), Anticipation (on), Flash understood (on) |
 | Emergencies (on) | — |
 | Pit exit (on) | — |
@@ -663,7 +655,6 @@ Group **All overlays**:
 | In-game editing (switch **In-game edit button**, on) | Button position X and Y (px) (AUTO: top centre); **Open in-game editing**, **Put the button back at the top centre** |
 | Common settings (switch **Overlays shown**, on) | Click-through (on), Hide in replays (on), Hide in the pit lane (off), Radio lines (4) [1–8], Message duration (s) (10) [3–30]; **Lock all** / **Unlock all**, **Make backgrounds transparent** / **Restore backgrounds** |
 | Keyboard shortcuts (on) | Ctrl+Alt+J, Ctrl+Alt+K, Ctrl+Alt+M |
-| SuperHUD, only with SuperHUD installed | Avoid SuperHUD blocks (on) |
 
 Group **Each overlay**: **Spotter overlay**, **Engineer overlay**, **Strategy overlay**, each for the current desktop:
 
@@ -711,16 +702,15 @@ Everything was tested outside the game, on a simulated CSP host. The in-app upda
 4. **Link**: the chip switches to **Connected to AdvancedIA** when it runs, and to **AdvancedIA suspended · paused** in pause.
 5. **Car sound**: it drops during the radio and comes back afterwards.
 6. **Overlays**: moving the mouse while driving shows the **OVERLAYS** button; its panel opens, overlays can be dragged and resized, **Done** locks them; the shortcuts work. On an AZERTY keyboard, AltGr counts as Ctrl+Alt.
-7. **Overlaps**: with SuperHUD 1.9.6 or later, the overlays in automatic position avoid its blocks; with an older SuperHUD they may cover them, so move the overlays if needed.
-8. **Desktops**: with the **Next desktop** command, the overlays of desktop 1 disappear, desktop 2 is empty until it is set up, and the header of the settings window shows the right desktop.
-9. **Level**: master volume at 170 % and car sound during the radio at 85 % by default (the driver's settings). If the voices stay covered, raise the volume up to 200 % and lower the car sound during the radio towards 40 to 60 %.
-10. **First laps**: no strategy call (window, optimal lap, box, undercut, fuel to the stop) before two clean laps; the opening of the regulatory window is said without an optimal lap.
-11. **F1 rules (AdvancedIA 1.49 and later)**: "change compound" at the pit lane entry (even outside the lap planned by the engineer), then "stop validated" or "stop not counted"; the compounds are written on the radio.
-12. **Restart (AdvancedIA 1.50)**: "Restart position: N" after a red flag, "Take your place back" if a car classified behind you is ahead.
-13. **Radio**: "car left" and the other safety calls start without the opening tone, at once; the other messages keep it; the radio effect stays intelligible at full throttle.
-14. **Position**: "You're P5" only when your place changes, and "This is the last lap! You're P7…" only once.
-15. **New in 1.3.0**: a stopped or spinning car is called several seconds before you reach it, with its side; "coming up on your left" only when a car really comes alongside; "contact" only for a real hit, then the damage report; after a spin, "car coming, wait" then "it's clear, go now"; a place gained on track is said at once; the wording changes from one call to the next.
-16. **Repetitions**: after a race, no call said several times within a minute (check in the CSP log: `[LuaFMOD]` lines of the `vox` clips). Do not update the app during a race: CSP reloads it, and the states in progress are announced again.
+7. **Desktops**: with the **Next desktop** command, the overlays of desktop 1 disappear, desktop 2 is empty until it is set up, and the header of the settings window shows the right desktop.
+8. **Level**: master volume at 170 % and car sound during the radio at 85 % by default (the driver's settings). If the voices stay covered, raise the volume up to 200 % and lower the car sound during the radio towards 40 to 60 %.
+9. **First laps**: no strategy call (window, optimal lap, box, undercut, fuel to the stop) before two clean laps; the opening of the regulatory window is said without an optimal lap.
+10. **F1 rules (AdvancedIA 1.49 and later)**: "change compound" at the pit lane entry (even outside the lap planned by the engineer), then "stop validated" or "stop not counted"; the compounds are written on the radio.
+11. **Restart (AdvancedIA 1.50)**: "Restart position: N" after a red flag, "Take your place back" if a car classified behind you is ahead.
+12. **Radio**: "car left" and the other safety calls start without the opening tone, at once; the other messages keep it; the radio effect stays intelligible at full throttle.
+13. **Position**: "You're P5" only when your place changes, and "This is the last lap! You're P7…" only once.
+14. **New in 1.3.0**: a stopped or spinning car is called several seconds before you reach it, with its side; "coming up on your left" only when a car really comes alongside; "contact" only for a real hit, then the damage report; after a spin, "car coming, wait" then "it's clear, go now"; a place gained on track is said at once; the wording changes from one call to the next.
+15. **Repetitions**: after a race, no call said several times within a minute (check in the CSP log: `[LuaFMOD]` lines of the `vox` clips). Do not update the app during a race: CSP reloads it, and the states in progress are announced again.
 
 ## Session log
 

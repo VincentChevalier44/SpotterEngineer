@@ -6,6 +6,7 @@ SpotterEngineer is not a standalone app: it works only on top of [AdvancedIA](ht
 
 | SpotterEngineer | AdvancedIA required | Bridge version |
 |---|---|---|
+| Beta 2.2.1 | Beta 2.0.2 or later (tested with Beta 2.0.7.1; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |
 | Beta 2.2.0 | Beta 2.0.2 or later (tested with Beta 2.0.7.1; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |
 | Beta 2.1.1 | Beta 2.0.2 or later (recognises the new `SpotterEngineer` folder) | v2 |
 | Beta 2.0.0 | Beta 2.0.0 or later | v2 |
@@ -79,6 +80,5 @@ SpotterEngineer never needs AILineStudio. From Beta 2.2.0, when AILineStudio is 
 - **Assetto Corsa** for PC with **Custom Shaders Patch 0.3.2 or later** and Lua apps working.
 - **Offline sessions only.** In an online race AdvancedIA stands aside (link state **AdvancedIA suspended · online race**), and SpotterEngineer stays silent.
 - **In-app updates** need CSP's network and file functions; without them the UPDATE block says so, and you update by hand.
-- **SuperHUD** (optional): the overlays use the same settings model and avoid SuperHUD's H and G keys. From Beta 2.0.0, with SuperHUD 1.9.6 or later, SpotterEngineer reads its `SuperHUD.state` key: the overlays in automatic position avoid its blocks, and the side by side calls are left to its sound radar when its alerts are on. With an older SuperHUD, the automatic positions may cover its blocks, so move the overlays if needed. See [README.md](README.md#with-superhud-optional).
 
 See [README.md](README.md) for the features and [CHANGELOG.md](CHANGELOG.md) for the history.
