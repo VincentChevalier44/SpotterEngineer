@@ -380,6 +380,11 @@ function M.step(t,ctx)
  if F.timed and F.timeLeft and F.timeLeft<=0 then t.overLap=t.overLap or me.laps; t.overLeader=t.overLeader or leaderOf(F,me).laps
  else t.overLap=nil; t.overLeader=nil end
  M.windowStops(t,d)
+ -- Course finie pour le meneur (drapeau à damier, ou arrivée derrière la voiture de sécurité) : une voiture qui rentre
+ -- alors est arrivée, ou retirée par le jeu avant la ligne (isRaceFinished encore faux) ; AdvancedIA 2.0.8 la garde à
+ -- son stand et l'y ramène si le jeu la relâche. Jamais un arrêt de rival, ni sa sortie (relecture du 06/12/2026 avec
+ -- la session AdvancedIA : « la voiture devant rentre aux stands » possible pendant le dernier tour du joueur).
+ local raceOver=F.finishedSession or leaderOf(F,me).finished==true
  -- Arrêts de toutes les voitures : perte de voie mesurée, âge des pneus des rivaux.
  for i=0,F.count-1 do
   local c=F.cars[i]
@@ -399,7 +404,7 @@ function M.step(t,ctx)
    if c.pitlane and lcp and (lcp.pending or 0)~=0 then t.rivalSaid[i]=true end
    local held=c.pitlane and t.rivalLaneAt[i] and ctx.now-t.rivalLaneAt[i]>=M.RIVAL_LANE and not t.rivalSaid[i]
    -- Voiture de sécurité qui rentre (c.sc, sans place) : jamais un rival.
-   if held and not c.sc and not (lcp and (lcp.pending or 0)~=0) and i~=F.player and F.started then
+   if held and not raceOver and not c.finished and not c.sc and not (lcp and (lcp.pending or 0)~=0) and i~=F.player and F.started then
     t.rivalSaid[i]=true
     -- Voiture directement devant qui rentre aux stands ; overcut favorable (1.3.0, réglage « Stratégie commentée ») :
     -- « on reste dehors, on fait l'overcut ». Voiture directement derrière qui rentre et peut passer devant par l'undercut :
@@ -421,7 +426,7 @@ function M.step(t,ctx)
    if t.watchOut and t.watchOut[i] and t.rivalPit[i] and not c.pitlane then
     t.watchOut[i]=nil
     local ahead=(tonumber(c.position) or 99)<(tonumber(me.position) or 0)
-    local g=gapTo(ctx,i,ahead)
+    local g=not raceOver and gapTo(ctx,i,ahead)
     if g and g>0 and g<60 then say(ctx,'rivalOut',3,{ahead and 'outAhead' or 'outBehind',{n=g,dec=1,unit='s'}},{ttl=10}) end
    end
    t.rivalPit[i]=c.pitlane

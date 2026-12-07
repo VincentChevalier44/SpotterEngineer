@@ -472,6 +472,26 @@ function T.no_rival_pitted_before_the_start()
  w.F.cars[1].pitlane=false; w.F.started=true; w.step(2); w.F.cars[1].pitlane=true; w.step(2)
  check(said(w.voice,'rivalPitted')==1,'after the start: said')
 end
+-- Relecture du 06/12/2026 (AdvancedIA 2.0.8 garde à son stand les IA posées là par le jeu après l'arrivée) : une fois
+-- la course finie pour le meneur, une voiture qui rentre n'est jamais un arrêt de rival, même retirée avant la ligne
+-- (isRaceFinished faux), même ramenée plusieurs fois à son stand ; avant, l'arrêt est dit.
+function T.no_rival_pitted_after_the_leader_finished()
+ local w=world({laps=30,fuel=30,rivals={{spline=0.51},{spline=0.505}},cfg={rivalPitVoice=true,strategyOn=true}})
+ w.step(260)
+ local leader,ahead=w.F.cars[1],w.F.cars[2]
+ check(leader.position==1 and ahead.position==w.F.cars[0].position-1,'world: car 1 leads, car 2 directly ahead')
+ ahead.pitlane=true; w.step(3)
+ check(said(w.voice,'rivalPitted')==1,'race running: the car ahead pitting is said')
+ ahead.pitlane=false; w.step(3)
+ leader.finished=true; w.step(2)
+ -- Voiture devant retirée par le jeu avant la ligne (isRaceFinished faux), posée à son stand, ramenée deux fois.
+ for _=1,3 do ahead.pitlane=true; w.step(3); ahead.pitlane=false; w.step(2) end
+ check(said(w.voice,'rivalPitted')==1,'leader finished: silent, got '..said(w.voice,'rivalPitted'))
+ -- Voiture arrivée elle-même (isRaceFinished vrai), session encore ouverte : silencieux aussi.
+ local w2=world({laps=30,fuel=30,rivals={{spline=0.51}},cfg={rivalPitVoice=true,strategyOn=true}})
+ w2.step(260); w2.F.cars[1].finished=true; w2.F.cars[1].pitlane=true; w2.step(3)
+ check(said(w2.voice,'rivalPitted')==0,'finished car parked: silent')
+end
 -- AdvancedIA Beta 1.63 (règle F1) : un arrêt sous neutralisation compte avant l'ouverture de la fenêtre ; pitDue le dit
 -- en « pending » à partir de la 1.63 seulement (avant : toujours 0, l'arrêt reste dû).
 function T.stop_counted_under_neutralisation_before_window()
