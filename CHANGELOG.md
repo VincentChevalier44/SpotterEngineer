@@ -2,6 +2,14 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Beta 2.2.4 — 9 December 2026
+
+### No rival pit call after the finish
+
+- Once the race is finished for the leader (checkered flag, or finish behind the Safety Car), the engineer no longer announces a rival entering or leaving the pits. At that point the game sends some AIs back to their pit box, and AdvancedIA Beta 2.0.8 keeps them parked there: these cars made no pit stop.
+- A car that has finished its own race is never announced either.
+- Pit calls during the race do not change.
+
 ## Beta 2.2.3 — 6 December 2026
 
 ### Home tab on two columns
