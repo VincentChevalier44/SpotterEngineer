@@ -2,7 +2,24 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
-## Beta 2.2.5 — 10 December 2026
+## Beta 2.3.0 — 10 December 2026
+
+### Language packs
+
+- The app now ships in **English** only, and stays light. Every other language is a **language pack**: interface texts and radio voices (engineer and spotter), published in the [SpotterEngineer-Languages](https://github.com/VincentChevalier44/SpotterEngineer-Languages) repository. More languages can be added there over time.
+- Available now: **French**, and two new languages, **Italian** and **Spanish** (edge-tts voices it-IT Diego and Isabella, es-ES Álvaro and Elvira).
+- New section **Radio & voice › Languages**: every language with its state (built in, installed and its version, available), and the buttons **Install**, **Update**, **Remove** and **Use**; **Check for packs** and **All packs on GitHub**. The language choice in the header lists English and the installed packs.
+- When the language in use has a pack to install or a newer pack, the header shows **Install …** or **Update …** next to the app's own update button. Like app updates, a pack downloads from anywhere, even while driving, and installs as soon as the car is stopped or the game is paused; no restart: the interface and the radio switch at once.
+- The list of packs is read from GitHub with the check at launch (same setting, **Check for updates at launch**).
+- Packs are data only (a text file and voice clips): the app checks the SHA-256 digest and refuses any file outside the pack's own folders. Any text a pack lacks shows in English; a missing clip leaves the call written only.
+- Number rules come from each language: decimal separator, agreement, positions, hundreds. A pack can also give the word for "one" agreed with the unit: French now says « une seconde » and « une place » (it said « un seconde »), Spanish « una vuelta », Italian « un giro ».
+- Italian and Spanish accents are shown in capitals in the interface (À È Ì Ò Ù Á Í Ó Ú Ñ).
+
+### Upgrading from an earlier version
+
+- **French players**: your language stays French and the header shows **Install Français**; until you click it, interface and radio are in English. The voices already in your folder are reused: only what changed is written.
+- **English players**: the old French voices (`vox/FR`) are no longer used: remove them from **Radio & voice › Languages** (*Français* line, **Remove**), or delete the folder with the game closed.
+- **Perfectly clean folder**: close the game, delete `apps/lua/SpotterEngineer`, install the 2.3.0 zip by hand, then install your language pack from the app. Settings are kept (stored elsewhere).
 
 ### Update from anywhere
 
@@ -11,7 +28,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 - A short stop, such as a spin, never starts the copy.
 - **Roll back** stays available only when stopped, as before.
 - No more stutter around an update: the downloaded package is checked one step per frame (digest, content, modules, bridge), and the leftovers of the extracted package (about 1,770 files) are deleted a few at a time after the app restarts. Before, these took one frame of about 0.2 s and 0.5 s.
-- The copy is done by the version already installed: the update **to** Beta 2.2.5 still needs a stop at your pit box or a pause. Click-anywhere works from the next update on.
+- The copy is done by the version already installed: the update **to** Beta 2.3.0 still needs a stop at your pit box or a pause. Click-anywhere works from the next update on.
 
 ## Beta 2.2.4 — 9 December 2026
 

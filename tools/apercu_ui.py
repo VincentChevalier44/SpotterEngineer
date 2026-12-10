@@ -97,7 +97,16 @@ def main():
     lua.execute("script.SPE__MAIN()")
     app.view.fonts = False
     lua.execute("HOST.recordOn=true")
-    for lang in ('FR', 'EN'):
+    # Beta 2.3.0 : packs IT et ES du dépôt des langues installés (quand il est là) ; APERCU_LANGUES=IT,ES : ces langues seules.
+    langs = ['FR', 'EN']
+    for code, text in g.PACK_TEXTS.items():
+        lua.execute("""local code,text=...; local p=assert(require('src/langpack').parse(text))
+          require('src/lang').install(code,p); require('src/catalog').install(code,p)""", code, text)
+        langs.append(str(code))
+    wanted = __import__('os').environ.get('APERCU_LANGUES')
+    if wanted:
+        langs = [c for c in langs if c in wanted.split(',')]
+    for lang in langs:
         app.set('language', lang)
         cfgmod = lua.eval("(require('src/config'))")
         tabs = cfgmod.tabs

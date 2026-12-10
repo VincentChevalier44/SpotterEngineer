@@ -7,7 +7,7 @@ local M={}
 M.maxX,M.maxY=16000,9000
 M.schema={
  -- Général
- {'language','FR',{'FR','EN'}},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
+ {'language','EN','code'},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
  -- Spotter
  {'spotterOn',true},{'spotterVolume',1.0,0,2,0.05},{'raceControl',true},{'sideBySide',true},{'flipSides',false},
  {'stillThere',true},{'gaps',true},{'gapEvery',2,1,5,1},{'gapDecimals',1,0,2,1},{'closingAlert',0.3,0.1,1.5,0.05},
@@ -107,7 +107,8 @@ M.sections={
    {id='volumes',keys={'volume','spotterVolume','engineerVolume'},custom='test'},
    {id='duck',master='duck',keys={'duckLevel'}}}},
   {'radioVoice',{
-   {id='voice',keys={'language','chirp','variety'},custom='mute'},
+   {id='languages',keys={},custom='languages'},
+   {id='voice',keys={'chirp','variety'},custom='mute'},
    {id='pacing',keys={'infoGap','repeatGap'}},
    {id='log',keys={},custom='log'}}}},
  overlays={
@@ -179,6 +180,9 @@ function M.valid(key,value)
  if not s then return nil end
  local d=s[2]
  if type(d)=='boolean' then if type(value)=='boolean' then return value end return d end
+ -- Langue (Beta 2.3.0) : tout code de deux lettres majuscules (anglais, ou langue d'un pack, installé ou non : sans son
+ -- pack, l'app parle anglais et propose de l'installer).
+ if s[3]=='code' then return type(value)=='string' and value:match('^[A-Z][A-Z]$') and value or d end
  if type(s[3])=='table' then for _,c in ipairs(s[3]) do if c==value then return value end end return d end
  if type(value)~='number' or value~=value then return d end
  local v=math.max(s[3],math.min(s[4],value))

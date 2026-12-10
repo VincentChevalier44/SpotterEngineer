@@ -238,8 +238,9 @@ function T.present_clips_count_the_catalog_only()
   H.files[APP..'/vox/FR/01_vert.wav']=nil
  end})
  local expected=0
- Catalog.eachFile(function(rel) if H.files[APP..'/vox/'..rel] then expected=expected+1 end end)
- check(app.voicePresent==expected and app.voicePresent<app.voiceTotal,'catalog clips only: '..app.voicePresent..' / '..expected..' / '..app.voiceTotal)
+ -- Beta 2.3.0 : clips de la langue de la radio seulement (installation d'avant les packs : le français).
+ Catalog.eachFile(function(rel) if H.files[APP..'/vox/'..rel] then expected=expected+1 end end,{'FR'})
+ check(app.voicePresent==expected and app.voicePresent<app.voiceTotal and app.voiceTotal==Catalog.fileCount({'FR'}),'catalog clips only: '..app.voicePresent..' / '..expected..' / '..app.voiceTotal)
 end
 -- Pilotage à la souris : son mouvement ne montre pas le bouton d'édition (il resterait affiché) ; sinon, oui.
 function T.edit_button_ignores_mouse_steering()

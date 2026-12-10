@@ -79,7 +79,7 @@ end
 -- Libellés des fonds, faits une fois par langue.
 local bgLabels={}
 local function backgrounds()
- local lang=L.lang or 'FR'
+ local lang=L.stamp
  local t=bgLabels[lang]
  if not t then
   t={}; local choices=Config.index[Config.overlays[1]..'Background'][3]

@@ -272,7 +272,13 @@ function T.every_settings_page_draws()
  H.space=vec2(860,640); script.SPE__MAIN()
  -- Une erreur de dessin rattrapée par la protection de la fenêtre (app.errors) doit faire échouer le test.
  local errorsBefore=app.errors.count
- for _,lang in ipairs({'FR','EN'}) do
+ -- Beta 2.3.0 : aussi en italien et en espagnol (packs du dépôt des langues, quand il est là).
+ local langs={'FR','EN'}
+ for code,text in pairs(PACK_TEXTS or {}) do
+  local pack=assert(require('src/langpack').parse(text))
+  require('src/lang').install(code,pack); require('src/catalog').install(code,pack); langs[#langs+1]=code
+ end
+ for _,lang in ipairs(langs) do
   app.set('language',lang)
   for _,tab in ipairs(Config.tabs) do
    local list=Config.sectionsOf[tab] or {false}
@@ -971,22 +977,13 @@ function T.overlay_error_is_isolated()
  check(app.errors.count==before+1,'error counted once: '..(app.errors.count-before))
  check(H.fonts==0 and H.clips==0,'fonts and clips balanced after the error')
 end
--- Chaque clip du catalogue, chaque nombre, chaque durée et chaque position existent en FR et en EN.
+-- Chaque fichier attendu existe, pour l'anglais (vox/EN de l'app) et le pack FR (packs/FR/vox du dépôt des langues) :
+-- annonces, nombres, durées, positions, voix féminine (F/), « un » accordé.
 function T.every_clip_file_exists()
  local Catalog=require('src/catalog')
  local have={}; for _,f in ipairs(VOX) do have[f]=true end
  local missing={}
- for _,id in ipairs(Catalog.order) do local c=Catalog.clips[id]
-  if not have['FR/'..c.FR] then missing[#missing+1]='FR/'..c.FR end
-  if not have['EN/'..c.EN] then missing[#missing+1]='EN/'..c.EN end
- end
- for _,l in ipairs(Catalog.languages) do
-  for n=0,Catalog.maxNumber do if not have[l..'/'..Catalog.numberFile(n)] then missing[#missing+1]=l..'/'..Catalog.numberFile(n) end end
-  for n=0,Catalog.maxTenths do if not have[l..'/'..Catalog.secondsFile(n)] then missing[#missing+1]=l..'/'..Catalog.secondsFile(n) end end
- end
- for n=1,Catalog.maxPosition do for _,l in ipairs(Catalog.languages) do
-  if not have[l..'/'..Catalog.positionFile(n)] then missing[#missing+1]=l..'/'..Catalog.positionFile(n) end
- end end
+ Catalog.eachFile(function(rel) if not have[rel] then missing[#missing+1]=rel end end)
  check(#missing==0,'missing clips: '..table.concat(missing,', '))
  -- Aucun fichier en trop (clip retiré du catalogue) : le disque compte exactement Catalog.fileCount() clips.
  local expected={}
@@ -1099,7 +1096,7 @@ function T.in_game_editor()
  check(H.fonts==0 and #H.logs==0,'fonts balanced, no error: '..table.concat(H.logs,' | '))
 end
 -- En-tête de la fenêtre (1.2.0, comme AdvancedIA) : version, en bleu avec le bouton « Mettre à jour · x » quand une
--- version plus récente est publiée (actif partout depuis la Beta 2.2.5 : la copie attend l'arrêt) ; AdvancedIA à mettre à jour d'abord : bouton d'alerte qui ouvre
+-- version plus récente est publiée (actif partout depuis la Beta 2.3.0 : la copie attend l'arrêt) ; AdvancedIA à mettre à jour d'abord : bouton d'alerte qui ouvre
 -- le Diagnostic ; plus de bloc Mise à jour sur l'Accueil (il est dans le Diagnostic).
 function T.update_offered_in_header()
  race(true,30,false)
@@ -1122,7 +1119,7 @@ function T.update_offered_in_header()
  local seen={}; for _,x in ipairs(H.texts) do if x:find('MISE') or x:find('NOTES') or x:find('9.9.9',1,true) then seen[#seen+1]=x end end
  check(texted('^MISE À JOUR$') and texted('^NOTES DE VERSION$'),'update block in Diagnostic: '..table.concat(seen,' | '))
  -- Boutons du bloc (Diagnostic) : installer et revenir en arrière à l'arrêt ; en roulant, installer reste actif (Beta
- -- 2.2.5), revenir en arrière est grisé (avant la 1.2.0, ils restaient grisés même à l'arrêt).
+ -- 2.3.0), revenir en arrière est grisé (avant la 1.2.0, ils restaient grisés même à l'arrêt).
  local acts={}; app.updateAct=function(a) acts[#acts+1]=a end
  u.previous='1.1.0'; app.updateStopped=true; script.SPE__MAIN()
  H.clickId='##spe_upd_install'; script.SPE__MAIN(); H.clickId='##spe_upd_rollback'; script.SPE__MAIN(); H.clickId=nil

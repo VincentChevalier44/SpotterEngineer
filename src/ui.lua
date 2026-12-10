@@ -6,6 +6,7 @@
 local W=require('src/kit')
 local Config=require('src/config')
 local L=require('src/lang')
+local Packs=require('src/packs')
 local Layout=require('src/bridge_layout')
 local U=require('src/util')
 local Engineer=require('src/engineer')
@@ -86,8 +87,8 @@ end
 local values={}
 local function valueText(key,v)
  local m=values[key]; if not m then m={}; values[key]=m end
- if m.v==v and m.lang==L.lang then return m.s end
- m.v=v; m.lang=L.lang
+ if m.v==v and m.lang==L.stamp then return m.s end
+ m.v=v; m.lang=L.stamp
  local s=Config.index[key]
  if positionAxis(key) and v<0 then m.s=L.t.ovui.auto
  elseif type(v)=='number' and (key:match('Volume$') or key=='volume' or key=='duckLevel' or key:match('Opacity$') or key:match('Content$')) then
@@ -126,8 +127,8 @@ local function row(app,key,x,y,w)
   if W.visible(y,32) then
    W.cell(label[1],x+2,y+8,w*0.45,12,c.body)
    local labels=rowLabels[key]
-   if not labels or labels.lang~=L.lang then
-    labels={lang=L.lang}
+   if not labels or labels.lang~=L.stamp then
+    labels={lang=L.stamp}
     local names=L.t.choices[key:match('(%u%a*)$') or key] or L.t.choices[key]
     for i,choice in ipairs(s[3]) do labels[i]=names and names[choice] or choice end
     rowLabels[key]=labels
@@ -183,7 +184,11 @@ end
 -- Clips manquants (avertissement) et essai de la voix : page Accueil et page Radio et voix.
 local function missingClips(app,x,y,w)
  local missing=(app.voiceTotal or 0)-(app.voicePresent or 0)
- if missing>0 then y=y+W.message(fmt('missing',L.t.home.missing,missing),x,y,w,'wn')+6 end
+ -- Langue d'un pack (Beta 2.3.0) : clips du pack, à réinstaller depuis la section Langues.
+ if missing>0 then
+  local pack=L.lang~='EN'
+  y=y+W.message(fmt(pack and 'missingPack' or 'missing',pack and L.t.home.missingPack or L.t.home.missing,missing),x,y,w,'wn')+6
+ end
  return y
 end
 local function voiceTest(app,x,y,prefix)
@@ -393,14 +398,14 @@ local function summaryLines(app,t,plan,o,mark)
  -- Arrêt engagé : tour du « box » dit à la radio, comme l'overlay Stratégie (jamais l'optimum recalculé à côté).
  local opt=t.boxLap or plan.optimal or false
  local a,b,l,d=round(plan.degNow or 0,2),round(plan.degAtStop or 0,2),round(t.loss or 0,1),fs and round(fs.delta,1) or false
- if m.lang~=L.lang or m.opt~=opt or m.w1~=w1 or m.w2~=w2 or m.stops~=plan.stops then
-  m.lang=L.lang; m.opt=opt; m.w1=w1; m.w2=w2; m.stops=plan.stops; m.a=nil
+ if m.lang~=L.stamp or m.opt~=opt or m.w1~=w1 or m.w2~=w2 or m.stops~=plan.stops then
+  m.lang=L.stamp; m.opt=opt; m.w1=w1; m.w2=w2; m.stops=plan.stops; m.a=nil
   if opt and w1 then
    m.line1=string.format('%s %s'..SEP..'%s T%d'..SEP..'%s %d',o.window,U.lapRange(w1,w2),o.optimal,opt,o.stops,plan.stops)
   else m.line1=o.noStop end
  end
- if m.a~=a or m.b~=b or m.l~=l or m.d~=d or m.lang2~=L.lang then
-  m.a,m.b,m.l,m.d,m.lang2=a,b,l,d,L.lang
+ if m.a~=a or m.b~=b or m.l~=l or m.d~=d or m.lang2~=L.stamp then
+  m.a,m.b,m.l,m.d,m.lang2=a,b,l,d,L.stamp
   m.line2=string.format('%s +%s → +%s s %s',o.deg,U.fixed(a/100,2,mark),U.fixed(b/100,2,mark),o.vsNew)
   local line=string.format('%s %s s',o.pitLoss,U.fixed(l/10,1,mark))
   if d then line=line..SEP..string.format('%s %s %s',o.fuel,U.gap(d/10,1,mark),o.laps) end
@@ -410,8 +415,8 @@ local function summaryLines(app,t,plan,o,mark)
  local r=t.rejoin; local du=t.duel
  local pos=r and r.position or false
  local uc,oc,th=du and (du.undercut and 1 or 0) or false,du and (du.overcut and 1 or 0) or false,du and du.threat and true or false
- if m.lang3~=L.lang or m.pos~=pos or m.uc~=uc or m.oc~=oc or m.th~=th then
-  m.lang3=L.lang; m.pos=pos; m.uc=uc; m.oc=oc; m.th=th
+ if m.lang3~=L.stamp or m.pos~=pos or m.uc~=uc or m.oc~=oc or m.th~=th then
+  m.lang3=L.stamp; m.pos=pos; m.uc=uc; m.oc=oc; m.th=th
   local line=pos and string.format('%s %s',o.rejoin,string.format(o.position,pos)) or ''
   if du then
    local duels=string.format('%s %s'..SEP..'%s %s',o.undercut,du.undercut and o.possible or o.no,o.overcut,du.overcut and o.possible or o.no)
@@ -528,6 +533,77 @@ function CUSTOM.mute(app,x,y,w)
  end
  y=y+38
  return y+W.message(L.t.home.silent,x,y,w,'mut')+6
+end
+-- Langues (Beta 2.3.0, src/packs.lua) : l'anglais (porté par l'app), puis chaque langue installée ou publiée : état,
+-- version, actions (choisir, installer, mettre à jour, retirer, annuler) ; liste demandée à GitHub, lien vers le dépôt.
+local function packRow(app,x,y,w,code)
+ local m=app.packs; local P=L.t.packs; local c=W.colors()
+ local inst=m.installed[code]; local r=m.remote and m.remote[code]
+ local view=code~='EN' and Packs.view(m,code) or nil
+ local using=app.cfg.language==code
+ W.text(Packs.name(m,code),x+2,y+4,13,using and c.cyanText or c.text,'body')
+ W.text(code,x+2,y+20,10,c.label,'mono')
+ local state
+ if code=='EN' then state=P.builtIn
+ elseif view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady' then state=P[view]
+ elseif view=='failed' then state=P.failed[m.job.error] or P.failed.net
+ elseif view=='update' then state=string.format(P.updateTo,inst.version,r.version)
+ elseif inst then state=string.format(P.installed,inst.version)
+ elseif r then state=string.format(P.available,r.version)
+ else state=P.notInstalled end
+ if m.orphans[code] and not inst then state=L.t.packs.orphan end
+ W.text(state,x+w*0.3,y+11,11,view=='failed' and c.dangerText or view=='update' and c.cyanText or c.muted,'body')
+ local bx=x+w-100
+ local busy=Packs.busy(m)
+ if view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady' then
+  if W.button('pack_cancel_'..code,P.cancel,bx,y+4,100,26) then app.packAct('cancel',code) end
+ elseif view=='install' or view=='update' or view=='failed' and r then
+  if W.button('pack_get_'..code,view=='install' and P.install or P.update,bx,y+4,100,26,not busy,nil,busy and 'disabled' or 'primary') then app.packAct('install',code) end
+  bx=bx-110
+ end
+ if (inst or m.orphans[code] and not using) and not (view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady') then
+  local v=app.view; local key='remove_'..code
+  local armed=v and app.real-(v[key] or -1e9)<4
+  if W.button('pack_remove_'..code,armed and P.confirm or P.remove,bx,y+4,100,26,armed,nil,busy and 'disabled' or armed and 'danger' or nil) and not busy then
+   if armed then app.packAct('remove',code); v[key]=-1e9 elseif v then v[key]=app.real end
+  end
+  bx=bx-110
+ end
+ if (code=='EN' or inst) and not using then
+  if W.button('pack_use_'..code,P.use,bx,y+4,100,26) then app.set('language',code) end
+ elseif using then W.chip(P.inUse,bx+100-W.chipWidth(P.inUse),y+9,'c') end
+ W.rect(x,y+35,w,1,c.ruleSoft)
+ return y+36
+end
+function CUSTOM.languages(app,x,y,w)
+ local m=app.packs; local P=L.t.packs
+ if not m then return y end
+ y=y+6
+ if app.cfg.language~='EN' and not m.installed[app.cfg.language] then
+  y=y+W.message(string.format(P.missing,Packs.name(m,app.cfg.language)),x,y,w,'wn')+6
+ end
+ local codes={'EN'}
+ local seen={EN=true}
+ local function add(code) if not seen[code] then seen[code]=true; codes[#codes+1]=code end end
+ for code in pairs(m.installed) do add(code) end
+ for code in pairs(m.orphans) do add(code) end
+ if m.remote then for code in pairs(m.remote) do add(code) end end
+ add(app.cfg.language)
+ table.sort(codes,function(a,b) if a=='EN' or b=='EN' then return a=='EN' end return a<b end)
+ for _,code in ipairs(codes) do
+  if W.visible(y,36) then y=packRow(app,x,y,w,code) else y=y+36 end
+ end
+ y=y+8
+ if m.phase=='checking' then y=y+W.message(P.checking,x,y,w,'mut')+6
+ elseif m.phase=='failed' then y=y+W.message(P.failed[m.error] or P.failed.net,x,y,w,'wn')+6
+ elseif not m.remote then y=y+W.message(P.none,x,y,w,'mut')+6 end
+ if W.visible(y,28) then
+  local bw=(w-10)/2
+  if W.button('pack_check',P.check,x,y,bw,28,false,nil,(m.phase=='checking' or not app.packPort.ready) and 'disabled' or nil) and m.phase~='checking' then app.packAct('check') end
+  if W.button('pack_page',P.page,x+bw+10,y,bw,28) then app.packAct('page') end
+ end
+ y=y+38
+ return y+W.message(P.help,x,y,w,'mut')+6
 end
 -- Édition en jeu : ouvrir ou fermer depuis ici aussi, position du bouton, retour en haut au centre.
 function CUSTOM.editor(app,x,y,w)
@@ -724,14 +800,14 @@ local function updateHeader(app,v,x,limit)
  local failed=view and view:sub(1,3)=='err'
  if offered and (view=='available' or view=='driving' or AAI_VIEWS[view] or failed) then
   local r=u.release
-  if v.updFor~=r.version or v.updLang~=L.lang then v.updFor=r.version; v.updLang=L.lang; v.updLabel=string.format(U2.header,r.version); v.updTip=string.format(U2.headerTip,r.version) end
+  if v.updFor~=r.version or v.updLang~=L.stamp then v.updFor=r.version; v.updLang=L.stamp; v.updLabel=string.format(U2.header,r.version); v.updTip=string.format(U2.headerTip,r.version) end
   if AAI_VIEWS[view] or failed then
    local label=failed and U2.headerErr or U2.headerAai
    local bw=math.max(60,math.min(limit-x,W.width(W.upper(label),12,'display')+26+16)) -- icône d'alerte comprise
    if W.button('upd_header',label,x,12,bw,24,false,updateText(app,u,view),'danger','warn') then v.tab='diag' end
    return x+bw+12
   end
-  -- Beta 2.2.5 : actif de partout (téléchargement en roulant, copie à l'arrêt).
+  -- Beta 2.3.0 : actif de partout (téléchargement en roulant, copie à l'arrêt).
   local bw=math.max(60,math.min(limit-x,200,W.width(W.upper(v.updLabel),12,'display')+26))
   if W.button('upd_header',v.updLabel,x,12,bw,24,true,v.updTip,'primary') then app.updateAct('install') end
   return x+bw+12
@@ -740,7 +816,33 @@ local function updateHeader(app,v,x,limit)
  if busy and not Update.reported(u) then return x+W.chip(busy,x,15,'c')+12 end
  return x+4
 end
-local LANGUAGES={'FR','EN'}
+-- Beta 2.3.0 : pack de la langue choisie à installer ou à mettre à jour (src/packs.lua) : bouton « Installer Italiano » /
+-- « Mettre à jour Italiano » à côté de celui de l'app, actif de partout (téléchargement en roulant, copie à l'arrêt) ;
+-- pendant le travail, son étape ; en échec, bouton d'alerte qui ouvre l'onglet Radio et voix.
+local function packHeader(app,v,x,limit)
+ local m=app.packs
+ local lang=app.cfg.language
+ if not m or lang=='EN' or limit-x<60 then return x end
+ local P=L.t.packs
+ local view,r=Packs.view(m,lang)
+ local name=Packs.name(m,lang)
+ if view=='install' or view=='update' then
+  local label=string.format(view=='install' and P.headerInstall or P.headerUpdate,name)
+  local bw=math.max(60,math.min(limit-x,220,W.width(W.upper(label),12,'display')+26))
+  if W.button('pack_header',label,x,12,bw,24,true,string.format(P.headerTip,name,r.version),'primary') then app.packAct('install',lang) end
+  return x+bw+12
+ end
+ if view=='failed' then
+  local job=m.job
+  local label=string.format(P.headerUpdate,name)
+  local bw=math.max(60,math.min(limit-x,220,W.width(W.upper(label),12,'display')+26+16))
+  if W.button('pack_header',label,x,12,bw,24,false,P.failed[job.error] or P.failed.net,'danger','warn') then v.tab='radio' end
+  return x+bw+12
+ end
+ local busy=view and P[view]
+ if busy then return x+W.chip(name..' · '..busy,x,15,'c')+12 end
+ return x
+end
 function M.draw(v,app)
  if not v.fonts then v.fonts=true; if W.fontDir~=app.fontDir then W.setFonts(app.fontDir) end end
  app.view=v
@@ -763,8 +865,11 @@ function M.draw(v,app)
  local chip,kind=M.linkChip(app.link)
  -- Fenêtre de réglages en jeu (comme SuperHUD) : petite croix à droite de l'interrupteur général.
  local cross=app.gameWindow and 34 or 0
- local edge=w-12-cross-44-90-W.dotChipWidth(chip)-(app.radioMuted and W.dotChipWidth(L.t.ui.mutedChip)+8 or 0)
+ local langs=app.languages and app.languages() or {'EN'}
+ local lw=38*#langs
+ local edge=w-12-cross-44-lw-14-W.dotChipWidth(chip)-(app.radioMuted and W.dotChipWidth(L.t.ui.mutedChip)+8 or 0)
  x=updateHeader(app,v,x,edge-12)
+ x=packHeader(app,v,x,edge-12)
  local right=w-12
  if app.gameWindow then
   -- Ferme seulement cette fenêtre (la barre des applications de CSP la rouvre) ; les overlays restent.
@@ -778,9 +883,11 @@ function M.draw(v,app)
  end
  if W.switch('master',right-30,16,app.cfg.enabled,L.t.keys.enabled[2]) then app.set('enabled',not app.cfg.enabled) end
  right=right-44
- local picked=W.segment('lang',LANGUAGES,right-76,12,76,24,app.cfg.language=='EN' and 2 or 1)
- if picked then app.set('language',picked==2 and 'EN' or 'FR') end
- right=right-90
+ local sel=1
+ for i,code in ipairs(langs) do if code==app.cfg.language then sel=i end end
+ local picked=W.segment('lang',langs,right-lw,12,lw,24,sel)
+ if picked and langs[picked]~=app.cfg.language then app.set('language',langs[picked]) end
+ right=right-lw-14
  local cw=W.dotChipWidth(chip)
  local left=right-cw
  W.dotChip(chip,left,15,kind)

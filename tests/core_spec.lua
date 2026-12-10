@@ -158,7 +158,7 @@ function T.say_numbers_and_missing_clips()
  check(paths[2]=='vox/FR/num/01.wav' and paths[3]=='vox/FR/83_virgule.wav' and paths[4]=='vox/FR/num/02.wav','number clips')
  check(Say.paths(s,Say.expand(s,{'carLeft'}))==nil,'missing clip -> written only')
  Say.setLanguage(s,'EN'); check(Say.text(s,parts)=='Gap ahead: 1.2 seconds.','EN text '..Say.text(s,parts))
- check(Catalog.numberFR(81)=='quatre-vingt-un' and Catalog.numberFR(21)=='vingt et un' and Catalog.numberFR(80)=='quatre-vingts','french numbers')
+ check(Catalog.rule('FR','decimal')==',' and Catalog.rule('FR','singular')=='lt2' and Catalog.rule('FR','hundred')=='plain' and Catalog.rule('DE','decimal')=='.','number rules from the pack, English otherwise')
 end
 function T.timing_gap_between_two_cars()
  local t=Timing.new()
@@ -489,8 +489,10 @@ function T.everything_is_wired()
  for p in pairs(en) do check(fr[p],'EN text without FR: '..p) end
 end
 function T.config_validation()
- local c=Config.load({volume=9,language='DE',gapEvery=2.4,sideBySide='oui'})
- check(c.volume==2,'bounded'); check(c.language=='FR','choice'); check(c.gapEvery==2,'step'); check(c.sideBySide==true,'bool default')
+ local c=Config.load({volume=9,language='de',gapEvery=2.4,sideBySide='oui'})
+ check(c.volume==2,'bounded'); check(c.language=='EN','language: two capital letters, else English'); check(c.gapEvery==2,'step'); check(c.sideBySide==true,'bool default')
+ -- Beta 2.3.0 : une langue d'un pack est gardée même sans son pack (installation proposée).
+ check(Config.load({language='DE'}).language=='DE' and Config.load({language='../X'}).language=='EN' and Config.load({}).language=='EN','language code kept, English by default')
 end
 -- Signal d'ouverture : une tonalité au début de chaque transmission (pas entre les clips d'une phrase) ; jamais pour la
 -- priorité 1 ni pour une transmission qui suit la précédente de moins de 1 s (1.3.1, radio instantanée) ; item.clips

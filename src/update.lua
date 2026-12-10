@@ -193,7 +193,7 @@ function M.manifestVersion(text)
  if type(text)~='string' then return nil end
  return M.label(('\n'..unmarked(text)):match('\n[ \t]*VERSION[ \t]*=[ \t]*([^\r\n]+)'))
 end
--- Moment de la copie finale (Beta 2.2.5, demande du pilote du 10/12/2026 : la mise à jour se lance de partout, la
+-- Moment de la copie finale (Beta 2.3.0, demande du pilote du 10/12/2026 : la mise à jour se lance de partout, la
 -- copie fige le jeu plusieurs secondes et attend donc l'arrêt). true : tout de suite (pause, rediffusion, joueur qui ne
 -- pilote pas : abandon ou IA au volant) ; 'still' : voiture du joueur arrêtée n'importe où (grille, stand, bord de
 -- piste), copie après M.stopHold s d'arrêt continu (jamais au milieu d'un tête-à-queue) ; false : en roulant. frame :
@@ -469,7 +469,7 @@ end
 -- Nettoyage du dossier de travail (Beta 1.37) : seulement sans repère (aucune copie à reprendre) ni démarrage surveillé
 -- (version précédente encore utile au retour automatique), jamais pendant une opération ni avec un paquet extrait gardé
 -- pour un nouveau clic ; noté au journal s'il a effacé quelque chose.
--- Beta 2.2.5 : nil tant que le paquet extrait (next/, tout le paquet) s'efface encore par tranches (port.tidyStep) :
+-- Beta 2.3.0 : nil tant que le paquet extrait (next/, tout le paquet) s'efface encore par tranches (port.tidyStep) :
 -- rappelé à l'image suivante (jamais 1768 fichiers effacés d'un bloc au redémarrage : 516 ms mesurés le 10/12/2026).
 function M.tidy(u,port)
  if M.busy(u) or u.release and u.release.staged then return 0 end
@@ -481,7 +481,7 @@ function M.tidy(u,port)
 end
 -- Réponse encore attendue : aucune annulation ni nouvelle opération depuis la demande (jeton u.gen).
 local function live(u,gen) return u.gen==gen end
--- Étape suivante à l'image suivante (port.defer, Beta 2.2.5 : la vérification se fait en roulant, jamais d'un bloc ;
+-- Étape suivante à l'image suivante (port.defer, Beta 2.3.0 : la vérification se fait en roulant, jamais d'un bloc ;
 -- 171 ms mesurés d'un bloc le 10/12/2026) ; sans port.defer (tests), tout de suite.
 local function later(port,fn) if has(port,'defer') then port.defer(fn) else fn() end end
 -- Vérification (une fois par lancement, ou au bouton : au plus une fois par M.checkGap s).
@@ -557,7 +557,7 @@ local function stagedFits(u,port)
  if not has(port,'sourceText') or not has(port,'companionLayout') then return true end
  return fits(u.release,port,port.sourceText('next',M.companion.layout),function() return port.sourceText('next','manifest.ini') end)
 end
--- Installation (un clic, de partout depuis la Beta 2.2.5) : paquet déjà extrait et intact repris tel quel ; sinon
+-- Installation (un clic, de partout depuis la Beta 2.3.0) : paquet déjà extrait et intact repris tel quel ; sinon
 -- téléchargement, contrôles et extraction, en roulant comme à l'arrêt ; la copie finale attend l'arrêt (M.tick).
 function M.install(u,port,stopped)
  local r=u.release
@@ -680,7 +680,7 @@ function M.view(u,stopped)
   end
   return errorViews[u.error] or 'errNet'
  end
- -- Beta 2.2.5 : l'installation se lance de partout (la copie attend l'arrêt).
+ -- Beta 2.3.0 : l'installation se lance de partout (la copie attend l'arrêt).
  if phase=='available' then return 'available' end
  if phase=='restarting' then return u.after=='rollback' and 'rolledback' or 'done' end
  if busyViews[phase] then return busyViews[phase] end

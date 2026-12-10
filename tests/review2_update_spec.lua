@@ -5,7 +5,7 @@
 if rawget(_G,'ac')==nil then rawset(_G,'ac',{}) end
 local Up=require('src/update')
 local Remote=require('src/remote')
--- Vérification d'un bloc dans ces tests (Beta 2.2.5 : une étape par image en jeu, vue par UPDATE_REMOTE_VERIFY_FRAMES).
+-- Vérification d'un bloc dans ces tests (Beta 2.3.0 : une étape par image en jeu, vue par UPDATE_REMOTE_VERIFY_FRAMES).
 Remote.stepFrames=false
 local Fake=require('tests/updatefake')
 local tests={}

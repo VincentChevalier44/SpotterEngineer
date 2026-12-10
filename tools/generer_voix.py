@@ -21,7 +21,11 @@ Nécessite une connexion (service de synthèse de Microsoft Edge), Python avec e
 Voix du spotter (Beta 2.0.0, choix du pilote) : voix féminine de Catalog.femaleVoices (Denise, Jenny) pour les clips
 du spotter seul (Catalog.spotterOnly, à leur place) et pour la copie féminine des clips communs, nombres, durées et
 positions (vox/<LANGUE>/F/…) ; l'ingénieur garde la voix masculine.
+Beta 2.3.0 : l'app ne porte que l'anglais (vox/EN) ; une autre langue est un pack (dossier avec pack.txt, format de
+src/langpack.lua) : --pack <dossier> lit ses textes, ses règles et ses voix (meta.voice, meta.femaleVoice) et écrit ses
+clips dans <dossier>/vox/ (centaines aux mots propres et « un » accordé compris), jamais dans le dossier de l'app.
 Usage :  python tools/generer_voix.py            (seulement les clips absents, et le signal s'il manque)
+         python tools/generer_voix.py --pack <dossier du pack>   (mêmes options ; clips du pack)
          python tools/generer_voix.py --feminin  (refaire en voix féminine les clips du spotter seul déjà présents)
          python tools/generer_voix.py --force    (refaire les clips 35 et plus, nombres, durées, positions, signal)
          python tools/generer_voix.py --tout     (tout refaire, clips 01 à 34 compris)
@@ -39,7 +43,10 @@ import edge_tts
 from lupa import LuaRuntime
 
 APP = Path(__file__).resolve().parents[1]
-VOICES = {'FR': 'fr-FR-HenriNeural', 'EN': 'en-US-GuyNeural'}
+# Langue générée et dossier de ses clips (anglais : vox/EN de l'app ; pack : <dossier>/vox), fixés au lancement.
+LANG = 'EN'
+OUT = APP / 'vox' / 'EN'
+PACK_TEXT = None
 FFMPEG = shutil.which('ffmpeg')
 TRIM = ('silenceremove=start_periods=1:start_duration=0:start_threshold=-50dB:start_silence=0.02,areverse,'
         'silenceremove=start_periods=1:start_duration=0:start_threshold=-50dB:start_silence=0.06,areverse')
@@ -106,6 +113,14 @@ TONES = {
 def runtime():
     lua = LuaRuntime()
     lua.execute("local p=... ; package.path=p..'/?.lua;'..package.path", APP.as_posix())
+    if PACK_TEXT is not None:
+        code = lua.execute("""
+          local text=...
+          local p=assert(require('src/langpack').parse(text))
+          assert(require('src/catalog').install(p.meta.code,p),'pack refusé')
+          return p.meta.code
+        """, PACK_TEXT)
+        assert code == LANG, f'pack {code} et non {LANG}'
     return lua
 
 
@@ -113,8 +128,9 @@ def catalog(everything=False):
     lua = runtime()
     cat = lua.eval("(require('src/catalog'))")
     say = lua.eval("(require('src/say'))")
-    languages = [cat.languages[k] for k in range(1, len(cat.languages) + 1)]
-    assert set(languages) == set(VOICES), 'une voix edge-tts par langue du catalogue'
+    languages = [LANG]
+    assert cat.voices[LANG] and cat.femaleVoices[LANG], 'voix edge-tts de la langue (pack : meta.voice, meta.femaleVoice)'
+    VOICES = {LANG: str(cat.voices[LANG])}
     jobs = []
     order = cat.order
     female = {str(k): str(v) for k, v in cat.femaleVoices.items()}
@@ -145,11 +161,21 @@ def catalog(everything=False):
         # Positions « Tu es P7 » (écrit « Pé 7 » pour edge-tts en français : « P7 » y est mal prononcé).
         for n in range(1, int(cat.maxPosition) + 1):
             numbers.append((cat.positionFile(n), cat.positionSpoken(lang, n), FAST))
+        # Centaines aux mots propres (règle hundred = words) : centaine exacte lue depuis les chiffres, mot dit avant le
+        # reste (num.1xx…) ; « un » accordé à l'unité (num.1.<clip>).
+        if str(cat.rule(lang, 'hundred')) == 'words':
+            for h in range(1, 10):
+                numbers.append((cat.hundredFile(h, True), str(h * 100), None))
+                numbers.append((cat.hundredFile(h, False), str(cat.rules[lang].num[h]), None))
+        for k in range(1, len(cat.oneUnits) + 1):
+            word = cat.oneWord(lang, cat.oneUnits[k])
+            if word:
+                numbers.append((cat.oneFile(cat.oneUnits[k]), str(word), None))
         for name, text, rate in numbers:
             jobs.append((lang, name, text, True, rate, None, VOICES[lang], False))
         for name, text, rate in numbers:
             jobs.append((lang, fdir + name, text, True, rate, None, female[lang], False))
-    assert len(jobs) == int(cat.fileCount()), 'un travail par fichier attendu'
+    assert len(jobs) == int(cat.fileCount(lua.table_from([LANG]))), 'un travail par fichier attendu'
     return jobs, str(cat.toneFile)
 
 
@@ -204,7 +230,7 @@ def encode(raw, chain, out, tmp):
 
 
 async def one(lang, name, text, redo, rate, pitch, voice_name, femaleNow, force, sem, report):
-    target = APP / 'vox' / lang / name
+    target = OUT / name
     if target.exists() and not (force and redo) and not femaleNow:
         report['skipped'] += 1
         return
@@ -234,9 +260,11 @@ async def one(lang, name, text, redo, rate, pitch, voice_name, femaleNow, force,
 
 async def main(force, everything, feminin=False):
     jobs, tone = catalog(everything)
+    print(f'{LANG} : {len(jobs)} clips attendus dans {OUT}')
     # --feminin : les clips du spotter seul déjà présents (voix masculine d'avant Beta 2.0.0) sont refaits.
     jobs = [(l, n, t, r, ra, p, v, refeminin and feminin) for l, n, t, r, ra, p, v, refeminin in jobs]
-    radio_tone(tone, force)
+    if LANG == 'EN':
+        radio_tone(tone, force)
     report = {'done': 0, 'skipped': 0, 'failed': []}
     sem = asyncio.Semaphore(4)
     await asyncio.gather(*(one(lang, name, text, redo, rate, pitch, voice, again, force, sem, report)
@@ -250,5 +278,10 @@ async def main(force, everything, feminin=False):
 
 
 if __name__ == '__main__':
+    if '--pack' in sys.argv:
+        folder = Path(sys.argv[sys.argv.index('--pack') + 1]).resolve()
+        PACK_TEXT = (folder / 'pack.txt').read_text(encoding='utf-8')
+        LANG = re.search(r'^meta\.code=([A-Z]{2})$', PACK_TEXT, re.M).group(1)
+        OUT = folder / 'vox'
     everything = '--tout' in sys.argv
     sys.exit(asyncio.run(main('--force' in sys.argv or everything, everything, '--feminin' in sys.argv)))

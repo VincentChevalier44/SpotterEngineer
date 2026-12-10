@@ -1,4 +1,4 @@
--- SpotterEngineer : spotter et ingénieur de course à la voix (français / anglais), adossés à AdvancedIA.
+-- SpotterEngineer : spotter et ingénieur de course à la voix (anglais ; autres langues par packs), adossés à AdvancedIA.
 -- Sans AdvancedIA connecté et en marche (pont src/bridge_layout.lua), l'app ne dit rien : elle affiche seulement
 -- l'état de la liaison. Une image : lecture de CSP (src/port.lua) -> liaison -> chronométrage -> spotter et ingénieur
 -- (modules purs, chacun protégé) -> radio. Fenêtres : réglages (SPE__MAIN) et trois overlays (Spotter, Ingénieur,
@@ -85,6 +85,24 @@ local cfg=Config.load(stored)
 -- Vue effective pour la logique : une section d'annonces coupée y fait taire ses options (src/config.lua).
 local run=Config.effective(cfg)
 -- Overlays propres à chaque bureau d'applications AC (src/config.lua, M.desktopKeys).
+-- Packs de langue (Beta 2.3.0, src/packs.lua) : ceux du dossier de l'app (lang/<CODE>/pack.txt) installés avant tout
+-- texte ou toute annonce. Installation d'avant les packs (vox/FR présent, langue jamais enregistrée : le français était
+-- la langue par défaut) : le français gardé ; sans son pack, l'app parle anglais et propose de l'installer.
+local Packs=require('src/packs')
+local packPort
+do
+ local ok,made=pcall(function() return require('src/packport').new() end)
+ packPort=ok and type(made)=='table' and made or {ready=false}
+end
+local packs=Packs.new()
+local packCodes={}
+pcall(function()
+ packCodes=Packs.loadInstalled(packs,packPort,function(code,pack) return Lang.install(code,pack) and Catalog.install(code,pack) end)
+end)
+if stored.language==nil then
+ local ok,old=pcall(function() return io.dirExists(appDir..'/vox/FR') end)
+ if ok and old then cfg.language='FR' end
+end
 local desktops=Config.loadDesktops(stored.desktops,stored.schema)
 local hadDesktops=type(stored.desktops)=='table'
 local activeDesktop=nil
@@ -101,6 +119,12 @@ local link=Link.new(installed,hasBridge,release)
 local hello,data,bridgeWhy=Port.bridgeOpen()
 local voice=Voice.new({play=Port.play,playing=Port.playing,stop=Port.stop,prepare=Port.prepare,start=Port.start})
 local files,present=Port.voiceFiles(appDir..'/vox')
+-- Clips de la langue de la radio présents et attendus (accueil, diagnostic).
+local function voiceCount(lang)
+ local n=0
+ Catalog.eachFile(function(rel) if files[rel] then n=n+1 end end,{lang})
+ return n,Catalog.fileCount({lang})
+end
 local chirpPath=appDir..'/'..Catalog.toneFile
 local chirp=nil
 pcall(function() if io.fileExists(chirpPath) then chirp=chirpPath end end)
@@ -141,7 +165,7 @@ voice.onEvent=function(kind,item,again)
  elseif kind=='repeat' then jlog('radio non redite (déjà entendue) : '..tostring(item.key)) end
 end
 local app={cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),whkLogo=Port.appFile('whk_logo.png'),openURL=Port.openURL,
- oldFolder=Port.oldFolderInstalled(),has={setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest()),ailinestudio=Markers.installed(Port.aiLineStudioManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount(),now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}
+ oldFolder=Port.oldFolderInstalled(),has={setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest()),ailinestudio=Markers.installed(Port.aiLineStudioManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount({'EN'}),packs=packs,packPort=packPort,now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}
 -- Horloge de la radio (app.radioNow, ctx.real, Voice.step) : le temps réel sans les pauses du jeu. En pause, les délais
 -- de la radio (validité, délai par clé, rythme, redite) ne s'écoulent pas ; la phrase en cours finit, et l'essai de la
 -- voix (priorité 1) part quand même.
@@ -172,6 +196,7 @@ local function apply()
  voice.muted=not cfg.enabled or app.radioMuted==true
  if sayer.lang~=cfg.language then Voice.purge(voice,anyCall) end
  Say.setLanguage(sayer,cfg.language)
+ present,app.voiceTotal=voiceCount(sayer.lang); app.voicePresent=present
  sayer.chirp=cfg.chirp and chirp or nil
  -- Clips de sécurité de la langue préchargés (radio instantanée, src/port.lua) : au lancement et au changement de
  -- langue seulement (jamais à chaque réglage déplacé).
@@ -268,12 +293,71 @@ local function updateTick()
  end
  -- Démarrage confirmé (images et dessins de la fenêtre ou des overlays) : surveillance levée, restes effacés.
  if not booted and bootFrames>=BOOT_FRAMES and bootDraws>=BOOT_DRAWS then booted=true; tidying=true; pcall(updatePort.bootOk) end
- -- Restes effacés par tranches (Beta 2.2.5) : Update.tidy rend nil tant qu'il en reste.
+ -- Restes effacés par tranches (Beta 2.3.0) : Update.tidy rend nil tant qu'il en reste.
  if tidying then local ok,n=pcall(Update.tidy,updater,updatePort); if not ok or n~=nil then tidying=false end end
  -- État pour l'accueil d'AdvancedIA (contrat v1) : écrit à chaque changement.
  local text=Update.status(updater,app.updateStopped)
  if text and text~=statusText then statusText=text; Port.store(Update.statusKey,text) end
  updateLog()
+end
+-- Packs de langue (Beta 2.3.0) : liste publiée demandée avec la vérification de lancement (même réglage), téléchargement
+-- de partout, copie ou retrait à l'arrêt ; pack copié relu tout de suite (textes, annonces, clips), sans redémarrage.
+local packsAsked=false
+local packEvents={}
+local function packsChanged()
+ files=Port.voiceFiles(appDir..'/vox'); sayer.files=files
+ warmLang=nil
+ Port.release()
+ apply()
+end
+packPort.beforeCopy=function() Voice.stop(voice); Port.release() end
+-- Port lu dans app.packPort à chaque appel (remplacé par un faux port dans les tests d'intégration).
+local function packTick()
+ local now=Port.clock()
+ local port=app.packPort
+ local me=F.cars and F.cars[F.player]
+ local stopped=Update.stopped and Update.stopped(F,me) or false
+ local ev,code,pack=Packs.tick(packs,port,stopped,now)
+ if ev=='installed' then
+  Lang.install(code,pack); Catalog.install(code,pack)
+  local info=packs.job and packs.job.info
+  jlog(string.format('langue %s : pack v%s installé (%s fichiers copiés sur %s, %.0f ms)',code,tostring(pack.meta.version),
+   tostring(info and info.copied or '?'),tostring(info and info.compared or '?'),info and info.ms or 0))
+  packsChanged()
+ elseif ev=='removed' then
+  Lang.uninstall(code); Catalog.uninstall(code)
+  jlog('langue '..code..' retirée')
+  packsChanged()
+ end
+ local job=packs.job
+ if job and job.phase=='failed' and not packEvents[job] then
+  packEvents[job]=true
+  jlog(string.format('langue %s : échec du pack (%s%s)',job.code,tostring(job.error),job.detail and ', '..tostring(job.detail) or ''))
+ end
+ if not packsAsked and port.ready and cfg.updateCheck and now-updateStart>=UPDATE_DELAY then
+  packsAsked=true; Packs.check(packs,port,now)
+ end
+end
+-- Actions de la fenêtre (src/ui.lua) : vérifier la liste, installer ou mettre à jour, retirer, annuler, page du dépôt.
+function app.packAct(action,code)
+ local now=Port.clock()
+ local port=app.packPort
+ if not port.ready then return end
+ if action=='check' then Packs.check(packs,port,now)
+ elseif action=='install' then if Packs.install(packs,port,code,now) then jlog('langue '..code..' : téléchargement du pack') end
+ elseif action=='remove' then Packs.remove(packs,code)
+ elseif action=='cancel' then Packs.cancel(packs)
+ elseif action=='page' and updatePort.open then updatePort.open(Packs.page) end
+end
+-- Langues proposées au choix : l'anglais, les packs installés, et la langue choisie même sans son pack (installation
+-- proposée).
+function app.languages()
+ local out={}
+ for _,code in ipairs(Catalog.languages) do out[#out+1]=code end
+ local seen=false
+ for _,code in ipairs(out) do if code==cfg.language then seen=true end end
+ if not seen then out[#out+1]=cfg.language end
+ return out
 end
 -- Actions des overlays (fenêtre de réglages et raccourcis).
 function app.recenter(o) app.set(o..'X',-1); app.set(o..'Y',-1); app.set(o..'Scale',1) end
@@ -719,6 +803,7 @@ function script.update(dt)
  protected(radioStep)
  protected(duckFrame,dt)
  protected(updateTick)
+ protected(packTick)
  protected(journalStep)
 end
 -- Fenêtres : une erreur de dessin ne laisse ni police ni découpe ouverte.

@@ -6,7 +6,7 @@ SpotterEngineer is not a standalone app: it works only on top of [AdvancedIA](ht
 
 | SpotterEngineer | AdvancedIA required | Bridge version |
 |---|---|---|
-| Beta 2.2.5 | Beta 2.0.2 or later (Beta 2.0.8.1 recommended; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |
+| Beta 2.3.0 | Beta 2.0.2 or later (Beta 2.0.8.1 recommended; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |
 | Beta 2.2.4 | Beta 2.0.2 or later (Beta 2.0.8.1 recommended; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |
 | Beta 2.2.3 | Beta 2.0.2 or later (tested with Beta 2.0.7.1; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |
 | Beta 2.2.2 | Beta 2.0.2 or later (tested with Beta 2.0.7.1; the F1 compound rule key needs Beta 2.0.3; finish places without the Safety Car need Beta 2.0.7.1) | v2 |

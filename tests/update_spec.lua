@@ -5,7 +5,7 @@
 if rawget(_G,'ac')==nil then rawset(_G,'ac',{}) end
 local Up=require('src/update')
 local Remote=require('src/remote')
--- Vérification d'un bloc dans ces tests (Beta 2.2.5 : une étape par image en jeu, vue par UPDATE_REMOTE_VERIFY_FRAMES).
+-- Vérification d'un bloc dans ces tests (Beta 2.3.0 : une étape par image en jeu, vue par UPDATE_REMOTE_VERIFY_FRAMES).
 Remote.stepFrames=false
 local Fake=require('tests/updatefake')
 local tests={}
@@ -160,7 +160,7 @@ tests.UPDATE_DIGEST_AND_CONTENT=function()
  assert(Up.requires(list,function() return "local bit=require('bit')" end),'library modules ignored')
  assert(Up.manifestVersion('[ABOUT]\r\nVERSION=1.34\r\n')=='1.34' and Up.manifestVersion('NAME=x')==nil and Up.manifestVersion(nil)==nil)
  assert(Up.manifestVersion('REQUIRED_VERSION=0.2.3\nVERSION=1.34')=='1.34' and Up.manifestVersion('REQUIRED_VERSION=0.2.3')==nil)
- -- Moment de la copie (Beta 2.2.5) : pause, rediffusion, IA au volant ou abandon : tout de suite (true) ; voiture
+ -- Moment de la copie (Beta 2.3.0) : pause, rediffusion, IA au volant ou abandon : tout de suite (true) ; voiture
  -- arrêtée n'importe où (grille, stand, voie, bord de piste) : 'still' ; en roulant ou sans voiture lisible : jamais.
  assert(Up.stopped({paused=true})==true and Up.stopped({replay=true})==true and Up.stopped({},{ai=true,kmh=200})==true and Up.stopped({},{retired=true,kmh=0})==true)
  assert(Up.stopped({},{inPit=true,kmh=0})=='still' and Up.stopped({},{pitlane=true,inPit=false,kmh=0})=='still' and Up.stopped({},{kmh=0.5})=='still')
@@ -210,7 +210,7 @@ tests.UPDATE_INSTALL_ORDER=function()
  u,p=ready({installed='1.33.1'}); Up.install(u,p,true); Up.tick(u,p,true,1); assert(find(p.calls,'mark update 1.33.1 -> 1.34'))
 end
 tests.UPDATE_READY_EXPIRES=function()
- -- Beta 2.2.5 : clic en roulant ; paquet prêt qui attend l'arrêt aussi longtemps qu'il le faut (jamais copié en
+ -- Beta 2.3.0 : clic en roulant ; paquet prêt qui attend l'arrêt aussi longtemps qu'il le faut (jamais copié en
  -- roulant, jamais rendu) ; copie après Up.stopHold s d'arrêt continu, à l'image suivante en pause.
  local u,p=ready({installed='1.33'})
  p.holdStage=true; Up.install(u,p,false); assert(u.phase=='staging')
@@ -238,7 +238,7 @@ tests.UPDATE_READY_EXPIRES=function()
  assert(Up.cancelable.ready and Up.cancelable.downloading and not Up.cancelable.placing)
 end
 tests.UPDATE_INSTALL_GUARDS=function()
- -- En roulant (Beta 2.2.5) : téléchargé, vérifié et extrait ; rien n'est copié avant l'arrêt.
+ -- En roulant (Beta 2.3.0) : téléchargé, vérifié et extrait ; rien n'est copié avant l'arrêt.
  local u,p=ready(); assert(Up.install(u,p,false) and u.phase=='ready' and find(p.calls,'get '..u.release.zip.url))
  assert(not find(p.calls,'snapshot') and not find(p.calls,'place next') and not events(u):find('refusee en conduite',1,true))
  -- Déjà à jour, ou aucune version connue : bouton sans effet.
@@ -918,7 +918,7 @@ tests.UPDATE_REMOTE_UNREADABLE=function()
   assert(u.error=='write' and u.detail:find('different du paquet : src/ui.lua',1,true) and intact(f),tostring(u.detail))
  end)
 end
--- Beta 2.2.5 : vérification d'un paquet téléchargé une étape par image (empreinte, contenu, modules, pont), en
+-- Beta 2.3.0 : vérification d'un paquet téléchargé une étape par image (empreinte, contenu, modules, pont), en
 -- roulant, rien de copié ; restes du paquet extrait effacés par tranches après le redémarrage (Up.tidy rend nil tant
 -- qu'il en reste), jamais d'un bloc.
 tests.UPDATE_REMOTE_VERIFY_FRAMES=function()

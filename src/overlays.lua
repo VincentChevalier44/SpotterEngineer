@@ -109,8 +109,8 @@ end
 -- SetupLab, refaits seulement quand le plan, le conseil ou la langue changent.
 local function tyreLine(t,plan)
  local m=slot('sTyres')
- if m.plan~=plan or m.adv~=t.advice or m.lang~=L.lang then
-  m.plan=plan; m.adv=t.advice; m.lang=L.lang
+ if m.plan~=plan or m.adv~=t.advice or m.lang~=L.stamp then
+  m.plan=plan; m.adv=t.advice; m.lang=L.stamp
   local cur=Strategist.compound(t,t.model and t.model.cur)
   local names={cur and cur.short or '?'}
   for k=1,#(plan.tyres or {}) do local c=Strategist.compound(t,plan.tyres[k]); names[#names+1]=c and c.short or '?' end

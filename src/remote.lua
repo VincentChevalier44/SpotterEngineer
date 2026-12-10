@@ -92,7 +92,7 @@ M.list='.files'
 M.over='.over'
 -- Comparaison du paquet extrait : durée d'une tranche (s) ; la suite à l'image suivante (p.step).
 M.compareSlice=0.003
--- Beta 2.2.5 : vérification d'un paquet téléchargé une étape par image (p.defer) ; false : tout de suite (tests).
+-- Beta 2.3.0 : vérification d'un paquet téléchargé une étape par image (p.defer) ; false : tout de suite (tests).
 M.stepFrames=true
 -- onRelease : journal versé, radio arrêtée, son de la voiture rendu, réglages enregistrés (fourni par le script
 -- principal), avant ac.restartApp.
@@ -379,7 +379,7 @@ function M.new(onRelease)
  -- précédente, le repère, le compte rendu, le démarrage surveillé ni la note d'une reprise abandonnée. Renvoie le
  -- nombre de fichiers effacés.
  local known={['installing.txt']=true,['updated.txt']=true,['boot.txt']=true,['failed.txt']=true}
- -- Beta 2.2.5 : fichiers du paquet extrait (next/, effacé ensuite par p.tidy de toute façon) effacés par tranches de
+ -- Beta 2.3.0 : fichiers du paquet extrait (next/, effacé ensuite par p.tidy de toute façon) effacés par tranches de
  -- M.compareSlice s ; true tant qu'il en reste.
  local sweep=nil
  function p.tidyStep()

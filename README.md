@@ -8,7 +8,7 @@
 
 ❤️ **Support my work:** SpotterEngineer is free and stays free. If you enjoy it and want to give me a little boost, you can support me on Patreon: [WHK Racing](https://www.patreon.com/cw/WHKRacing). Thank you!
 
-SpotterEngineer is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). It talks to you on the radio, in French or in English, with two separate roles:
+SpotterEngineer is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). It talks to you on the radio, in English, or in French, Italian or Spanish with a language pack, with two separate roles:
 
 - a **spotter**: race control, traffic and the cars around you;
 - an **engineer**: pace, fuel, tyres, brakes, conditions, driving advice and pit strategy.
@@ -18,9 +18,8 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
 > **Requires AdvancedIA (Beta 2.0.2 or later) — not a standalone app.**
 > SpotterEngineer reads the race state decided by [AdvancedIA](https://github.com/VincentChevalier44/AdvancedIA) (flags, neutralisations, delta, penalties, pit window, AI sanctions and stops). Without AdvancedIA installed **and** running, it says nothing.
 
-- **Current version:** Beta 2.2.5. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
-- **Voices:** French and English.
-- **Interface:** French and English (setting **Language**, which sets the voice and the interface together). French on a first installation.
+- **Current version:** Beta 2.3.0. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
+- **Languages:** English is built in. French, Italian and Spanish are **language packs** (interface texts and radio voices), downloaded from inside the app (tab **Radio & voice › Languages**) from the [SpotterEngineer-Languages](https://github.com/VincentChevalier44/SpotterEngineer-Languages) repository. More languages can be added there over time. The setting **Language** sets the voice and the interface together; any text a pack lacks shows in English.
 - **Author:** Vincent Chevalier / LHK Informatique.
 - **License:** MIT License, see [LICENSE](LICENSE).
 
@@ -104,7 +103,7 @@ The repository download also contains the test bench, the tools and the document
 1. **Enable the app** among the CSP Lua apps.
 2. **Start an offline session** with AdvancedIA enabled. The link chip in the header of the settings window reads **Connected to AdvancedIA** once both apps run (see [Link states](#link-states)).
 3. **Open SpotterEngineer** from the apps bar to reach its settings. The window is also available in the setup menu.
-4. **Language.** The voices and the interface are in French on a first installation. Change **Language** (tab **Radio & voice**, section **Voice and language**, or in the header) to **EN**.
+4. **Language.** The app starts in English. For another language, open **Radio & voice › Languages** and click **Install** next to it: the pack downloads even while driving and installs as soon as the car is stopped or the game is paused, without restarting. Then click **Use**, or pick its code in the header.
 5. **The three overlays** (Spotter, Engineer, Strategy) are drawn in game by the app, like those of AdvancedIA. Only the settings window appears in the apps bar. Set them up in the **Overlays** tab (see [Overlays](#overlays)).
 6. **Test the voice** on the **Home** tab (buttons **Spotter** and **Engineer**); the volumes are in the **Radio & voice** tab.
 
@@ -113,7 +112,7 @@ The repository download also contains the test bench, the tools and the document
 ### From the app
 
 New in 1.1.0. Since 1.2.0, as in AdvancedIA:
-- the **header** shows the installed version; when a newer one is published, the version turns blue and a small **Update · x** button appears next to it (active everywhere from Beta 2.2.5, even while driving: the copy waits until you stop);
+- the **header** shows the installed version; when a newer one is published, the version turns blue and a small **Update · x** button appears next to it (active everywhere from Beta 2.3.0, even while driving: the copy waits until you stop);
 - if AdvancedIA must be updated first, the header shows an **AdvancedIA first** warning instead, and a click opens the **Diagnostics** tab;
 - during the download and installation, the header shows the current step;
 - the full **UPDATE** block (state, release notes, **Check now**, **Roll back**, **Check for updates at launch**) sits at the top of the **Diagnostics** tab.
@@ -124,7 +123,7 @@ New in 1.1.0. Since 1.2.0, as in AdvancedIA:
 
 When a newer version exists, the header button installs it in one click, and the block shows the installed version, the available one with its publication date and the first lines of its release notes, plus **Release notes** (opens the release on GitHub) and **Update**.
 
-**Installing.** From Beta 2.2.5, one click on **Update** works from anywhere: on the grid, in the pits, on track, even while driving. The download and the checks run in the background; the copy itself freezes the game for a few seconds, so it waits until the car is stopped (anywhere: grid, pit box, pit lane, side of the track, for 2 seconds in a row) or the game is paused, or until you no longer drive (AI at the wheel, retired, replay). Up to Beta 2.2.4, the button was only active at your pit box at a standstill or with the game paused, so the update **to** Beta 2.2.5 still needs that. Then the app:
+**Installing.** From Beta 2.3.0, one click on **Update** works from anywhere: on the grid, in the pits, on track, even while driving. The download and the checks run in the background; the copy itself freezes the game for a few seconds, so it waits until the car is stopped (anywhere: grid, pit box, pit lane, side of the track, for 2 seconds in a row) or the game is paused, or until you no longer drive (AI at the wheel, retired, replay). Up to Beta 2.2.4, the button was only active at your pit box at a standstill or with the game paused, so the update **to** Beta 2.3.0 still needs that. Then the app:
 
 1. downloads the release's `SpotterEngineer-x.y.z.sha256` digest, then `SpotterEngineer-x.y.z.zip`, from the repository's release downloads only (no other address is followed);
 2. checks the download size, the SHA-256 digest, the package content (every path under `apps/lua/SpotterEngineer/`, no unsafe path, the essential files present, the updater itself included, and every `src/` module the code requires) and the version written in its `manifest.ini`;
@@ -179,8 +178,17 @@ For a first install, or when the in-app update is unavailable:
 3. Extract it into the `assettocorsa` root folder, replacing the existing files (the zip contains `apps/lua/SpotterEngineer/…`), or drag it onto Content Manager.
 4. Start the game.
 
+### Upgrading to Beta 2.3.0 (language packs)
+
+From Beta 2.3.0 the app ships in English only; French, Italian and Spanish are language packs (see [Voices and radio](#voices-and-radio)). After updating from an earlier version:
+
+- **You use French**: the app keeps French as your language and the header shows **Install Français**. Until you click it, the interface and the radio are in English. One click (even while driving; it installs at the next stop or pause) and everything is in French again: the voices already in `vox/FR` are reused, only what changed is written.
+- **You use English**: the old French voices (`vox/FR`, about 5.6 MB) are no longer used. Remove them from **Radio & voice › Languages** (line *Français*, **Remove**, confirmed by a second click; done at the next stop or pause), or delete the folder `assettocorsa/apps/lua/SpotterEngineer/vox/FR` with the game closed.
+- **For a perfectly clean folder** (no file left from older versions): close the game, delete `assettocorsa/apps/lua/SpotterEngineer`, install the Beta 2.3.0 zip by hand (see [Updating by hand](#updating-by-hand)), start the game, then install your language pack from **Radio & voice › Languages**. Your settings are stored elsewhere and stay.
+
 ### What is kept across updates
 
+- **Your language packs**: an app update never touches `lang/` nor the voices of a pack; each pack is updated on its own.
 - **Your settings**: they live in CSP's storage (`ac.storage`), written to `Documents/Assetto Corsa/cfg/extension/state/lua/app/SpotterEngineer.ini`, not in the app folder.
 - **Settings migrate automatically.** When a default changes, values still on the old default follow the new one; a value you set yourself is kept:
   - settings version 2: **DRS by voice** off by default (AdvancedIA already has its beep and its panel);
@@ -260,7 +268,7 @@ The interface follows the **Racing 26** theme of the other apps (SetupLab, Advan
 
 The window is organised like AdvancedIA's:
 
-- **Header**: logo, name, version, current desktop, link state, **Radio muted** chip, language and the master switch.
+- **Header**: logo, name, version (with the **Update** button of the app), the **Install** / **Update** button of the language pack in use when one is published, current desktop, link state, **Radio muted** chip, language and the master switch.
 - **Tabs at the top**: **Home**, **Spotter**, **Engineer**, **Strategy**, **Radio & voice**, **Overlays**, **Diagnostics**. An orange dot marks a role that is switched off.
 - **Left column** (every tab except Home and Diagnostics): at the top, the role switch (spotter, engineer, strategy) and the number of active sections; below, the sections in groups. Each section has its switch and the number of its changed settings.
 - **Right pane**: the chosen section, with its title, its **On** or **Off** chip (and the desktop, for the overlays), its switch, its description, **Reset** when a setting there is changed, then its settings.
@@ -274,7 +282,7 @@ The window is organised like AdvancedIA's:
 | Spotter | Flags and neutralisations, Delta to keep, DRS, Penalties, Side by side, Traffic, Pit exit, Gaps | — |
 | Engineer | Pace and calls, End-of-race debrief, Fuel, Driving advice, Tyres, Brakes, Damage, Weather and grip, Wind into braking | — |
 | Strategy | Strategy calls | Current plan, Wear and pace, Stop and rejoin |
-| Radio & voice | Car sound during radio | Volumes, Voice and language, Message pacing, Radio log |
+| Radio & voice | Car sound during radio | Volumes, Languages, Voice, Message pacing, Radio log |
 | Overlays | Common settings, Keyboard shortcuts, Spotter overlay, Engineer overlay, Strategy overlay | AC app desktops |
 
 The sections that are always on have nothing to switch off: they set a calculation (the plan is always computed, the Strategy overlay needs it), volumes or the language, or they show a state. Switching **Strategy calls** off silences the "box", the undercut, the overcut and the car ahead pitting, but the Strategy overlay keeps the plan and the duels.
@@ -518,13 +526,15 @@ So that you are never flooded with messages (tab **Radio & voice**, section **Me
 
 ### Voices and radio
 
-The clips are in `vox/FR` and `vox/EN`: 287 calls (23 of them alternative wordings), 100 numbers (0 to 99; 100 to 999 are said with the *"hundred"* clip), 100 durations (0.0 to 9.9 s) and 61 positions (*"You're P1."* to *"You're P61."*) per language. **Two voices** (Beta 2.0.0): the engineer keeps the male voice (Henri in French, Guy in English); the spotter speaks with a female voice (Denise in French, Jenny in English). The spotter's own 120 calls are recorded in the female voice in place; the 42 calls both roles use, and the numbers, durations and positions, also have a female copy in `vox/FR/F` and `vox/EN/F`. 1702 files in all. Numbers 114 and 193 are unused. These numbers and bounds are defined once, in `src/catalog.lua`. The **Home** tab shows how many are present.
+The English clips are in `vox/EN`: 293 calls (alternative wordings included), 100 numbers (0 to 99; 100 to 999 are said with the *"hundred"* clip), 100 durations (0.0 to 9.9 s) and 61 positions (*"You're P1."* to *"You're P61."*). **Two voices** (Beta 2.0.0): the engineer speaks with a male voice, the spotter with a female voice. The spotter's own calls are recorded in the female voice in place; the calls both roles use, and the numbers, durations and positions, also have a female copy in `vox/EN/F`. 857 files.
 
-- **Agreement**: the unit follows the value said, singular below 2 in French (« 0,5 tour », « 1,2 seconde ») and for 1 only in English ("1 lap", "0.5 laps"); "one minute" has its own clip (feminine in French). The text written on the radio is built from the same clips as the voice: it says exactly what is heard ("1 lap", never "1.0 laps").
+**Language packs** (Beta 2.3.0): every other language is a pack, published in the [SpotterEngineer-Languages](https://github.com/VincentChevalier44/SpotterEngineer-Languages) repository (one release per language, `SpotterEngineer-<CODE>-<version>.zip` and its `.sha256`). A pack holds only data: `lang/<CODE>/pack.txt` (interface texts, radio phrases, number rules, voices used; a plain `key=value` text file, never code) and its clips in `vox/<CODE>/`. The app checks the digest and refuses any file outside these two folders. A pack text missing or not matching the English placeholders shows in English; a missing clip leaves the call written only. Each pack has its own version: when a newer one is published, the header offers to update the language in use. App updates never touch the packs. Numbers 114 and 193 are unused. These numbers and bounds are defined once, in `src/catalog.lua`. The **Home** tab shows how many are present.
+
+- **Agreement**: the unit follows the value said, by the rule of the language: for 1 only in English ("1 lap", "0.5 laps"), below 2 in French (« 0,5 tour », « 1,2 seconde »). A pack can give the word for "one" agreed with the unit (« une seconde », « una vuelta », « un giro »), said instead of the number 1, and its own clips for the hundreds (Spanish « cien », « ciento », « doscientos »). The text written on the radio is built from the same clips as the voice: it says exactly what is heard ("1 lap", never "1.0 laps").
 - **Punctuation**: when a sentence starts with a capital letter after a number or another sentence, a full stop separates them in writing (*"Gap ahead: 1.2 seconds. You're closing."*).
 - **Radio effect**: every voice goes through a radio band (300 to 3,400 Hz, present mids, light saturation), at a "light" strength chosen by ear to stay clear at full speed. The level is measured after the effect.
 - **Opening tone**: a short digital tone (two notes, 85 ms, then 45 ms of silence) comes before each transmission, so the driver is not startled. From 1.3.1, never before a priority 1 call (side by side, red flag, stopped car ahead: they start at once), nor before a transmission that follows the previous one by less than 1 s (*"Car left… still there… clear"* in one go). It never separates the clips of one sentence. A call resumed after an interruption is a new transmission, so it gets its tone again. Setting **Radio tone** (tab **Radio & voice**); the same sound is used for messages without a voice clip. File: `sounds/radio.wav`, rebuilt by `tools/generer_voix.py --force`.
-- **Two voices**: edge-tts. The engineer speaks with `fr-FR-HenriNeural` and `en-US-GuyNeural`; the spotter, since Beta 2.0.0, with `fr-FR-DeniseNeural` and `en-US-JennyNeural`. Clips said only by the spotter are voiced by her in place; clips both roles say, and the numbers, durations and positions, have a female copy in `vox/<lang>/F/`. Clips 01 to 34 say exactly their original texts.
+- **Two voices**: edge-tts. In English the engineer speaks with `en-US-GuyNeural` and the spotter with `en-US-JennyNeural`; French uses `fr-FR-HenriNeural` and `fr-FR-DeniseNeural`, Italian `it-IT-DiegoNeural` and `it-IT-IsabellaNeural`, Spanish `es-ES-AlvaroNeural` and `es-ES-ElviraNeural` (named in each pack). Clips said only by the spotter are voiced by her in place; clips both roles say, and the numbers, durations and positions, have a female copy in `vox/<lang>/F/`. Clips 01 to 34 say exactly their original texts.
 - **Format**: MP3 VBR (LAME V9), 24 kHz mono, named `.wav` like the original clips. AC's audio engine (FMOD) recognises the format from the content, but this is to be confirmed in game.
   - The voice is kept up to 7 kHz: that is the band of "high definition" voice, while the source has only 1 % of its energy above 8 kHz.
   - Result: 40 % less space.
@@ -533,12 +543,12 @@ The clips are in `vox/FR` and `vox/EN`: 287 calls (23 of them alternative wordin
 - **Level**: edge-tts renders the voice too quietly (around −20 to −25 LUFS) and unevenly. Each clip is lightly compressed, radio style, and brought to the same level, about −13.5 LUFS. A limiter, then a peak check after encoding, prevent any clipping.
 - **Car sound during the radio**: the engine, transmission, tyres and wind of your car are lowered during each message (85 % by default, adjustable), then come back exactly to their level. It is a multiplier on the car itself, never saved by CSP: everything is normal at the next launch, whatever happens.
 - **Volumes**: master (170 % by default), spotter and engineer (100 %), from 0 to 200 %. They are set in the **Radio & voice** tab. Above 100 % the sound may distort. If the voices stay covered, also lower the engine volume in AC's audio settings.
-- **Regenerating**: `python tools/generer_voix.py` makes the missing clips; `--force` redoes clips 35 and up, the numbers, durations, positions and the radio tone; `--tout` redoes everything, original clips 01 to 34 included; `--feminin` redoes only the spotter's female clips. It needs a connection, since edge-tts uses Microsoft Edge's speech service.
+- **Regenerating**: `python tools/generer_voix.py` makes the missing English clips (`--pack <pack folder>`: the clips of a language pack, in its `vox/` folder); `--force` redoes clips 35 and up, the numbers, durations, positions and the radio tone; `--tout` redoes everything, original clips 01 to 34 included; `--feminin` redoes only the spotter's female clips. It needs a connection, since edge-tts uses Microsoft Edge's speech service.
 - **Composed calls**: calls are chains of clips. Gaps are read in one go: *"Gap ahead:"* then "9.3 seconds" in a single clip (singular below 2 s in French, « 1,5 seconde »), said 10 % faster. The sentence goes from 2.8 s in five clips to 1.9 s in two. The full list and the texts are in `vox/VOICE_CLIPS.md`.
 - **Two original clips stay reserved, never said**: no. 12 (*"Black and white flag, track limits warning."*) and no. 20 (*"One more strike and you're disqualified"*, for track limits). Neither AC nor AdvancedIA gives the player's count of track-limit offences; saying them would claim a sanction that nothing proves. Cuts have their own clip (no. 93), and AdvancedIA's final warning its own (no. 125).
 - **Varied wording and tone** (new in 1.3.0, setting **Varied wording**, tab **Radio & voice**): the most frequent calls have two to four wordings (*"Nice job."*, *"Great move, well done!"*, *"Nice one, keep it going!"*…), never the same one twice in a row. Each clip has a tone (calm, urgent, motivating, disappointed) chosen by the situation: urgent for hazards and emergencies, motivating for a place gained or an attack, disappointed but supportive for a place lost or damage, calm for managing a gap. The tone is in the wording and in the delivery (edge-tts speed and pitch: urgent +14 % and +4 Hz, motivating +7 % and +3 Hz, calm −4 % and −2 Hz, disappointed −6 % and −4 Hz), with the same voice; edge-tts offers no emotional styles for these voices. The same instruction said with another wording still counts as a repeat (180 s).
 - **A missing clip blocks nothing**: the call is then written on the overlay radio, preceded by the radio tone if it is set.
-- **Positions in French**: edge-tts mispronounces « P7 » in French. The spoken text is therefore written « Pé 7 »; the text written on the radio stays « Tu es P7. ».
+- **Positions**: each pack gives the written text and the spoken text of the position clip. edge-tts mispronounces « P7 » in French: the spoken text is « Tu es Pé 7 », the written one stays « Tu es P7. »; Italian and Spanish say « Sei in posizione 7 », « Estás en posición 7 ».
 
 ### With SetupLab (optional)
 
@@ -572,7 +582,7 @@ Defaults as shipped; ranges in brackets.
 | Setting | Default | Notes |
 |---|---|---|
 | SpotterEngineer on | on | Off: no calls, overlays idle |
-| Language | FR | FR or EN, voice and interface |
+| Language | EN | EN or an installed language pack, voice and interface |
 | Check for updates at launch | on | UPDATE block; on GitHub, once per launch |
 | Spotter on, Engineer on, Pit strategy | on | The role tiles |
 
@@ -640,7 +650,8 @@ Groups **Levels** and **Voice**:
 |---|---|
 | Volumes (always on) | Master volume (170 %) [0–200 %], Spotter volume (100 %) [0–200 %], Engineer volume (100 %) [0–200 %]; **Test the voice** |
 | Car sound during radio (switch **Lower the car during the radio**, on) | Car sound during the radio (85 %) [10–100 %] |
-| Voice and language (always on) | Language (FR), Radio tone (on), Varied wording (on); **Mute the radio** |
+| Languages (always on) | Each language: built in, installed (version), available; **Install**, **Update**, **Remove**, **Use**; **Check for packs**, **All packs on GitHub** |
+| Voice (always on) | Radio tone (on), Varied wording (on); **Mute the radio** |
 | Message pacing (always on) | Minimum gap between two information calls (s) (12) [0–60], Same message not repeated for (s) (180) [0–600; 0: off] |
 | Radio log (always on) | Latest messages: spoken (green dot) or only written |
 
@@ -748,11 +759,13 @@ SpotterEngineer writes its session log to `Documents/Assetto Corsa/logs/SpotterE
 
 The runner also checks that `src/bridge_layout.lua` is identical in both apps and that the applier hook-up printed in [docs/PONT_ACADVANCEDIA.md](docs/PONT_ACADVANCEDIA.md) matches the one installed in AdvancedIA, and it rewrites `vox/VOICE_CLIPS.md`.
 
-`python tools/apercu_ui.py [folder]` (by default a folder in the temporary directory: nothing is written into the app) draws every page of the settings window and the three overlays as PNG images, in French and in English. It records the app's real drawing operations, then replays them with the bundled fonts.
+`python tools/apercu_ui.py [folder]` (by default a folder in the temporary directory: nothing is written into the app) draws every page of the settings window and the three overlays as PNG images, in English, French, Italian and Spanish (the packs of the languages repository, next to this one). It records the app's real drawing operations, then replays them with the bundled fonts.
 
 `python tools/package.py [output folder]` builds the release package `SpotterEngineer-<version>.zip` and its `SpotterEngineer-<version>.sha256` (in the system temporary folder by default: nothing is written into the app folder, which CSP reloads in game). The package holds only what the game loads plus the user notes, under `apps/lua/SpotterEngineer/`; it is then checked with the real `src/update.lua`, as the app will check it (safe paths, essential files, required modules, manifest version, file name, size, bridge compatible with the installed AdvancedIA).
 
 `python tools/generer_voix.py` generates the voice clips (see [Voices and radio](#voices-and-radio)).
+
+`python tools/langpack.py template|check|build` writes the English template of a new translation, checks a pack against the app (keys, placeholders, rules) and builds a pack's zip and `.sha256` (every expected clip present, nothing else).
 
 Never change the app's files while the game is running: CSP reloads the app at once.
 

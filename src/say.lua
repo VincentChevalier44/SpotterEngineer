@@ -12,7 +12,7 @@ local M={}
 -- vary : formulations variées (réglage « Formulations variées », 1.3.0) ; random(n) : tirage de 1 à n (remplacé dans les
 -- tests) ; lastPick : dernière variante dite de chaque groupe.
 function M.new(voice,files,root,lang)
- return {voice=voice,files=files or {},root=root or '',lang=lang=='EN' and 'EN' or 'FR',chirp=nil,vary=M.varyDefault~=false,lastPick={},
+ return {voice=voice,files=files or {},root=root or '',lang=Catalog.has(lang) and lang or 'EN',chirp=nil,vary=M.varyDefault~=false,lastPick={},
   random=math.random,pickList={}}
 end
 -- Variante d'un clip (1.3.0, src/catalog.lua : groupes et tons) : une du ton demandé (sans ton : neutre ou calme ; aucune
@@ -63,12 +63,14 @@ end
 function M.toneOf(id) local c=Catalog.clips[id]; return c and c.tone or 'neutral' end
 -- Annonce d'un rôle à partir du contexte d'une image (ctx.say, ctx.real) : une seule définition pour tous les modules.
 function M.as(role) return function(ctx,key,prio,parts,opts) return M.say(ctx.say,role,key,prio,parts,ctx.real,opts) end end
-function M.setLanguage(s,lang) s.lang=lang=='EN' and 'EN' or 'FR' end
-function M.mark(s) return s.lang=='FR' and ',' or '.' end
+-- Langue sans pack installé (pack retiré, réglage d'une autre installation) : l'anglais.
+function M.setLanguage(s,lang) s.lang=Catalog.has(lang) and lang or 'EN' end
+function M.mark(s) return Catalog.rule(s.lang,'decimal') end
 -- Précision écrite seulement (Catalog.notes), dans la langue de la radio.
-function M.note(s,id,...) return string.format(Catalog.notes[id][s.lang],...) end
--- Accord de l'unité avec la valeur dite : singulier sous 2 en français (« 1,5 tour »), pour 1 seulement en anglais.
-local function singular(lang,v) if lang=='FR' then return v<2 end return v==1 end
+function M.note(s,id,...) local n=Catalog.notes[id]; return string.format(n[s.lang] or n.EN,...) end
+-- Accord de l'unité avec la valeur dite (règle singular de la langue) : sous 2 (lt2, français : « 1,5 tour »), pour 1
+-- seulement (one, anglais).
+local function singular(lang,v) if Catalog.rule(lang,'singular')=='lt2' then return v<2 end return v==1 end
 -- Unités accordées (clip au pluriel -> clip au singulier) quand elles suivent un nombre.
 local SINGULAR={laps='lapOne',seconds='secondOne',placesGained='placeGained',placesLost='placeLost',overtakes='overtakeOne'}
 -- Nombre en atomes : signe, entier (0 à Catalog.maxSpoken ; au-delà de Catalog.maxNumber, dit avec le clip « cent »,
@@ -118,13 +120,21 @@ function M.expand(s,parts,joined)
    end
    last=nil
   elseif type(p)=='table' and p.n~=nil then last=numberParts(out,p.n,p.dec)
-  elseif type(p)=='string' and last and SINGULAR[p] then out[#out+1]=singular(s.lang,last) and SINGULAR[p] or p; last=nil
+  elseif type(p)=='string' and last and SINGULAR[p] then
+   local unit=singular(s.lang,last) and SINGULAR[p] or p
+   -- 1 entier suivi d'une unité au singulier : le « un » accordé de la langue (Catalog.oneWord), écrit « 1 ».
+   local prev=out[#out]
+   if last==1 and unit~=p and type(prev)=='table' and prev.int==1 and not prev.digit and Catalog.oneWord(s.lang,unit) then
+    out[#out]={int=1,one=unit}
+   end
+   out[#out+1]=unit; last=nil
   else out[#out+1]=p; last=nil end
  end
  return out
 end
 local function relative(s,p)
  if type(p)=='table' then
+  if p.one and s.files[s.lang..'/'..Catalog.oneFile(p.one)] then return s.lang..'/'..Catalog.oneFile(p.one) end
   if p.sec then return s.lang..'/'..Catalog.secondsFile(p.sec) end
   if p.pos then return p.pos>=1 and p.pos<=Catalog.maxPosition and s.lang..'/'..Catalog.positionFile(p.pos) or nil end
   if p.int then return p.int<=Catalog.maxNumber and s.lang..'/'..Catalog.numberFile(p.int) or nil end
@@ -142,14 +152,20 @@ local function voiced(s,rel)
  end
  return rel
 end
--- Clips d'un entier de 100 à Catalog.maxSpoken, ajoutés à list : « cent » + reste en français de 100 à 199, sinon
--- chiffre + « cent » (« hundred ») + reste ; reste nul : rien de plus. false s'il manque un clip. Le texte écrit reste
--- le nombre en chiffres.
+-- Clips d'un entier de 100 à Catalog.maxSpoken, ajoutés à list, selon la règle hundred de la langue : count (anglais :
+-- chiffre + « hundred » + reste), plain (français : « cent » seul de 100 à 199, sinon chiffre + « cent ») ou words
+-- (clips propres : « cien », « ciento » + reste, « doscientos » + reste, voir Catalog.hundredFile) ; reste nul : rien de
+-- plus. false s'il manque un clip. Le texte écrit reste le nombre en chiffres.
 local function hundreds(s,n,list)
  if n>Catalog.maxSpoken or n~=math.floor(n) then return false end
  local h,rest=math.floor(n/100),n%100
- local word=s.lang..'/'..Catalog.clips.hundred[s.lang]
- local count=(h>1 or s.lang~='FR') and s.lang..'/'..Catalog.numberFile(h) or nil
+ local mode=Catalog.rule(s.lang,'hundred')
+ local word,count
+ if mode=='words' then word=s.lang..'/'..Catalog.hundredFile(h,rest==0)
+ else
+  word=s.lang..'/'..Catalog.clips.hundred[s.lang]
+  count=(h>1 or mode~='plain') and s.lang..'/'..Catalog.numberFile(h) or nil
+ end
  local tail=rest>0 and s.lang..'/'..Catalog.numberFile(rest) or nil
  if not s.files[word] or count and not s.files[count] or tail and not s.files[tail] then return false end
  if count then list[#list+1]=s.root..'/'..voiced(s,count) end
@@ -198,7 +214,7 @@ local function textOf(s,atoms)
   elseif type(a)=='table' and a.text then add(a.text,false)
   else
    local c=Catalog.clips[a]
-   if c then add(s.lang=='FR' and c.textFR or c.textEN,true) end
+   if c then add(c['text'..s.lang] or c.textEN,true) end
   end
  end
  -- Espace retirée devant un point ou une virgule seulement (« : » garde l'espace de la typographie française).
@@ -208,8 +224,9 @@ function M.text(s,parts) return textOf(s,M.expand(s,parts)) end
 -- Durée écrite, comme le clip (« 1,5 seconde », « 9,3 secondes », « 1 second », « 0.8 seconds »).
 function M.secondsText(lang,v,dec)
  local num=string.format('%.'..dec..'f',v)
- if lang=='FR' then num=num:gsub('%.',',') end
- return num..(singular(lang,v) and (lang=='FR' and ' seconde' or ' second') or (lang=='FR' and ' secondes' or ' seconds'))
+ local mark=Catalog.rule(lang,'decimal')
+ if mark~='.' then num=num:gsub('%.',function() return mark end) end
+ return num..' '..Catalog.rule(lang,singular(lang,v) and 'second' or 'seconds')
 end
 -- Annonce : role 'spotter' ou 'engineer', key (dédoublonnage), prio 1..5, parts, opts {ttl, cooldown, text, kind, once,
 -- fresh, tone}. once : annonce d'un instant, jamais redite si une annonce plus urgente la coupe ; fresh : un état nouveau,

@@ -1,183 +1,8 @@
--- Textes de l'interface (fenêtre de réglages et overlays), français et anglais. Les textes dits à la radio sont ceux
--- du catalogue des clips (src/catalog.lua).
-local L={lang='FR'}
+-- Textes de l'interface (fenêtre de réglages et overlays) : l'anglais, porté par l'app ; les autres langues viennent de
+-- leur pack (Beta 2.3.0, src/langpack.lua, L.install). Les textes dits à la radio sont ceux du catalogue des clips
+-- (src/catalog.lua).
+local L={lang='EN',stamp='EN:0'}
 local T={
- FR={
-  appTitle='Spotter · Ingénieur',
-  nav={home='Accueil',spotter='Spotter',engineer='Ingénieur',strategy='Stratégie',radio='Radio et voix',overlays='Overlays',diag='Diagnostic'},
-  link={absent='AdvancedIA absent',nobridge='AdvancedIA sans pont',waiting='En attente d\'AdvancedIA',closed='AdvancedIA arrêté',
-   version='Version du pont différente',suspended='AdvancedIA suspendu',connected='Connecté à AdvancedIA'},
-  linkWhy={absent='Installez AdvancedIA (apps/lua/AdvancedIA) : SpotterEngineer travaille uniquement avec lui.',
-   nobridge='Cette version d\'AdvancedIA ne publie pas encore le pont de données (src/bridge.lua). Installez la version qui l\'inclut.',
-   waiting='AdvancedIA est installé mais ne tourne pas : activez-le dans les apps Lua de CSP, ou attendez son démarrage.',
-   closed='AdvancedIA vient d\'être déchargé.',
-   version='AdvancedIA publie une autre version du pont : mettez les deux apps à jour.',
-   connected='Le spotter et l\'ingénieur travaillent avec l\'état décidé par AdvancedIA.',
-   other='AdvancedIA est en attente (pause, rediffusion ou arrêt) : la radio reprend dès qu\'il repart.'},
-  reason={disabled='app désactivée',panic='arrêt d\'urgence',online='course en ligne',replay='rediffusion',paused='pause',
-   finished='session terminée',nosections='aucune section cochée',init='démarrage',spline='ligne d\'IA absente',dt='images irrégulières',access='accès refusé'},
-  roles={spotter='SPOTTER',engineer='INGÉNIEUR',race='DIRECTION'},
-  keys={
-   language={'Langue','Voix et interface'},enabled={'SpotterEngineer actif','Coupé : aucune annonce, overlays en veille'},updateCheck={'Vérifier les mises à jour au lancement','Sur GitHub, une fois par lancement'},
-   volume={'Volume général','170 % par défaut ; au-delà de 100 % : plus fort, risque de saturation'},
-   duck={'Baisser la voiture pendant la radio','Moteur, transmission, pneus, vent : normal dès la fin du message'},
-   duckLevel={'Son de la voiture pendant la radio','85 % par défaut ; plus bas : moteur plus en retrait'},chirp={'Signal radio',"Brève tonalité d'ouverture avant chaque message, et pour les messages sans clip de voix"},
-   spotterOn={'Spotter actif','Trafic, position, direction de course'},spotterVolume={'Volume du spotter','Par rapport au volume général'},
-   raceControl={'Drapeaux et neutralisations','État décidé par AdvancedIA'},sideBySide={'Côte à côte','Voiture à gauche, à droite, trois de front, dégagé'},
-   flipSides={'Inverser gauche et droite','Seulement si les côtés annoncés sont inversés'},stillThere={'« Toujours là »','Rappel si la voiture reste à côté'},
-   gaps={'Écarts devant et derrière','Voitures voisines au classement'},gapEvery={'Écarts tous les … tours',''},gapDecimals={'Décimales des écarts',''},
-   closingAlert={'Seuil « il revient » (s)','Écart réduit d\'au moins cette valeur'},blueFlags={'Drapeaux bleus','Décidés par AdvancedIA'},vscCountdown={'Décompte de fin de VSC','« 3, 2, 1, go » à la relance'},spectatorRadio={'Radio de la voiture regardée','Quand vous ne pilotez pas (active par défaut)'},shRadar={'Laisser le côte à côte au radar de SuperHUD','Quand ses alertes sonores sont actives'},shAvoid={'Éviter les blocs de SuperHUD','Overlays en position automatique'},
-   backmarkers={'Retardataires devant',''},fasterBehind={'Trafic plus rapide derrière',''},pitExit={'Sortie des stands','Trafic à la ressortie'},markers={'Marqueurs AILineStudio',"Points de vigilance posés sur la piste"},
-   hazards={'Dangers devant','Voiture arrêtée, en tête-à-queue ou à contresens, erreur d\'une IA'},anticipation={'Anticipation',"Dangers plus tôt, voiture qui arrive, « tu es passé », « rien derrière »"},emergencies={'Urgences','Contact, dégâts, crevaison, tête-à-queue et reprise'},gapEvents={'Écarts en direct','Dans la seconde, écart stable, qui fond ou se creuse'},positionLive={'Position en direct','Place gagnée ou perdue dite tout de suite'},strategyTalk={'Stratégie commentée',"Undercut décidé, overcut, couverture, neutralisation : l'ingénieur dit pourquoi"},variety={'Formulations variées','Plusieurs façons de dire une annonce, ton selon la situation'},rivalPenalties={'Pénalités des adversaires','Deux places devant et derrière'},
-   trackLimits={'Limites de piste',''},drsVoice={'DRS à la voix','En plus du bip d\'AdvancedIA'},deltaVoice={'Delta à respecter','VSC, FCY, SC, double jaune'},
-   penaltiesVoice={'Pénalités du joueur','Rendre la place, coupure des gaz'},flashVoice={'Appel de phares compris','Annonce quand la voiture devant a compris votre appel'},
-   aaiMessages={'Annonces d\'AdvancedIA sur la radio','Écrites sur l\'overlay Spotter, sans voix'},rivalPitVoice={'Voiture devant aux stands','Annonce quand la voiture chassée rentre aux stands'},
-   sec_penalties={'Pénalités','Vos pénalités, limites de piste, adversaires'},sec_traffic={'Trafic','Retardataires, trafic derrière, dangers, appel de phares'},
-   sec_stratCalls={'Annonces de stratégie','Fenêtre, box, undercut / overcut, voiture devant aux stands'},
-   infoGap={'Écart minimal entre deux informations (s)','Écarts, rythme, carburant, météo : jamais en rafale'},
-   repeatGap={'Même message pas redit avant (s)','Au-delà d\'un tour ; 0 : désactivé'},
-   engineerOn={'Ingénieur actif','Rythme, carburant, pneus, stratégie'},engineerVolume={'Volume de l\'ingénieur','Par rapport au volume général'},
-   debrief={'Bilan de fin de course','Place, départ, dépassements, meilleur tour, verdict'},pace={'Rythme et temps cible',''},paceEvery={'Rythme tous les … tours',''},pushHold={'Attaque / conservation','Push, hold, mode dépassement'},raceCountdown={'Tours et minutes restants','10, 5 et 2 tours ou minutes avant la fin'},positionCalls={'Position et conseils',"« Tu es P5 » quand la place change, avec un conseil ; la position au dernier tour"},
-   fuel={'Carburant','Lift and coast, cible'},fuelMargin={'Marge de carburant (L)','En plus des tours de réserve'},fuelReserve={'Tours de réserve','Carburant gardé en plus, comme SuperHUD et SetupLab'},fuelK={'Effet du carburant (s/L)','Temps perdu par litre embarqué'},
-   tyres={'Pneus','Chauffe, surchauffe, usure anormale'},tyreCold={'Pneus froids sous l\'optimum (°C)',''},tyreHot={'Surchauffe au-dessus (°C)',''},
-   brakes={'Freins','Température et répartition'},brakeHot={'Freins très chauds (°C)',''},biasDiff={'Écart avant/arrière (°C)','Conseil de répartition'},
-   damage={'Dégâts',''},weather={'Météo et adhérence','Pluie attendue, intensité, piste'},wind={'Vent au freinage',''},windMin={'Vent minimal (km/h)',''},
-   setupLab={'SetupLab',"Tours d'essai de SetupLab commentés par l'ingénieur"},setupTrials={"Verdict des tours d'essai","Mieux, moins bien ou pareil, d'après SetupLab"},setupReady={'Nouvelle version prête',"Dit quand SetupLab propose une version à essayer au stand"},
-   driving={'Conseils de pilotage','Freinage, vitesse en courbe, secteur'},drivingLoss={'Perte signalée (s)','Par mini-secteur, sur 3 tours'},
-   strategyOn={'Stratégie d\'arrêt','Fenêtre, tour optimal, trafic'},tolerance={'Largeur de la fenêtre (s)','Tours à moins de … de l\'optimum'},
-   compounds={'Comparer les composés',"Choisit le composé de chaque relais (usure, rythme, règle F1 des deux composés)"},
-   gripFloor={'Adhérence minimale des pneus (%)','Au-delà : relais trop long'},tempSens={'Usure selon la piste (/°C)','Usure en plus par °C de piste'},
-   trafficCost={'Coût du trafic à la ressortie (s)',''},pitLane={'Perte de la voie (s)','Avant la première mesure'},warmup={'Tour de sortie (s)','Pneus froids'},
-   degPrior={'Dégradation a priori (s/tour)','Sans courbe d\'usure'},boxCalls={'Fenêtre et « box » à la radio','Fenêtre et tour optimal, tour suivant, ce tour-ci'},
-   neutralBox={'Arrêt sous neutralisation','Perte réduite sous SC, VSC, FCY'},neutralFactor={'Perte sous neutralisation (×)',''},
-   duels={'Undercut / overcut','Voisins au classement'},overlaysOn={'Overlays affichés','Ctrl+Alt+J pour afficher ou masquer'},
-   clickThrough={'Clics traversants','Verrouillés, les overlays laissent passer les clics vers le jeu'},hideReplay={'Masquer en rediffusion','Coupé : les overlays restent affichés pendant une rediffusion'},
-   hidePits={'Masquer dans la voie des stands',''},hotkeys={'Raccourcis clavier','Ctrl+Alt+J overlays (ce bureau) · Ctrl+Alt+K édition en jeu · Ctrl+Alt+M radio'},
-   editButton={'Bouton d\'édition en jeu','Montré quelques secondes quand la souris bouge'},editorX={'Position du bouton : X (px)',''},editorY={'Position du bouton : Y (px)',''},radioLines={'Lignes de radio',''},followCamera={'Suivre la caméra','Ingénieur et stratégie de la voiture regardée (la radio reste la vôtre)'},radioSeconds={'Durée d\'un message (s)',''},
-  },
-  groups={raceControl='Direction de course',traffic='Trafic et position',raceGroup='Course',carGroup='Voiture',conditions='Conditions',setupGroup='SetupLab',
-   stratCalc='Calcul',stratRadio='Radio',radioLevels='Niveaux',radioVoice='Voix',ovAll='Tous les overlays',ovEach='Chaque overlay'},
-  sec={
-   flags={'Drapeaux et neutralisations',"Drapeaux vert, jaune et double jaune, rouge, bleu, blanc, noirs et damier ; SC, VSC et FCY, relances, départs, feux et dernier tour ; avis d'arrêt des règles F1 (changer de composé, arrêt validé ou non compté), place de reprise et place à reprendre aux relances, tels que décidés par AdvancedIA.",'Drapeaux, SC, VSC'},
-   delta={'Delta à respecter',"Delta négatif ou positif sous VSC, FCY, SC et double jaune. Le bip du delta reste celui d'AdvancedIA."},
-   drs={'DRS',"DRS disponible, autorisé, autorisé dans N tours, désactivé. Coupé par défaut : AdvancedIA a déjà son bip et son panneau."},
-   penalties={'Pénalités',"Vos pénalités (place à rendre, coupure des gaz, drive-through, retour aux stands), limites de piste et pénalités des adversaires directs."},
-   sides={'Côte à côte',"Voiture à gauche, à droite, trois de front, toujours là, dégagé. Côté vérifié par la position sur la piste donnée par CSP."},
-   trafficCalls={'Trafic',"Retardataires devant, trafic plus rapide derrière, voiture arrêtée, en tête-à-queue ou à contresens devant (avec son côté et où passer), erreur d'une IA, appel de phares compris. Anticipation : dangers dits plus tôt selon le temps pour les atteindre, accrochage devant, voiture qui arrive à côté, « tu es passé, rabats-toi », « rien derrière, tu peux tenter »."},
-   emergencies={'Urgences',"Contact avec une voiture, gros choc, puis bilan des dégâts par l'ingénieur ; crevaison ; tête-à-queue ou arrêt sur la piste avec la reprise guidée (« voiture qui arrive, attends », « c'est libre, vas-y ») ; retour sur la piste après une sortie ; contresens."},
-   pitExit={'Sortie des stands',"Sortie libre ou trafic à la ressortie, d'après le point de sortie appris sur toutes les voitures."},
-   markers={'Marqueurs AILineStudio',"Les points de vigilance posés avec AILineStudio (sortie des stands, virage aveugle, rejoint de piste, passage étroit, autre), dits à l'approche : chacun une fois par séance, au premier passage où la radio est calme (sinon au tour suivant), puis seulement quand c'est utile (voiture qui sort des stands au même moment, voiture arrêtée juste après un virage aveugle ou un passage étroit). Jamais pendant le départ ni le premier tour de course. Section montrée seulement quand AILineStudio est installé."},
-   gaps={'Écarts',"Écarts devant et derrière tous les N tours, avec « tu reviens », « il revient », « il s'échappe » ou « écart stable ». En direct : « tu es dans la seconde », « il est dans ta seconde »."},
-   pace={'Rythme et consignes',"Temps cible, rythme face aux rivaux, attaque ou conservation, mode moteur."},
-   debrief={'Bilan de fin de course',"À l'arrivée d'une course : le spotter annonce la place (« Drapeau à damier, course terminée ! Tu es P2. »), puis l'ingénieur fait le bilan : places gagnées ou perdues depuis le départ, dépassements en piste, meilleur tour de la course, verdict. Écrits sur la radio : départ et arrivée, meilleur tour, fois où vous avez été dépassé."},
-   fuel={'Carburant',"Lift and coast, consommation cible, marge à l'arrêt prévu ou à l'arrivée."},
-   driving={'Conseils de pilotage',"Freinage, vitesse en courbe et secteur où vous perdez du temps, après 3 tours propres."},
-   tyres={'Pneus',"Chauffe, surchauffe et usure anormale."},
-   brakes={'Freins',"Freins très chauds et conseil de répartition avant / arrière."},
-   damage={'Dégâts',"Dégâts aérodynamiques détectés."},
-   weather={'Météo et adhérence',"Pluie attendue dans N minutes, intensité, adhérence de la piste."},
-   wind={'Vent au freinage',"Vent de face ou de dos dans les grandes zones de freinage."},
-   spectator={'Radio de la voiture regardée',"Quand vous ne pilotez pas (abandon, IA au volant, voiture arrêtée dans la voie des stands ou au stand plus de 10 s) et que la caméra suit une autre voiture depuis 2 s : son spotter (côte à côte, écarts, position, drapeaux communs) et son ingénieur (appel aux stands d'AdvancedIA, pneus, freins). Jamais quand vous pilotez : votre radio seule. Chaque ligne écrite porte le nom de la voiture et CAMÉRA. Rien après le drapeau à damier."},
-   superhudRadar={'SuperHUD',"Quand les alertes sonores du radar de SuperHUD sont actives, le spotter ne dit plus voiture à gauche, à droite, trois de front ni dégagé, pour ne pas doubler ses alertes. Il reprend dès que SuperHUD les coupe ou s'arrête (3 s). Section montrée seulement quand SuperHUD est installé."},
-   superhudAvoid={'SuperHUD',"Les overlays laissés en position automatique se décalent verticalement pour ne pas recouvrir les blocs affichés par SuperHUD sur ce bureau. Un overlay placé à la main ne bouge jamais. Section montrée seulement quand SuperHUD est installé."},
-   setuplab={'SetupLab',"Pendant les tours d'essai de SetupLab, hors course : son verdict (mieux, moins bien, pareil) et le réglage principal changé, puis la nouvelle version prête. En qualification, dit à l'entrée des stands, jamais en tour lancé. Section montrée seulement quand SetupLab est installé."},
-   plan={'Plan en cours',"Fenêtre d'arrêt, tour optimal, dégradation, perte aux stands, ressortie et duels, recalculés à chaque tour."},
-   model={'Usure et rythme',"Ce que le calcul suppose avant d'avoir mesuré : largeur de la fenêtre, adhérence minimale, effet de la piste, dégradation a priori."},
-   pits={'Arrêt et ressortie',"Perte de la voie avant la première mesure, tour de sortie, coût du trafic, arrêt sous neutralisation."},
-   stratCalls={'Annonces de stratégie',"Fenêtre, tour optimal et « box » à la radio, undercut et overcut, voiture devant aux stands. Coupées, le plan et l'overlay Stratégie restent calculés."},
-   volumes={'Volumes',"Volume général et volume de chaque rôle, jusqu'à 200 %."},
-   duck={'Son de la voiture pendant la radio',"Moteur, transmission, pneus et vent de votre voiture baissés pendant chaque message, puis remis exactement à leur niveau.",'Son de la voiture'},
-   voice={'Voix et langue',"Langue des voix et de l'interface, signal radio avant chaque message ; radio coupée pour la session."},
-   pacing={'Rythme des messages',"Contre le harcèlement : les informations attendent leur tour, un même message n'est pas répété. Les annonces de sécurité (côte à côte, drapeaux, box) ne sont jamais retardées."},
-   log={'Journal de la radio',"Derniers messages : prononcés (point vert) ou seulement écrits."},
-   desktops={"Bureaux d'applications AC","Chaque bureau garde ses overlays : affichés, positions, tailles, fonds. Changez de bureau avec la commande du jeu « Next desktop » (barre des apps de CSP ou bouton du volant), puis réglez-le ici. Un bureau jamais réglé est vide."},
-   common={'Réglages communs',"Pour les trois overlays de ce bureau : affichage, clics, rediffusion, stands, radio de l'overlay Spotter."},
-   hotkeys={'Raccourcis clavier',"Ctrl+Alt+J : afficher ou masquer les overlays de ce bureau · Ctrl+Alt+K : ouvrir ou fermer l'édition en jeu · Ctrl+Alt+M : couper la radio."},
-   editor={'Édition en jeu',"En roulant, bougez la souris : le bouton OVERLAYS apparaît quelques secondes (en haut au centre, déplaçable). Un clic ouvre le panneau d'édition : les overlays se déplacent et se redimensionnent à la souris, chacun se règle dans le panneau ; TERMINER les verrouille. Sans passer par le menu pause ni les stands."},
-   overlay={'',"Position, taille, fond, bande et en-tête, sur ce bureau. Déverrouillé : glissez-le, tirez son coin bas droit pour la taille, clic droit pour le verrouiller."}},
-  ui={reset='Réinitialiser',resetTip='Rend leurs valeurs par défaut aux réglages de cette section',mute='Couper la radio',unmute='Rétablir la radio',
-   mutedChip='Radio coupée',closeWindow='Fermer cette fenêtre (les overlays restent affichés ; la barre des applications la rouvre)',active='Active',inactive='Inactive',always='Toujours active',sectionsOn='%d / %d actives',
-   sectionOff="Section désactivée : rien n'est annoncé. Les réglages restent modifiables.",overlayOff="Overlay masqué sur ce bureau. Ses réglages restent modifiables.",
-   overlaysOff="Overlays masqués sur ce bureau (Ctrl+Alt+J pour les rafficher).",roleOff='%s coupé : aucune annonce de ce rôle. Les réglages restent modifiables.',
-   noOther="Aucun autre réglage : l'interrupteur de la section suffit.",modifiedOne='1 réglage modifié',modifiedMany='%d réglages modifiés',logEmpty='Aucun message pour le moment.',resetAll='Réinitialiser tous les réglages (overlays : ce bureau)',confirm='Cliquer de nouveau pour confirmer'},
-  home={oldFolder="L'ancienne version (dossier apps/lua/SpotterEnginer) est encore installée : supprimez ce dossier, jeu fermé, sinon deux radios parlent. Vos réglages ont été repris.",
-   unlockAll='DÉVERROUILLER TOUS LES OVERLAYS',lockAll='VERROUILLER TOUS LES OVERLAYS',lockedState='Overlays verrouillés',
-   editState='Édition à l\'écran',
-   overlaysTile='Overlays',spotter='Spotter',engineer='Ingénieur',strategy='Stratégie',voices='Clips de voix',voicesOf='%d présents sur %d',missing='%d manquants : réinstaller la version (zip de la page Releases)',
-   release='AdvancedIA %s · pont v%d',noRelease='AdvancedIA non détecté',test='Tester la voix',testSpotter='Spotter',testEngineer='Ingénieur',
-   silent='Sans clip, l\'annonce est écrite sur la radio.',overlays='Overlays : en roulant, bougez la souris et cliquez sur le bouton OVERLAYS pour les déplacer et les régler en jeu (ou Ctrl+Alt+K) ; tous les réglages dans l\'onglet Overlays ; Ctrl+Alt+J pour les afficher ou les masquer.'},
-  ov={ahead='DEVANT',behind='DERRIÈRE',lap='TOUR',laps='tours',fuel='CARBURANT',perLap='/tour',left='GAUCHE',right='DROITE',
-   clear='DÉGAGÉ',tyres='PNEUS',brakes='FREINS',target='CIBLE',last='DERNIER',window='FENÊTRE',optimal='OPTIMAL',stops='ARRÊTS',
-   noStop='Aucun arrêt nécessaire',deg='DÉGRADATION',grip='ADHÉRENCE',pitLoss='PERTE STANDS',rejoin='RESSORTIE',undercut='UNDERCUT',overcut='OVERCUT',
-   threat='MENACE',possible='possible',no='non',learning='Apprentissage : %d tour(s) propre(s)',measured='Modèle mesuré',estimated='Modèle estimé',
-   waitingLink='En attente d\'AdvancedIA',fuelLaps='%s tours',toStop='à l\'arrêt',toEnd='à l\'arrivée',spare='marge',short='manque',
-   none='—',position='P%d',stintAge='Âge pneus %d t',tyreAdvice='Conseil : %s, −%s s',costChart='COÛT SELON LE TOUR D\'ARRÊT',reasons={model='Modèle incomplet',tank='Réservoir inconnu',life='Pneus trop usés',unreachable='Carburant insuffisant',mandatory='Arrêt obligatoire impossible'},
-   aheadShort='devant',behindShort='derrière',noRace='Hors course : stratégie en veille',neutral='NEUTRALISATION',trackT='PISTE',airT='AIR',
-   unlocked='Déverrouillé · glisser · coin : taille · clic droit : verrouiller',
-   boxThis='BOX CE TOUR',boxNext='BOX AU PROCHAIN TOUR',pitsClosed='STANDS FERMÉS',
-   stratOff='Stratégie coupée',raceDone='Course terminée',vsNew='vs neufs',
-   camera='CAMÉRA',partial='Données partielles (voiture en ligne)',measuring='mesure au prochain tour',ageShort='%d t',
-   best='MEILLEUR',avg3='MOY. 3 T',damage='DÉGÂTS',damageFmt='AV %d · AR %d · G %d · D %d',grain='GRAINAGE',blister='CLOQUES',
-   flat='MÉPLAT',blown='CREVÉ',aiPlan='PLAN ADVANCEDIA',noPlan="Plan d'AdvancedIA indisponible pour cette voiture",
-   stopsFmt='%d fait(s) · %d prévu(s)',stopsMade='%d fait(s)',nextStop='PROCHAIN',inLaps='dans %d t',cause='RAISON',limit='LIMITE',stint='RELAIS',
-   stintFmt='%d t · %d:%02d',failure='PANNE',called='APPELÉE AUX STANDS',inPit='AUX STANDS',
-   causes={tyres='usure des pneus',fuel='carburant',undercut='undercut',overcut='overcut',weather='météo',failure='panne',cover='couverture',neutral='neutralisation'},
-   retired='ABANDON',sanction='SANCTION',reasonOther='autre',
-   reasons2={trackWarning='avertissement limites',trackLimits='limites de piste',cut='raccourci',blueFlags='drapeaux bleus ignorés',contact='contact',
-    jumpStart='faux départ',pitSpeed='vitesse aux stands',pitExit='sortie des stands',giveBack='place non rendue',flag='dépassement sous drapeau',
-    ignored='pénalité non purgée',repeated='récidive',wrongWay='contresens'},
-   limits={tyres='pneus',fuel='carburant'},failures={leak='fuite',battery='batterie',overheat='surchauffe',puncture='crevaison'}},
-  okeys={Show={'Afficher l\'overlay',''},Locked={'Verrouillé','Déverrouillé : glisser pour déplacer, coin bas droit pour la taille, clic droit pour verrouiller'},
-   X={'Position horizontale (px)','AUTO : position automatique'},Y={'Position verticale (px)','AUTO : position automatique'},
-   Scale={'Échelle','Aussi en tirant le coin bas droit, déverrouillé'},Background={'Fond','Opaque, atténué (38 % de l\'opacité) ou transparent'},
-   Opacity={'Opacité du fond',''},Content={'Opacité du contenu','Textes, chiffres, pastilles'},Accent={'Bande décorative','Bande à gauche, couleur de l\'état de course'},
-   Header={'En-tête','Titre et état en haut de l\'overlay'}},
-  choices={Background={solid='Opaque',ghost='Atténué',transparent='Transparent'}},
-  ovui={desktopNone='bureau illisible : overlays suspendus',desktopN='Bureau %d',
-   desktopShown='%d overlay(s) affiché(s)',desktopEmpty='vide',copyAll='Copier ce bureau vers les autres',clearDesk='Vider ce bureau',
-   names={spotter='Overlay Spotter',engineer='Overlay Ingénieur',strategy='Overlay Stratégie'},auto='AUTO',
-   unlockAll='Tout déverrouiller',lockAll='Tout verrouiller',transparent='Rendre les fonds transparents',solid='Rétablir les fonds',recenter='Recentrer',
-   unlock='Déverrouiller · déplacer · taille',lock='Verrouiller la position',
-   howto='Déverrouillé, l\'overlay reste affiché même sans AdvancedIA : glissez-le, tirez son coin bas droit pour la taille, clic droit pour le verrouiller. Verrouillé, il laisse passer les clics (réglage).',
-   keys='Ctrl+Alt+J : afficher ou masquer les overlays · Ctrl+Alt+K : ouvrir ou fermer l\'édition en jeu · Ctrl+Alt+M : couper la radio',
-   openEditor='Ouvrir l\'édition en jeu',closeEditor='Fermer l\'édition en jeu',editorAt='Bouton en haut au centre',editorMoved='Bouton déplacé : %d, %d px',
-   editorHome='Remettre le bouton en haut au centre'},
-  ed={launcher='Overlays',launcherTip='Clic : régler les overlays · glisser : déplacer ce bouton',title='Overlays · bureau %d',done='Terminer',
-   doneTip='Verrouille les overlays et ferme le panneau (Ctrl+Alt+K)',hint='Glissez un overlay pour le déplacer, tirez son coin bas droit pour la taille.',
-   scale='Taille',background='Fond',opacity='Opacité du fond',content='Opacité du contenu',accent='Bande',header='En-tête',
-   recenter='Recentrer',showTip='Afficher ou masquer cet overlay sur ce bureau',pickTip='Régler cet overlay',hidden='masqué'},
-  upd={heading='MISE À JOUR',installed='Installée : %s',button='Mettre à jour',cancel='Annuler',check='Vérifier maintenant',retry='Réessayer',
-   header='Mettre à jour · %s',headerTip='Nouvelle version %s : un clic la télécharge, même en roulant ; elle s\'installe dès que la voiture est arrêtée ou en pause (la version actuelle est sauvegardée, puis l\'app redémarre). Détails : onglet Diagnostic.',
-   headerAai='AdvancedIA d\'abord',headerErr='Échec · Diagnostic',busy={checking='Recherche…',downloading='Téléchargement…',verifying='Vérification…',installing='Installation…',ready='Prête · à l\'arrêt',done='Redémarrage…',rolledback='Redémarrage…'},
-   rollback='Revenir à la %s',notes='Notes de version',availableFull='Disponible : %s · publiée le %s',
-   kept='Vos réglages sont conservés. La version actuelle est sauvegardée avant chaque mise à jour.',
-   unavailable='Mise à jour depuis l\'app indisponible ici (CSP sans réseau ni fichiers) : téléchargez la nouvelle version sur GitHub.',
-   restartLate='L\'app n\'a pas redémarré : relancez la session pour finir.',status=' (statut %d)',detail=' : %s',
-   done={update='Mise à jour réussie : %s → %s',rollback='Retour arrière terminé : %s → %s',recovered='Installation interrompue (jeu fermé ou plantage) : %s rétablie automatiquement au lancement'},
-   states={uptodate='Vous avez la dernière version (vérifié à %s)',checking='Recherche d\'une nouvelle version sur GitHub…',
-    available='Un clic la télécharge, même en roulant ; elle s\'installe dès que la voiture est arrêtée (grille, stand, bord de piste) ou en pause : la version actuelle est sauvegardée, puis l\'app redémarre.',driving='Disponible à l\'arrêt : voiture arrêtée ou pause',
-    downloading='Téléchargement de la %s (%s Mo)…',verifying='Vérification de l\'empreinte SHA-256…',installing='Sauvegarde, puis installation…',
-    done='%s installée. La radio s\'arrête et l\'app redémarre.',rolledback='%s rétablie. L\'app redémarre.',none='Aucune version publiée sur GitHub pour l\'instant',
-    interrupted='Installation interrompue (jeu fermé ou plantage) : sauvegarde remise en place, l\'app redémarre.',
-    errNet='GitHub injoignable : vérifiez la connexion',errHash='Fichier corrompu : mise à jour annulée, version actuelle conservée',
-    errWrite='Écriture impossible dans le dossier de l\'app : version actuelle conservée',errFormat='Version publiée incomplète sur GitHub : réessayez plus tard',
-    errRate='GitHub refuse temporairement (limite de requêtes) : réessayez dans une heure',
-    ready='%s prête : elle s\'installe dès que la voiture est arrêtée (grille, stand, bord de piste) ou en pause',broken='Reprise impossible : relancez le jeu ; si le problème reste, réinstallez l\'app (%s)',
-    unchecked='Vérification au lancement désactivée : pas encore vérifié',soon='Vérification sur GitHub quelques secondes après le lancement',
-    aaiOld='Mettez d\'abord AdvancedIA à jour : la %s attend un pont plus récent (AdvancedIA %s ou plus).',
-    aaiNewer='AdvancedIA installé publie un pont plus récent que celui de la %s : attendez une version de SpotterEngineer qui le connaît.',
-    aaiMissing='AdvancedIA introuvable : SpotterEngineer ne fonctionne qu\'avec lui. Installez AdvancedIA, puis réessayez.'}},
-  -- Section WHK Racing (texte commun aux apps WHK Racing, demande du pilote du 06/12/2026).
-  whk={tagline='Conçu par un pilote virtuel, pour les pilotes virtuels.',question='Nos applications gratuites vous plaisent ?',
-   body="Toutes les applications WHK Racing sont gratuites et le resteront. Aidez-nous à continuer de les développer, de les améliorer et d'accompagner vos courses.",
-   support='Soutenir WHK Racing sur Patreon',follow='Rejoindre gratuitement · Suivre le développement',
-   others='Découvrez nos autres applications',thisApp='Cette app',soon='Lien bientôt disponible.'},
-  diag={title='Diagnostic',state='État',beat='Battement',release='Version',session='Session',player='Joueur',
-   panel='Panneau',cost='Calcul',model='Modèle',radio='Radio',bridge='Pont',errors='Erreurs',duck='Son voiture',fonts='Polices',settings='Réglages',desktop='Bureau',
-   sessionFmt='%d · type %d · profil %s',playerFmt='%d · %d voitures',
-   modelFmt='base %.2f · %.2f L/t · %.3f/%.3f km/t · gripK %.2f · deg %.3f · voie %.1f s',radioFmt='%d en file · %d clips · %s',
-   desktopFmt='%d / %d · ac.getUI().currentDesktop',desktopUnread='illisible : overlays suspendus',settingsFmt='v%d · %d réglages'},
- },
  EN={
   appTitle='Spotter · Engineer',
   nav={home='Home',spotter='Spotter',engineer='Engineer',strategy='Strategy',radio='Radio & voice',overlays='Overlays',diag='Diagnostics'},
@@ -260,7 +85,8 @@ local T={
    stratCalls={'Strategy calls',"Window, optimal lap and \"box\" on the radio, undercut and overcut, car ahead pitting. Off: the plan and the Strategy overlay are still computed."},
    volumes={'Volumes',"Master volume and each role's volume, up to 200%."},
    duck={'Car sound during radio',"Your car's engine, transmission, tyres and wind lowered during each message, then put back exactly.",'Car sound'},
-   voice={'Voice and language',"Language of voices and interface, radio tone before each message; radio muted for the session."},
+   voice={'Voice',"Radio tone before each message, varied wording; radio muted for the session."},
+   languages={'Languages',"Interface and radio voices. English is built in; other languages are packs downloaded from GitHub."},
    pacing={'Message pacing',"Against message spam: information calls wait their turn, the same message is not repeated. Safety calls (side by side, flags, box) are never delayed."},
    log={'Radio log',"Latest messages: spoken (green dot) or only written."},
    desktops={'AC app desktops',"Each desktop keeps its own overlays: shown, positions, sizes, backgrounds. Switch desktop with the game command \"Next desktop\" (CSP apps bar or a wheel button), then set it up here. A desktop never set up is empty."},
@@ -276,7 +102,7 @@ local T={
   home={oldFolder='The old version (folder apps/lua/SpotterEnginer) is still installed: delete that folder with the game closed, or two radios will talk. Your settings were taken over.',
    unlockAll='UNLOCK ALL OVERLAYS',lockAll='LOCK ALL OVERLAYS',lockedState='Overlays locked',
    editState='Editing on screen',
-   overlaysTile='Overlays',spotter='Spotter',engineer='Engineer',strategy='Strategy',voices='Voice clips',voicesOf='%d present out of %d',missing='%d missing: reinstall the version (zip from the Releases page)',
+   overlaysTile='Overlays',spotter='Spotter',engineer='Engineer',strategy='Strategy',voices='Voice clips',voicesOf='%d present out of %d',missing='%d missing: reinstall the version (zip from the Releases page)',missingPack='%d missing: install the language pack again (Radio and voice › Languages)',
    release='AdvancedIA %s · bridge v%d',noRelease='AdvancedIA not found',test='Test the voice',testSpotter='Spotter',testEngineer='Engineer',
    silent='Without a clip, the call is written on the radio.',overlays='Overlays: while driving, move the mouse and click the OVERLAYS button to move and set them up in game (or Ctrl+Alt+K); every setting in the Overlays tab; Ctrl+Alt+J to show or hide them.'},
   ov={ahead='AHEAD',behind='BEHIND',lap='LAP',laps='laps',fuel='FUEL',perLap='/lap',left='LEFT',right='RIGHT',clear='CLEAR',
@@ -319,6 +145,18 @@ local T={
    doneTip='Locks the overlays and closes the panel (Ctrl+Alt+K)',hint='Drag an overlay to move it, pull its bottom-right corner for size.',
    scale='Size',background='Background',opacity='Background opacity',content='Content opacity',accent='Band',header='Header',
    recenter='Recenter',showTip='Show or hide this overlay on this desktop',pickTip='Set up this overlay',hidden='hidden'},
+  packs={builtIn='Built in',installed='Installed · v%s',available='Available · v%s',updateTo='Update · v%s → v%s',
+   notInstalled='Not installed',orphan='Old voices without their pack (earlier version)',install='Install',update='Update',remove='Remove',confirm='Confirm',cancel='Cancel',
+   use='Use',inUse='In use',check='Check for packs',page='All packs on GitHub',checking='Checking GitHub…',
+   none='No list yet: check for packs on GitHub.',downloading='Downloading…',verifying='Verifying…',
+   ready='Ready · when stopped',removeReady='Removal · when stopped',
+   failed={net='GitHub unreachable: check the connection',hash='Corrupted file: pack not installed',
+    format='Published pack is incomplete: try again later',write='Cannot write to the app folder',
+    rate='GitHub refuses for now (request limit): try again in an hour'},
+   headerInstall='Install %s',headerUpdate='Update %s',
+   headerTip='%s language pack v%s: interface and radio voices. One click downloads it, even while driving; it installs as soon as the car is stopped (grid, pit box, side of the track) or the game is paused.',
+   missing='%s is selected but its pack is not installed: interface and radio stay in English until you install it.',
+   help='Removing a language deletes its voices from the app folder. Packs: one per language, updated on their own.'},
   upd={heading='UPDATE',installed='Installed: %s',button='Update',cancel='Cancel',check='Check now',retry='Try again',
    header='Update · %s',headerTip='New version %s: one click downloads it, even while driving; it installs as soon as the car is stopped or the game is paused (the current version is backed up, then the app restarts). Details: Diagnostic tab.',
    headerAai='AdvancedIA first',headerErr='Failed · Diagnostics',busy={checking='Checking…',downloading='Downloading…',verifying='Verifying…',installing='Installing…',ready='Ready · when stopped',done='Restarting…',rolledback='Restarting…'},
@@ -352,7 +190,43 @@ local T={
    desktopFmt='%d / %d · ac.getUI().currentDesktop',desktopUnread='unreadable: overlays suspended',settingsFmt='v%d · %d settings'},
  },
 }
-function L.set(lang) L.lang=T[lang] and lang or 'FR'; L.t=T[L.lang] end
-L.set('FR')
-function L.mark() return L.lang=='FR' and ',' or '.' end
+-- Langue sans pack installé : l'anglais. L.stamp change à chaque langue et à chaque pack installé : les textes mis en
+-- cache par l'interface (src/ui.lua, src/overlays.lua, src/editor.lua) sont refaits.
+local installs=0
+function L.set(lang) L.lang=T[lang] and lang or 'EN'; L.t=T[L.lang]; L.stamp=L.lang..':'..installs end
+-- Packs de langue (Beta 2.3.0, src/langpack.lua) : l'anglais est la base ; une langue d'un pack reçoit ses textes de
+-- l'interface, et l'anglais pour toute clé absente (pack plus ancien que l'app). Jamais l'anglais remplacé par un pack.
+local Pack=require('src/langpack')
+L.base=T.EN
+local function formatMarks(v) local out={} for m in v:gmatch('%%[-0-9.]*[a-z%%]') do out[#out+1]=m end return table.concat(out,' ') end
+-- Séparateur décimal écrit de chaque langue (pack : rule.decimal).
+local marks={EN='.'}
+-- Nom de chaque langue dans sa langue (pack : meta.name), pour le choix de la langue.
+L.names={EN='English'}
+function L.install(code,pack)
+ if not Pack.validCode(code) or code=='EN' or type(pack)~='table' or type(pack.ui)~='table' then return false end
+ -- Texte d'un pack aux marques de format (%s, %d…) différentes de l'anglais, ou sans texte anglais : ignoré
+ -- (l'anglais à sa place) ; jamais un string.format en erreur sur un pack mal fait.
+ local english=Pack.flatten(T.EN)
+ local ui={}
+ for path,text in pairs(pack.ui) do
+  local en=english[path]
+  if type(en)=='string' and type(text)=='string' and formatMarks(text)==formatMarks(en) then ui[path]=text end
+ end
+ T[code]=Pack.fallback(Pack.tree(ui),T.EN)
+ local rule,meta=pack.rule or {},pack.meta or {}
+ marks[code]=(rule.decimal==',' or rule.decimal=='.') and rule.decimal or '.'
+ L.names[code]=type(meta.name)=='string' and meta.name~='' and meta.name or code
+ installs=installs+1
+ if L.lang==code then L.set(code) else L.stamp=L.lang..':'..installs end
+ return true
+end
+function L.uninstall(code)
+ if code=='EN' then return end
+ T[code]=nil; marks[code]=nil; L.names[code]=nil; installs=installs+1
+ L.set(L.lang)
+end
+function L.has(code) return T[code]~=nil end
+L.set('EN')
+function L.mark() return marks[L.lang] or '.' end
 return L
