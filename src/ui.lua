@@ -551,15 +551,17 @@ local function packRow(app,x,y,w,code)
  elseif inst then state=string.format(P.installed,inst.version)
  elseif r then state=string.format(P.available,r.version)
  else state=P.notInstalled end
- if m.orphans[code] and not inst then state=L.t.packs.orphan end
- W.text(state,x+w*0.3,y+11,11,view=='failed' and c.dangerText or view=='update' and c.cyanText or c.muted,'body')
+ if m.orphans[code] and not inst and (view==nil or view=='install') then state=L.t.packs.orphan end
+ local stateCol=view=='failed' and c.dangerText or view=='update' and c.cyanText or c.muted
  local bx=x+w-100
+ local left=x+w
  local busy=Packs.busy(m)
  if view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady' then
   if W.button('pack_cancel_'..code,P.cancel,bx,y+4,100,26) then app.packAct('cancel',code) end
+  left=bx
  elseif view=='install' or view=='update' or view=='failed' and r then
-  if W.button('pack_get_'..code,view=='install' and P.install or P.update,bx,y+4,100,26,not busy,nil,busy and 'disabled' or 'primary') then app.packAct('install',code) end
-  bx=bx-110
+  if W.button('pack_get_'..code,(view=='update' or view=='failed' and inst) and P.update or P.install,bx,y+4,100,26,not busy,nil,busy and 'disabled' or 'primary') then app.packAct('install',code) end
+  left=bx; bx=bx-110
  end
  if (inst or m.orphans[code] and not using) and not (view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady') then
   local v=app.view; local key='remove_'..code
@@ -567,11 +569,16 @@ local function packRow(app,x,y,w,code)
   if W.button('pack_remove_'..code,armed and P.confirm or P.remove,bx,y+4,100,26,armed,nil,busy and 'disabled' or armed and 'danger' or nil) and not busy then
    if armed then app.packAct('remove',code); v[key]=-1e9 elseif v then v[key]=app.real end
   end
-  bx=bx-110
+  left=bx; bx=bx-110
  end
  if (code=='EN' or inst) and not using then
   if W.button('pack_use_'..code,P.use,bx,y+4,100,26) then app.set('language',code) end
- elseif using then W.chip(P.inUse,bx+100-W.chipWidth(P.inUse),y+9,'c') end
+  left=bx
+ elseif using then local cw=W.chipWidth(P.inUse); W.chip(P.inUse,bx+100-cw,y+9,'c'); left=math.min(left,bx+100-cw) end
+ -- État jusqu'aux boutons de la ligne, coupé s'il est trop long (jamais sous un bouton).
+ local sx=x+math.min(w*0.3,110); local sw=math.max(40,left-8-sx)
+ local size=W.shrink(state,sw,11,9,'body')
+ W.cell(state,sx,y+11+(11-size)/2,sw,size,stateCol,'body')
  W.rect(x,y+35,w,1,c.ruleSoft)
  return y+36
 end

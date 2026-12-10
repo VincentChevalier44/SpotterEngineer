@@ -115,6 +115,10 @@ function M.new()
   local mine={}
   staging=mine
   clear(next); pcall(io.createDir,work); pcall(io.createDir,next)
+  -- Dossier du pack.txt créé d'avance : CSP écrit le fichier « crucial » en dernier sans créer son dossier, et pack.txt
+  -- est seul dans lang/<CODE> (vu en jeu le 10/12/2026 : « Failed to open file », pack.txt absent, les clips extraits).
+  local dir=next
+  for part in (Update.prefix..'lang/'..code):gmatch('[^/]+') do dir=dir..'/'..part; pcall(io.createDir,dir) end
   local ok,err=pcall(io.extractFromZipAsync,data,next,{crucial=Update.prefix..'lang/'..code..'/pack.txt'},function(e)
    if staging~=mine then return end
    staging=nil

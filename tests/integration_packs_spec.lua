@@ -68,7 +68,7 @@ function T.header_offers_the_pack_of_the_chosen_language()
  -- Section Langues : chaque langue, son état.
  app.view.tab='radio'; app.view.section.radio='languages'
  H.texts={}; script.SPE__MAIN()
- check(texted('English') and texted('Français') and texted('1%.0%.0') and texted('1%.0%.1'),'languages section: names and versions')
+ check(texted('English') and texted('Français') and texted('1%.0%.0') and texted('1%.0%.1'),'languages section: names and versions: '..table.concat(H.texts,'|'):sub(1,900))
 end
 -- Pack italien installé de la fenêtre : téléchargé en roulant, copié à l'arrêt (pause), relu sans redémarrage : choix
 -- de la langue, radio en italien ; puis retiré : anglais.

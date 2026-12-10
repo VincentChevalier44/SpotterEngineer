@@ -183,8 +183,15 @@ function M.install(o)
   local z=zipOf(source)
   later(function()
    if not z or f.failExtract then cb('disk'); return end
-   if type(filter)=='table' and filter.crucial and z[filter.crucial]==nil then cb('crucial'); return end
-   for name,content in pairs(z) do f.files[dest..'/'..name]=content; parents(dest..'/'..name) end
+   local crucial=type(filter)=='table' and filter.crucial or nil
+   if crucial and z[crucial]==nil then cb('crucial'); return end
+   for name,content in pairs(z) do if name~=crucial then f.files[dest..'/'..name]=content; parents(dest..'/'..name) end end
+   -- Comme CSP (vu en jeu le 10/12/2026) : le fichier crucial en dernier, sans créer son dossier.
+   if crucial then
+    local dir=(dest..'/'..crucial):match('^(.*)/[^/]*$')
+    if not dirExists(dir) then cb('Failed to open file'); return end
+    f.files[dest..'/'..crucial]=z[crucial]
+   end
    -- Fichier abîmé à l'extraction (disque) : f.corruptExtract, chemin de l'entrée.
    if f.corruptExtract then f.files[dest..'/'..f.corruptExtract]='abime' end
    log('extract '..rel(dest)); cb(nil)
