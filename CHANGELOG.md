@@ -2,6 +2,16 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Beta 2.2.5 — 10 December 2026
+
+### Update from anywhere
+
+- The **Update** button (header of the settings window, and the UPDATE block of the **Diagnostics** tab) is now active everywhere: on the grid, in the pits, on track, even while driving.
+- The download, the SHA-256 check and the extraction run in the background. The final copy freezes the game for a few seconds, so it waits until the car is stopped anywhere (grid, pit box, pit lane, side of the track) for 2 seconds in a row, the game is paused, or you no longer drive (AI at the wheel, retired, replay). Meanwhile the header reads *Ready · when stopped*; **Cancel** still works.
+- A short stop, such as a spin, never starts the copy.
+- **Roll back** stays available only when stopped, as before.
+- The copy is done by the version already installed: the update **to** Beta 2.2.5 still needs a stop at your pit box or a pause. Click-anywhere works from the next update on.
+
 ## Beta 2.2.4 — 9 December 2026
 
 ### No rival pit call after the finish

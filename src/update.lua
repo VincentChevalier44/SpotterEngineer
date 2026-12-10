@@ -193,13 +193,24 @@ function M.manifestVersion(text)
  if type(text)~='string' then return nil end
  return M.label(('\n'..unmarked(text)):match('\n[ \t]*VERSION[ \t]*=[ \t]*([^\r\n]+)'))
 end
--- À l'arrêt seulement : pause, ou voiture du joueur arrêtée à son emplacement des stands (pas dans la voie). frame :
--- image lue par src/port.lua (valid, paused) ; player : sa voiture (valid, inPit, kmh). Une image ou une voiture que
--- CSP n'a pas pu lire (valid à false : valeurs de l'image d'avant) ne vaut jamais arrêt.
+-- Moment de la copie finale (Beta 2.2.5, demande du pilote du 10/12/2026 : la mise à jour se lance de partout, la
+-- copie fige le jeu plusieurs secondes et attend donc l'arrêt). true : tout de suite (pause, rediffusion, joueur qui ne
+-- pilote pas : abandon ou IA au volant) ; 'still' : voiture du joueur arrêtée n'importe où (grille, stand, bord de
+-- piste), copie après M.stopHold s d'arrêt continu (jamais au milieu d'un tête-à-queue) ; false : en roulant. frame :
+-- image lue par src/port.lua (valid, paused, replay) ; player : sa voiture (valid, kmh, ai, retired). Une image ou une
+-- voiture que CSP n'a pas pu lire (valid à false : valeurs de l'image d'avant) ne vaut jamais arrêt.
+M.stopHold=2
 function M.stopped(frame,player)
  if frame==nil or frame.valid==false then return false end
- if frame.paused==true then return true end
- return player~=nil and player.valid~=false and player.inPit==true and (tonumber(player.kmh) or 99)<1
+ if frame.paused==true or frame.replay==true then return true end
+ if player==nil or player.valid==false then return false end
+ if player.ai==true or player.retired==true then return true end
+ return (tonumber(player.kmh) or 99)<1 and 'still' or false
+end
+-- Copie permise à cette image : arrêt immédiat, ou arrêt continu depuis M.stopHold s (u.stillSince, tenu par M.tick).
+local function settled(u,stopped,now)
+ if stopped==true then return true end
+ return stopped=='still' and u.stillSince~=nil and now-u.stillSince>=M.stopHold
 end
 -- Version du pont écrite dans un src/bridge_layout.lua (L.version=N), ou nil.
 function M.bridgeVersion(text)
@@ -252,7 +263,7 @@ function M.busy(u) return busy[u.phase]==true end
 M.cancelable={downloading=true,verifying=true,staging=true,ready=true}
 local failures={network='echec reseau',rate='GitHub refuse temporairement (limite de requetes)',format='version publiee illisible ou incomplete',
  integrity='paquet different de celui publie',content='contenu du paquet refuse',write='ecriture impossible',
- driving='refusee en conduite (disponible a l arret : emplacement des stands ou pause)',
+ driving='refusee en conduite (disponible a l arret : voiture arretee ou pause)',
  aaiOld='refusee : mettez d abord AdvancedIA a jour (pont plus ancien que celui de cette version)',
  aaiNewer='refusee : AdvancedIA installe publie un pont plus recent, inconnu de cette version',
  aaiMissing='refusee : AdvancedIA introuvable (SpotterEngineer ne fonctionne qu avec lui)',
@@ -540,12 +551,11 @@ local function stagedFits(u,port)
  if not has(port,'sourceText') or not has(port,'companionLayout') then return true end
  return fits(u.release,port,port.sourceText('next',M.companion.layout),function() return port.sourceText('next','manifest.ini') end)
 end
--- Installation (un clic, à l'arrêt) : paquet déjà extrait et intact repris tel quel ; sinon téléchargement, contrôles et
--- extraction ; copie finale à l'image suivante si le pilote est toujours à l'arrêt.
+-- Installation (un clic, de partout depuis la Beta 2.2.5) : paquet déjà extrait et intact repris tel quel ; sinon
+-- téléchargement, contrôles et extraction, en roulant comme à l'arrêt ; la copie finale attend l'arrêt (M.tick).
 function M.install(u,port,stopped)
  local r=u.release
  if M.busy(u) or not r or not M.fresh(u) then return false end
- if not stopped then fail(u,'driving'); return false end
  u.gen=u.gen+1; local gen=u.gen
  u.error=''; u.detail=''; u.serial=u.serial+1; u.startedAt=u.now
  if r.staged and port.sourceVersion('next')==r.version and port.sourceComplete('next') then
@@ -601,22 +611,24 @@ function M.rollback(u,port,stopped)
  event(u,'INFO','mise a jour: retour a la '..u.previous..' demande')
  return true
 end
--- À chaque image : copie finale dès l'arrêt (paquet prêt, retour arrière demandé) ; pilote reparti : copie reportée (un
--- nouveau clic, paquet gardé) ; vérification et téléchargement bornés dans le temps ; signalé si l'app n'a pas redémarré.
+-- À chaque image : copie finale dès l'arrêt (paquet prêt : il attend l'arrêt aussi longtemps qu'il le faut ; retour
+-- arrière demandé : annulé si le pilote repart) ; vérification et téléchargement bornés dans le temps ; signalé si l'app
+-- n'a pas redémarré.
 function M.tick(u,port,stopped,now)
  u.now=now
+ if stopped=='still' then u.stillSince=u.stillSince or now else u.stillSince=nil end
  if u.restartPending then u.restartPending=false; u.restartAt=now; port.restart(); return end
  -- Paquet extrait comparé au paquet par petites tranches (port.step) : jamais une longue image en piste.
  if u.phase=='staging' and has(port,'step') then port.step() end
  local phase=u.phase
  if phase=='ready' then
-  if stopped and u.release then
+  if settled(u,stopped,now) and u.release then
    local ok,why=stagedFits(u,port)
    if ok then place(u,port,'update',u.release.version,now) else fail(u,why,0,nil,true) end
-  else u.gen=u.gen+1; u.phase='available'; u.serial=u.serial+1; event(u,'INFO','mise a jour: copie reportee (pilote reparti), paquet garde : nouveau clic a l arret') end
+  end
  elseif phase=='rollbackReady' then
-  if stopped and u.previous then place(u,port,'rollback',u.previous,now)
-  else u.phase='idle'; u.serial=u.serial+1; event(u,'INFO','mise a jour: retour arriere annule (pilote reparti)') end
+  if settled(u,stopped,now) and u.previous then place(u,port,'rollback',u.previous,now)
+  elseif not stopped then u.phase='idle'; u.serial=u.serial+1; event(u,'INFO','mise a jour: retour arriere annule (pilote reparti)') end
  elseif phase=='checking' and now-u.askedAt>M.checkTimeout then
   u.gen=u.gen+1; fail(u,'network',0,'pas de reponse de GitHub en '..M.checkTimeout..' s')
  elseif (phase=='downloading' or phase=='verifying' or phase=='staging') and now-u.startedAt>M.downloadTimeout then
@@ -647,7 +659,8 @@ function M.view(u,stopped)
   end
   return errorViews[u.error] or 'errNet'
  end
- if phase=='available' then return stopped and 'available' or 'driving' end
+ -- Beta 2.2.5 : l'installation se lance de partout (la copie attend l'arrêt).
+ if phase=='available' then return 'available' end
  if phase=='restarting' then return u.after=='rollback' and 'rolledback' or 'done' end
  if busyViews[phase] then return busyViews[phase] end
  if phase=='current' then return 'uptodate' end

@@ -247,7 +247,7 @@ local function updateBlock(app,x,y,w)
  end
  -- Actions : une seule ligne de boutons.
  local bx=x
- if Update.offered(u) and view~='aaiOld' and view~='aaiNewer' and view~='aaiMissing' then bx=updButton(app,'upd_install',U2.button,'install',not app.updateStopped and 'disabled' or nil,bx,y) end
+ if Update.offered(u) and view~='aaiOld' and view~='aaiNewer' and view~='aaiMissing' then bx=updButton(app,'upd_install',U2.button,'install',nil,bx,y) end
  if Update.cancelable[u.phase] and u.phase~='available' then bx=updButton(app,'upd_cancel',U2.cancel,'cancel',nil,bx,y) end
  if not Update.busy(u) then
   bx=updButton(app,'upd_check',(view:sub(1,3)=='err' or view:sub(1,3)=='aai') and U2.retry or U2.check,'check',nil,bx,y)
@@ -731,9 +731,9 @@ local function updateHeader(app,v,x,limit)
    if W.button('upd_header',label,x,12,bw,24,false,updateText(app,u,view),'danger','warn') then v.tab='diag' end
    return x+bw+12
   end
-  local stopped=view=='available'
+  -- Beta 2.2.5 : actif de partout (téléchargement en roulant, copie à l'arrêt).
   local bw=math.max(60,math.min(limit-x,200,W.width(W.upper(v.updLabel),12,'display')+26))
-  if W.button('upd_header',v.updLabel,x,12,bw,24,stopped,stopped and v.updTip or U2.states.driving,stopped and 'primary' or 'disabled') then app.updateAct('install') end
+  if W.button('upd_header',v.updLabel,x,12,bw,24,true,v.updTip,'primary') then app.updateAct('install') end
   return x+bw+12
  end
  local busy=view and U2.busy[view]

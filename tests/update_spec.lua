@@ -158,9 +158,11 @@ tests.UPDATE_DIGEST_AND_CONTENT=function()
  assert(Up.requires(list,function() return "local bit=require('bit')" end),'library modules ignored')
  assert(Up.manifestVersion('[ABOUT]\r\nVERSION=1.34\r\n')=='1.34' and Up.manifestVersion('NAME=x')==nil and Up.manifestVersion(nil)==nil)
  assert(Up.manifestVersion('REQUIRED_VERSION=0.2.3\nVERSION=1.34')=='1.34' and Up.manifestVersion('REQUIRED_VERSION=0.2.3')==nil)
- -- À l'arrêt : pause, ou emplacement des stands à l'arrêt (src/port.lua : inPit) ; jamais la voie des stands en roulant.
- assert(Up.stopped({paused=true}) and Up.stopped({},{inPit=true,kmh=0}))
- assert(not Up.stopped({},{inPit=true,kmh=40}) and not Up.stopped({},{pitlane=true,inPit=false,kmh=0}) and not Up.stopped({}) and not Up.stopped(nil,{inPit=true,kmh=0}))
+ -- Moment de la copie (Beta 2.2.5) : pause, rediffusion, IA au volant ou abandon : tout de suite (true) ; voiture
+ -- arrêtée n'importe où (grille, stand, voie, bord de piste) : 'still' ; en roulant ou sans voiture lisible : jamais.
+ assert(Up.stopped({paused=true})==true and Up.stopped({replay=true})==true and Up.stopped({},{ai=true,kmh=200})==true and Up.stopped({},{retired=true,kmh=0})==true)
+ assert(Up.stopped({},{inPit=true,kmh=0})=='still' and Up.stopped({},{pitlane=true,inPit=false,kmh=0})=='still' and Up.stopped({},{kmh=0.5})=='still')
+ assert(not Up.stopped({},{inPit=true,kmh=40}) and not Up.stopped({},{kmh=250}) and not Up.stopped({}) and not Up.stopped(nil,{inPit=true,kmh=0}))
  assert(Up.parseReport('recovered 1.33 -> 1.34')=='recovered' and Up.parseReport('n importe quoi')==nil)
  local kind,from,to,auto=Up.parseReport('rollback 1.35 -> 1.34 auto'); assert(kind=='rollback' and from=='1.35' and to=='1.34' and auto)
  local kind2,from2,to2,tries=Up.parse('update 1.33 -> 1.34\ntries 1'); assert(kind2=='update' and from2=='1.33' and to2=='1.34' and tries==1)
@@ -206,16 +208,26 @@ tests.UPDATE_INSTALL_ORDER=function()
  u,p=ready({installed='1.33.1'}); Up.install(u,p,true); Up.tick(u,p,true,1); assert(find(p.calls,'mark update 1.33.1 -> 1.34'))
 end
 tests.UPDATE_READY_EXPIRES=function()
- -- Paquet prêt quand le pilote est reparti : copie reportée (jamais en roulant), paquet gardé, nouveau clic à l'arrêt.
+ -- Beta 2.2.5 : clic en roulant ; paquet prêt qui attend l'arrêt aussi longtemps qu'il le faut (jamais copié en
+ -- roulant, jamais rendu) ; copie après Up.stopHold s d'arrêt continu, à l'image suivante en pause.
  local u,p=ready({installed='1.33'})
- p.holdStage=true; Up.install(u,p,true); assert(u.phase=='staging')
+ p.holdStage=true; Up.install(u,p,false); assert(u.phase=='staging')
  p.staged(); assert(u.phase=='ready' and Up.busy(u) and Up.view(u,false)=='ready')
- Up.tick(u,p,false,201); assert(u.phase=='available' and u.release.staged and not find(p.calls,'place next'))
- assert(events(u):find('copie reportee (pilote reparti)',1,true))
- -- Nouveau clic à l'arrêt : rien n'est retéléchargé ; copie à l'image suivante.
+ for t=201,800,7 do Up.tick(u,p,false,t) end
+ assert(u.phase=='ready' and u.release.staged and not find(p.calls,'place next') and not find(p.calls,'snapshot'))
+ assert(not events(u):find('copie reportee',1,true))
+ -- Arrêt bref (tête-à-queue) : pas de copie ; reparti puis arrêté : le compte repart de zéro.
+ Up.tick(u,p,'still',900); Up.tick(u,p,'still',900+Up.stopHold-0.5); assert(u.phase=='ready')
+ Up.tick(u,p,false,903); Up.tick(u,p,'still',904); Up.tick(u,p,'still',904+Up.stopHold-0.1)
+ assert(u.phase=='ready' and not find(p.calls,'place next'))
+ Up.tick(u,p,'still',904+Up.stopHold); assert(u.phase=='restarting' and find(p.calls,'place next'))
+ -- Pause (ou IA au volant) : copie à l'image suivante, sans attendre.
+ u,p=ready({installed='1.33'}); Up.install(u,p,false); assert(u.phase=='ready')
+ Up.tick(u,p,false,10); assert(u.phase=='ready'); Up.tick(u,p,true,11); assert(u.phase=='restarting')
+ -- Annulée pendant l'attente, relancée : rien n'est retéléchargé.
+ u,p=ready({installed='1.33'}); Up.install(u,p,false); assert(Up.cancel(u) and u.phase=='available')
  local downloads=count(p.calls,'get '..u.release.zip.url)
- assert(Up.install(u,p,true) and u.phase=='ready' and count(p.calls,'get '..u.release.zip.url)==downloads)
- Up.tick(u,p,true,300); assert(u.phase=='restarting' and find(p.calls,'place next'))
+ assert(Up.install(u,p,false) and u.phase=='ready' and count(p.calls,'get '..u.release.zip.url)==downloads)
  -- Paquet extrait abîmé entre-temps : téléchargé à nouveau.
  u,p=ready({installed='1.33',incomplete={next=true}}); Up.install(u,p,true); assert(u.phase=='failed' and u.error=='content')
  -- Annulée pendant l'attente : rien n'est copié.
@@ -224,9 +236,9 @@ tests.UPDATE_READY_EXPIRES=function()
  assert(Up.cancelable.ready and Up.cancelable.downloading and not Up.cancelable.placing)
 end
 tests.UPDATE_INSTALL_GUARDS=function()
- -- En conduite : rien n'est téléchargé ; le refus est journalisé.
- local u,p=ready(); assert(not Up.install(u,p,false) and u.phase=='failed' and u.error=='driving' and not find(p.calls,'get '..u.release.zip.url))
- assert(events(u):find('INFO mise a jour: refusee en conduite',1,true) and Up.offered(u))
+ -- En roulant (Beta 2.2.5) : téléchargé, vérifié et extrait ; rien n'est copié avant l'arrêt.
+ local u,p=ready(); assert(Up.install(u,p,false) and u.phase=='ready' and find(p.calls,'get '..u.release.zip.url))
+ assert(not find(p.calls,'snapshot') and not find(p.calls,'place next') and not events(u):find('refusee en conduite',1,true))
  -- Déjà à jour, ou aucune version connue : bouton sans effet.
  u=Up.new('1.34'); p=port(); Up.check(u,p,100); assert(not Up.install(u,p,true) and #p.calls==1)
  u=Up.new('1.33'); assert(not Up.install(u,port(),true))
@@ -381,8 +393,8 @@ end
 tests.UPDATE_VIEW_STATES=function()
  local V=Up.view
  local u=Up.new('1.33'); assert(V(u,true)=='unchecked')
- local p=port(); Up.check(u,p,100); assert(V(u,true)=='available' and V(u,false)=='driving')
- u=Up.new('1.33'); p=port(); Up.check(u,p,100); Up.install(u,p,false); assert(V(u,false)=='driving' and V(u,true)=='available')
+ local p=port(); Up.check(u,p,100); assert(V(u,true)=='available' and V(u,false)=='available')
+ u=Up.new('1.33'); p=port(); Up.check(u,p,100); Up.install(u,p,false); assert(V(u,false)=='ready' and V(u,true)=='ready')
  -- Retour arrière refusé en conduite sans version publiée connue : jamais « un clic installe la mise à jour ».
  u=Up.new('1.34'); p=port({backup='1.33'}); Up.start(u,p); Up.rollback(u,p,false); assert(V(u,true)=='driving')
  u=Up.new('1.34'); Up.check(u,port(),100); assert(V(u,true)=='uptodate')
@@ -806,8 +818,8 @@ tests.UPDATE_STATUS_STATES=function()
  local before=S(u,true); assert(before=='v=1;installed=1.33;latest=1.34;state=available')
  assert(not Up.rollback(u,p,true) and u.error=='aaiNewer' and S(u,true)==nil)
  assert(not Up.rollback(u,p,false) and u.error=='driving' and S(u,false)==nil)
- -- Le refus suivant d'une installation est de nouveau publié.
- assert(not Up.install(u,p,false) and S(u,false)==before)
+ -- L'installation suivante (lancée en roulant) est de nouveau publiée.
+ assert(Up.install(u,p,false) and u.phase=='ready' and S(u,false)==before)
  -- Valeur lue dans le manifeste du paquet : aucun séparateur du contrat, longueur bornée, 200 octets au plus.
  u,p=ready({pkgLayout=layout(2),manifest='[ABOUT]\nVERSION=1.34\nREQUIRES_ADVANCEDIA=Beta 1.52;state=uptodate\n'}); Up.install(u,p,true)
  assert(S(u,true)=='v=1;installed=1.33;latest=1.34;state=incompatible;needs=Beta 1.52 state uptodate',S(u,true))
@@ -830,9 +842,9 @@ end
 -- pont gardé dans la version précédente mais illisible refuse le retour arrière (jamais jugé sur celui de l'app).
 tests.UPDATE_BRIDGE_RECHECK=function()
  local o={installed='1.33'}; local u,p=ready(o)
- Up.install(u,p,true); Up.tick(u,p,false,10); assert(u.phase=='available' and u.release.staged)
+ Up.install(u,p,false); Up.tick(u,p,false,10); assert(u.phase=='ready' and u.release.staged)
  o.aai=layout(2); o.manifest='[ABOUT]\nVERSION=1.34\nREQUIRES_ADVANCEDIA=Beta 1.60\n'
- assert(Up.install(u,p,true) and u.phase=='ready'); Up.tick(u,p,true,20)
+ Up.tick(u,p,true,20)
  assert(u.phase=='failed' and u.error=='aaiNewer' and u.release.needs=='Beta 1.60' and not find(p.calls,'snapshot') and p.marked==nil)
  assert(Up.status(u,true)=='v=1;installed=1.33;latest=1.34;state=incompatible;needs=Beta 1.60')
  -- Pont revenu : le paquet gardé s'installe sans nouveau téléchargement.
@@ -916,9 +928,10 @@ tests.UPDATE_REMOTE_COMPARE_SLICES=function()
    assert(u.phase=='staging' and f.files[list]==nil,'one file compared, the rest at the next frames')
    local frames=0
    while u.phase=='staging' and frames<50 do frames=frames+1; Up.tick(u,p,false,frames); if u.phase=='staging' then assert(f.files[list]==nil) end end
-   assert(frames>=6 and u.phase=='available' and u.release.staged and f.files[list],'frames '..frames..' '..u.phase)
-   assert(f.files[f.root..'/SpotterEngineer.lua']=='main 1.33' and f.reloads==0,'nothing copied while driving')
-   assert(Up.install(u,p,true)); Up.tick(u,p,true,60); assert(u.phase=='restarting')
+   assert(frames>=6 and u.phase=='ready' and u.release.staged and f.files[list],'frames '..frames..' '..u.phase)
+   for frame=51,90 do Up.tick(u,p,false,frame) end
+   assert(u.phase=='ready' and f.files[f.root..'/SpotterEngineer.lua']=='main 1.33' and f.reloads==0,'nothing copied while driving')
+   Up.tick(u,p,true,100); assert(u.phase=='restarting')
   end)
   -- Fichier abîmé loin dans la liste : trouvé à sa tranche.
   onFake(nil,function(f) f.corruptExtract=Fake.prefix..'src/ui.lua' end,function(f,p,u)
@@ -932,7 +945,7 @@ tests.UPDATE_REMOTE_COMPARE_SLICES=function()
    while u.phase~='staging' do local list=f.pending; f.pending={}; list[1](); for k=2,#list do f.pending[#f.pending+1]=list[k] end end
    assert(Up.cancel(u) and Up.install(u,p,true)); f.flush()
    for frame=1,50 do Up.tick(u,p,false,frame) end
-   assert(u.phase=='available' and u.release.staged and p.sourceComplete('next'),u.phase..' '..tostring(u.detail))
+   assert(u.phase=='ready' and u.release.staged and p.sourceComplete('next'),u.phase..' '..tostring(u.detail))
   end)
  end)
  Remote.compareSlice=slice; assert(ok,err)

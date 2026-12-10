@@ -1099,7 +1099,7 @@ function T.in_game_editor()
  check(H.fonts==0 and #H.logs==0,'fonts balanced, no error: '..table.concat(H.logs,' | '))
 end
 -- En-tête de la fenêtre (1.2.0, comme AdvancedIA) : version, en bleu avec le bouton « Mettre à jour · x » quand une
--- version plus récente est publiée (actif à l'arrêt) ; AdvancedIA à mettre à jour d'abord : bouton d'alerte qui ouvre
+-- version plus récente est publiée (actif partout depuis la Beta 2.2.5 : la copie attend l'arrêt) ; AdvancedIA à mettre à jour d'abord : bouton d'alerte qui ouvre
 -- le Diagnostic ; plus de bloc Mise à jour sur l'Accueil (il est dans le Diagnostic).
 function T.update_offered_in_header()
  race(true,30,false)
@@ -1116,20 +1116,20 @@ function T.update_offered_in_header()
  H.clickId='##spe_upd_header'; script.SPE__MAIN(); H.clickId=nil
  check(installs==1,'header button installs')
  app.updateStopped=false; H.clickId='##spe_upd_header'; script.SPE__MAIN(); H.clickId=nil
- check(installs==1,'greyed while driving')
+ check(installs==2,'header button also works while driving')
  app.updateAct=act
  app.view.tab='diag'; H.texts={}; script.SPE__MAIN()
  local seen={}; for _,x in ipairs(H.texts) do if x:find('MISE') or x:find('NOTES') or x:find('9.9.9',1,true) then seen[#seen+1]=x end end
  check(texted('^MISE À JOUR$') and texted('^NOTES DE VERSION$'),'update block in Diagnostic: '..table.concat(seen,' | '))
- -- Boutons du bloc (Diagnostic) : installer et revenir en arrière à l'arrêt ; grisés en roulant (avant la 1.2.0, ils
- -- restaient grisés même à l'arrêt : « stopped and nil or 'disabled' » vaut toujours 'disabled').
+ -- Boutons du bloc (Diagnostic) : installer et revenir en arrière à l'arrêt ; en roulant, installer reste actif (Beta
+ -- 2.2.5), revenir en arrière est grisé (avant la 1.2.0, ils restaient grisés même à l'arrêt).
  local acts={}; app.updateAct=function(a) acts[#acts+1]=a end
  u.previous='1.1.0'; app.updateStopped=true; script.SPE__MAIN()
  H.clickId='##spe_upd_install'; script.SPE__MAIN(); H.clickId='##spe_upd_rollback'; script.SPE__MAIN(); H.clickId=nil
  check(table.concat(acts,',')=='install,rollback','block buttons work when stopped: '..table.concat(acts,','))
  acts={}; app.updateStopped=false; script.SPE__MAIN()
  H.clickId='##spe_upd_install'; script.SPE__MAIN(); H.clickId='##spe_upd_rollback'; script.SPE__MAIN(); H.clickId=nil
- check(#acts==0,'block buttons greyed while driving: '..table.concat(acts,','))
+ check(table.concat(acts,',')=='install','install active, rollback greyed while driving: '..table.concat(acts,','))
  app.updateAct=act; u.previous=nil; app.updateStopped=true
  -- AdvancedIA trop ancien : alerte, un clic ouvre le Diagnostic.
  u.phase='failed'; u.error='aaiOld'; u.release.needs='Beta 1.60'

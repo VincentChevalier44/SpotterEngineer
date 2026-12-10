@@ -18,7 +18,7 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
 > **Requires AdvancedIA (Beta 2.0.2 or later) — not a standalone app.**
 > SpotterEngineer reads the race state decided by [AdvancedIA](https://github.com/VincentChevalier44/AdvancedIA) (flags, neutralisations, delta, penalties, pit window, AI sanctions and stops). Without AdvancedIA installed **and** running, it says nothing.
 
-- **Current version:** Beta 2.2.4. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
+- **Current version:** Beta 2.2.5. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
 - **Voices:** French and English.
 - **Interface:** French and English (setting **Language**, which sets the voice and the interface together). French on a first installation.
 - **Author:** Vincent Chevalier / LHK Informatique.
@@ -113,7 +113,7 @@ The repository download also contains the test bench, the tools and the document
 ### From the app
 
 New in 1.1.0. Since 1.2.0, as in AdvancedIA:
-- the **header** shows the installed version; when a newer one is published, the version turns blue and a small **Update · x** button appears next to it (active when stopped, greyed while driving);
+- the **header** shows the installed version; when a newer one is published, the version turns blue and a small **Update · x** button appears next to it (active everywhere from Beta 2.2.5, even while driving: the copy waits until you stop);
 - if AdvancedIA must be updated first, the header shows an **AdvancedIA first** warning instead, and a click opens the **Diagnostics** tab;
 - during the download and installation, the header shows the current step;
 - the full **UPDATE** block (state, release notes, **Check now**, **Roll back**, **Check for updates at launch**) sits at the top of the **Diagnostics** tab.
@@ -124,15 +124,15 @@ New in 1.1.0. Since 1.2.0, as in AdvancedIA:
 
 When a newer version exists, the header button installs it in one click, and the block shows the installed version, the available one with its publication date and the first lines of its release notes, plus **Release notes** (opens the release on GitHub) and **Update**.
 
-**Installing.** One click on **Update**, **only when stopped**: at your pit box at a standstill (not driving in the pit lane), or with the game paused. While you drive the button is greyed and the block reads *Available when stopped: pit box or pause*. Then the app:
+**Installing.** From Beta 2.2.5, one click on **Update** works from anywhere: on the grid, in the pits, on track, even while driving. The download and the checks run in the background; the copy itself freezes the game for a few seconds, so it waits until the car is stopped (anywhere: grid, pit box, pit lane, side of the track, for 2 seconds in a row) or the game is paused, or until you no longer drive (AI at the wheel, retired, replay). Up to Beta 2.2.4, the button was only active at your pit box at a standstill or with the game paused, so the update **to** Beta 2.2.5 still needs that. Then the app:
 
 1. downloads the release's `SpotterEngineer-x.y.z.sha256` digest, then `SpotterEngineer-x.y.z.zip`, from the repository's release downloads only (no other address is followed);
 2. checks the download size, the SHA-256 digest, the package content (every path under `apps/lua/SpotterEngineer/`, no unsafe path, the essential files present, the updater itself included, and every `src/` module the code requires) and the version written in its `manifest.ini`;
 3. checks that the package works with the installed AdvancedIA (see [Compatibility guard](#compatibility-guard));
 4. extracts it into its work folder and compares the extracted copy with the package;
-5. on the next frame you are still stopped: backs up the installed files that the update replaces, writes a marker, then copies the new files into the app folder **file by file** (each one written next to its destination, then swapped in at once; `src/` first, `SpotterEngineer.lua` next, `manifest.ini` last), keeps the version you had for **Roll back**, stops the radio, gives the car sound back, saves the settings and **restarts the app** (*x installed. The radio stops and the app restarts.*).
+5. as soon as the car is stopped (or the game paused): backs up the installed files that the update replaces, writes a marker, then copies the new files into the app folder **file by file** (each one written next to its destination, then swapped in at once; `src/` first, `SpotterEngineer.lua` next, `manifest.ini` last), keeps the version you had for **Roll back**, stops the radio, gives the car sound back, saves the settings and **restarts the app** (*x installed. The radio stops and the app restarts.*).
 
-Until the copy starts, **Cancel** stops everything and the app folder is never touched. If you drive off while the package is ready, the copy is postponed: the package is kept, click **Update** again once stopped.
+Until the copy starts, **Cancel** stops everything and the app folder is never touched. While the package is ready, the header reads *Ready · when stopped*: the copy waits as long as needed, nothing to click again.
 
 **Safety nets.**
 - A failed copy puts the installed version back at once (*Cannot write to the app folder: current version kept*). If that fails too, the block reads *Recovery impossible: restart the game; if the problem stays, reinstall the app*.
