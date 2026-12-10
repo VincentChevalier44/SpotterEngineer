@@ -238,7 +238,7 @@ if updatePort.ready then
 end
 updateLog()
 local updateStart=Port.clock()
-local updateAsked,booted,bootFrames,bootDraws=false,false,0,0
+local updateAsked,booted,bootFrames,bootDraws,tidying=false,false,0,0,false
 local statusText=nil
 -- Plan d'arrêt publié pour AdvancedIA (Strategist.pitplan, contrat v1) : dernier texte écrit.
 local pitplanText=nil
@@ -267,7 +267,9 @@ local function updateTick()
   if now>=updateDue then updateAsked=true; Port.store(UPDATE_KEY,Port.wallClock()); Update.check(updater,updatePort,now) end
  end
  -- Démarrage confirmé (images et dessins de la fenêtre ou des overlays) : surveillance levée, restes effacés.
- if not booted and bootFrames>=BOOT_FRAMES and bootDraws>=BOOT_DRAWS then booted=true; pcall(updatePort.bootOk); pcall(Update.tidy,updater,updatePort) end
+ if not booted and bootFrames>=BOOT_FRAMES and bootDraws>=BOOT_DRAWS then booted=true; tidying=true; pcall(updatePort.bootOk) end
+ -- Restes effacés par tranches (Beta 2.2.5) : Update.tidy rend nil tant qu'il en reste.
+ if tidying then local ok,n=pcall(Update.tidy,updater,updatePort); if not ok or n~=nil then tidying=false end end
  -- État pour l'accueil d'AdvancedIA (contrat v1) : écrit à chaque changement.
  local text=Update.status(updater,app.updateStopped)
  if text and text~=statusText then statusText=text; Port.store(Update.statusKey,text) end

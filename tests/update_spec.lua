@@ -5,6 +5,8 @@
 if rawget(_G,'ac')==nil then rawset(_G,'ac',{}) end
 local Up=require('src/update')
 local Remote=require('src/remote')
+-- Vérification d'un bloc dans ces tests (Beta 2.2.5 : une étape par image en jeu, vue par UPDATE_REMOTE_VERIFY_FRAMES).
+Remote.stepFrames=false
 local Fake=require('tests/updatefake')
 local tests={}
 -- Comparaison du paquet extrait en une seule tranche (résultats exacts) ; le test des tranches la règle lui-même.
@@ -915,6 +917,38 @@ tests.UPDATE_REMOTE_UNREADABLE=function()
   Up.check(u,p,0); Up.install(u,p,true)
   assert(u.error=='write' and u.detail:find('different du paquet : src/ui.lua',1,true) and intact(f),tostring(u.detail))
  end)
+end
+-- Beta 2.2.5 : vérification d'un paquet téléchargé une étape par image (empreinte, contenu, modules, pont), en
+-- roulant, rien de copié ; restes du paquet extrait effacés par tranches après le redémarrage (Up.tidy rend nil tant
+-- qu'il en reste), jamais d'un bloc.
+tests.UPDATE_REMOTE_VERIFY_FRAMES=function()
+ local slice=Remote.compareSlice
+ local ok,err=pcall(function()
+  Remote.stepFrames=true
+  onFake(nil,nil,function(f,p,u)
+   assert(type(p.defer)=='function' and type(p.runDeferred)=='function')
+   Up.check(u,p,0); assert(Up.install(u,p,false) and u.phase=='verifying','size checked, the rest later: '..u.phase)
+   local frames=0
+   while u.phase=='verifying' and frames<20 do frames=frames+1; Up.tick(u,p,false,frames) end
+   assert(frames>=4,'one step per frame: '..frames)
+   for frame=21,80 do Up.tick(u,p,false,frame) end
+   assert(u.phase=='ready' and u.release.staged and f.files[f.root..'/SpotterEngineer.lua']=='main 1.33' and f.reloads==0,u.phase)
+   -- Annulée pendant la vérification : les étapes restantes ne font rien.
+   Up.cancel(u); u.release.staged=false; assert(Up.install(u,p,false) and u.phase=='verifying'); assert(Up.cancel(u))
+   for frame=81,90 do Up.tick(u,p,false,frame) end
+   assert(u.phase=='available','cancelled steps ignored: '..u.phase)
+   -- Copie à l'arrêt, puis nettoyage par tranches au lancement suivant.
+   assert(Up.install(u,p,false)); for frame=91,150 do Up.tick(u,p,false,frame) end
+   Up.tick(u,p,true,151); assert(u.phase=='restarting',u.phase)
+   Remote.compareSlice=0
+   local p2=Remote.new(function() end); local u2=Up.new('1.34'); Up.start(u2,p2,Up.recover(p2)); p2.bootOk()
+   local pending=0; local n=Up.tidy(u2,p2)
+   while n==nil and pending<5000 do pending=pending+1; n=Up.tidy(u2,p2) end
+   assert(pending>=2 and type(n)=='number' and n>0,'sliced cleanup: '..pending..' frames, '..tostring(n))
+   for path in pairs(f.files) do assert(not path:find(f.work..'/next/',1,true),'next/ left: '..path) end
+  end)
+ end)
+ Remote.stepFrames=false; Remote.compareSlice=slice; assert(ok,err)
 end
 -- Paquet extrait comparé au paquet par tranches (une image ne porte qu'une tranche) ; la liste des fichiers
 -- n'est écrite qu'à la fin ; une extraction annulée qui finit plus tard est ignorée.

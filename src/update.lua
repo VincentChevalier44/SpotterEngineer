@@ -469,15 +469,21 @@ end
 -- Nettoyage du dossier de travail (Beta 1.37) : seulement sans repère (aucune copie à reprendre) ni démarrage surveillé
 -- (version précédente encore utile au retour automatique), jamais pendant une opération ni avec un paquet extrait gardé
 -- pour un nouveau clic ; noté au journal s'il a effacé quelque chose.
+-- Beta 2.2.5 : nil tant que le paquet extrait (next/, tout le paquet) s'efface encore par tranches (port.tidyStep) :
+-- rappelé à l'image suivante (jamais 1768 fichiers effacés d'un bloc au redémarrage : 516 ms mesurés le 10/12/2026).
 function M.tidy(u,port)
  if M.busy(u) or u.release and u.release.staged then return 0 end
  if not port.ready or type(port.tidy)~='function' or port.marker() or port.boot() then return 0 end
+ if has(port,'tidyStep') and port.tidyStep() then return nil end
  local n=port.tidy() or 0
  if n>0 then event(u,'INFO',string.format('mise a jour: nettoyage (%d fichiers)',n)) end
  return n
 end
 -- Réponse encore attendue : aucune annulation ni nouvelle opération depuis la demande (jeton u.gen).
 local function live(u,gen) return u.gen==gen end
+-- Étape suivante à l'image suivante (port.defer, Beta 2.2.5 : la vérification se fait en roulant, jamais d'un bloc ;
+-- 171 ms mesurés d'un bloc le 10/12/2026) ; sans port.defer (tests), tout de suite.
+local function later(port,fn) if has(port,'defer') then port.defer(fn) else fn() end end
 -- Vérification (une fois par lancement, ou au bouton : au plus une fois par M.checkGap s).
 function M.check(u,port,now)
  if M.busy(u) or now-u.askedAt<M.checkGap then return false end
@@ -574,20 +580,33 @@ function M.install(u,port,stopped)
    if err2 or status2~=200 or type(data)~='string' then fail(u,'network',status2~=200 and status2 or 0,err2,true); return end
    u.phase='verifying'
    if #data~=r.zip.size then fail(u,'integrity',0,'taille '..#data..' octets au lieu de '..r.zip.size,true); return end
-   if port.sha256(data)~=expected then fail(u,'integrity',0,'empreinte SHA-256 differente',true); return end
-   local entries=port.entries(data)
-   if not M.content(entries) or M.manifestVersion(port.entry(data,M.prefix..'manifest.ini'))~=r.version then fail(u,'content',0,nil,true); return end
-   local loads,module=M.requires(entries,function(name) return port.entry(data,name) end)
-   if not loads then fail(u,'content',0,'module absent : '..module,true); return end
-   local ok,why=fits(r,port,port.entry(data,M.prefix..M.companion.layout),function() return port.entry(data,M.prefix..'manifest.ini') end)
-   if not ok then fail(u,why,0,nil,true); return end
-   u.phase='staging'
-   port.stage(data,M.files(entries),function(err3)
+   -- Une étape par image : empreinte, contenu, modules requis, pont, puis extraction (asynchrone).
+   later(port,function()
     if not live(u,gen) then return end
-    if err3 then fail(u,'write',0,'extraction : '..tostring(err3),true); return end
-    if port.sourceVersion('next')~=r.version or not port.sourceComplete('next') or not port.sourceHas('next',M.required) then fail(u,'content',0,'paquet extrait incomplet',true); return end
-    u.phase='ready'; r.staged=true; u.serial=u.serial+1
-    event(u,'INFO','mise a jour: '..r.version..' prete, empreinte et contenu verifies ; copie a l arret')
+    if port.sha256(data)~=expected then fail(u,'integrity',0,'empreinte SHA-256 differente',true); return end
+    later(port,function()
+     if not live(u,gen) then return end
+     local entries=port.entries(data)
+     if not M.content(entries) or M.manifestVersion(port.entry(data,M.prefix..'manifest.ini'))~=r.version then fail(u,'content',0,nil,true); return end
+     later(port,function()
+      if not live(u,gen) then return end
+      local loads,module=M.requires(entries,function(name) return port.entry(data,name) end)
+      if not loads then fail(u,'content',0,'module absent : '..module,true); return end
+      later(port,function()
+       if not live(u,gen) then return end
+       local ok,why=fits(r,port,port.entry(data,M.prefix..M.companion.layout),function() return port.entry(data,M.prefix..'manifest.ini') end)
+       if not ok then fail(u,why,0,nil,true); return end
+       u.phase='staging'
+       port.stage(data,M.files(entries),function(err3)
+        if not live(u,gen) then return end
+        if err3 then fail(u,'write',0,'extraction : '..tostring(err3),true); return end
+        if port.sourceVersion('next')~=r.version or not port.sourceComplete('next') or not port.sourceHas('next',M.required) then fail(u,'content',0,'paquet extrait incomplet',true); return end
+        u.phase='ready'; r.staged=true; u.serial=u.serial+1
+        event(u,'INFO','mise a jour: '..r.version..' prete, empreinte et contenu verifies ; copie a l arret')
+       end)
+      end)
+     end)
+    end)
    end)
   end)
  end)
@@ -620,6 +639,8 @@ function M.tick(u,port,stopped,now)
  if u.restartPending then u.restartPending=false; u.restartAt=now; port.restart(); return end
  -- Paquet extrait comparé au paquet par petites tranches (port.step) : jamais une longue image en piste.
  if u.phase=='staging' and has(port,'step') then port.step() end
+ -- Vérification du paquet téléchargé : une étape par image (port.defer).
+ if has(port,'runDeferred') then port.runDeferred() end
  local phase=u.phase
  if phase=='ready' then
   if settled(u,stopped,now) and u.release then

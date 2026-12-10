@@ -92,6 +92,8 @@ M.list='.files'
 M.over='.over'
 -- Comparaison du paquet extrait : durée d'une tranche (s) ; la suite à l'image suivante (p.step).
 M.compareSlice=0.003
+-- Beta 2.2.5 : vérification d'un paquet téléchargé une étape par image (p.defer) ; false : tout de suite (tests).
+M.stepFrames=true
 -- onRelease : journal versé, radio arrêtée, son de la voiture rendu, réglages enregistrés (fourni par le script
 -- principal), avant ac.restartApp.
 function M.new(onRelease)
@@ -377,9 +379,33 @@ function M.new(onRelease)
  -- précédente, le repère, le compte rendu, le démarrage surveillé ni la note d'une reprise abandonnée. Renvoie le
  -- nombre de fichiers effacés.
  local known={['installing.txt']=true,['updated.txt']=true,['boot.txt']=true,['failed.txt']=true}
+ -- Beta 2.2.5 : fichiers du paquet extrait (next/, effacé ensuite par p.tidy de toute façon) effacés par tranches de
+ -- M.compareSlice s ; true tant qu'il en reste.
+ local sweep=nil
+ function p.tidyStep()
+  if not ready or not work then return false end
+  if not sweep then sweep={files=list(work..'/next') or {},at=1,n=0} end
+  local started=clock()
+  while sweep.at<=#sweep.files do
+   local path=work..'/next/'..sweep.files[sweep.at]; sweep.at=sweep.at+1
+   if exists(path) then pcall(io.deleteFile,path); if not exists(path) then sweep.n=sweep.n+1 end end
+   if clock()-started>=M.compareSlice and sweep.at<=#sweep.files then return true end
+  end
+  return false
+ end
+ -- Étapes de la vérification d'un paquet téléchargé : une par appel (une par image, appelé par Update.tick).
+ -- File à deux index (tête, queue) : jamais # sur une table aux premières cases vidées.
+ local deferred,deferHead,deferTail={},1,0
+ if M.stepFrames~=false then function p.defer(fn) deferTail=deferTail+1; deferred[deferTail]=fn end end
+ function p.runDeferred()
+  if deferHead>deferTail then deferHead,deferTail=1,0; return end
+  local fn=deferred[deferHead]; deferred[deferHead]=nil; deferHead=deferHead+1
+  -- Étape en erreur : la vérification s'arrête là ; Update.tick la borne (M.downloadTimeout, échec dit).
+  if fn then pcall(fn) end
+ end
  function p.tidy()
   if not ready or not work then return 0 end
-  local n=0
+  local n=sweep and sweep.n or 0; sweep=nil
   local function gone(path) if exists(path) then pcall(io.deleteFile,path); if not exists(path) then n=n+1 end end end
   local dirs={work..'/next'}
   -- Copie d'une installation finie et ancienne version précédente : effacées seulement avec une version précédente
