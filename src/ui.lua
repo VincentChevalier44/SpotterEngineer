@@ -546,6 +546,9 @@ local function packRow(app,x,y,w,code)
  local state
  if code=='EN' then state=P.builtIn
  elseif view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady' then state=P[view]
+  -- Copie ou retrait en cours, par tranches (Beta 2.3.1) : avancement en pour cent.
+  local done=Packs.progress(m,code)
+  if done then state=string.format('%s · %d %%',state,math.floor(done*100)) end
  elseif view=='failed' then state=P.failed[m.job.error] or P.failed.net
  elseif view=='update' then state=string.format(P.updateTo,inst.version,r.version)
  elseif inst then state=string.format(P.installed,inst.version)
@@ -556,7 +559,7 @@ local function packRow(app,x,y,w,code)
  local bx=x+w-100
  local left=x+w
  local busy=Packs.busy(m)
- if view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady' then
+ if (view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady') and not Packs.progress(m,code) then
   if W.button('pack_cancel_'..code,P.cancel,bx,y+4,100,26) then app.packAct('cancel',code) end
   left=bx
  elseif view=='install' or view=='update' or view=='failed' and r then

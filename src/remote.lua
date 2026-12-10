@@ -279,6 +279,9 @@ function M.new(onRelease)
  -- Fichiers de l'app que la copie d'une source va remplacer (contenu différent de la source ; le manifeste toujours),
  -- copiés dans current/ avec leur liste ; les fichiers identiques n'y vont pas (Beta 1.37 : la copie d'une mise à jour
  -- n'en écrit plus que la part qui change). Renvoie true, nil et les chiffres, ou false et le fichier en cause.
+ -- Beta 2.3.1 : les chiffres portent aussi changed, les fichiers que la copie aura à écrire (différents, absents de
+ -- l'app, le manifeste) : p.place(source,changed), dans la même image, ne relit plus les autres (un millier de
+ -- fichiers lus deux fois à l'arrêt).
  function p.snapshot(source)
   if not ready then return false,'indisponible' end
   local started=clock()
@@ -287,7 +290,7 @@ function M.new(onRelease)
   if not names then return false,'liste des fichiers de '..tostring(source) end
   local root=roots.current
   clear(root); pcall(io.createDir,root)
-  local kept,seen={},{}
+  local kept,seen,changed={},{},{}
   for _,rel in ipairs(names) do seen[rel]=true end
   if not seen['manifest.ini'] then names[#names+1]='manifest.ini' end
   for _,rel in ipairs(names) do
@@ -303,22 +306,32 @@ function M.new(onRelease)
     if keep then
      if not copy(dst,root..'/'..rel) then return false,rel end
      kept[#kept+1]=rel
+     changed[#changed+1]=rel
     end
-   end
+   else changed[#changed+1]=rel end
   end
   -- Version que la copie va installer : la seule par-dessus laquelle ces fichiers valent ; liste en dernier.
   if not save(root..'/'..M.over,p.sourceVersion(source) or '') then return false,M.over end
   if not save(root..'/'..M.list,table.concat(kept,'\n')) then return false,M.list end
   if p.sourceVersion('current')~=p.installedVersion() or not complete(root) then return false,'manifest.ini' end
-  return true,nil,{saved=#kept,ms=(clock()-started)*1000}
+  return true,nil,{saved=#kept,ms=(clock()-started)*1000,changed=changed}
  end
  -- Copie finale d'une source complète dans le dossier de l'app : fichiers changés seulement, dans l'ordre sûr, chacun
  -- remplacé d'un seul coup ; true et les chiffres de la copie, ou false et le fichier en cause.
- function p.place(name)
+ -- Beta 2.3.1 : only, liste facultative des fichiers à écrire (changed de p.snapshot, même image) : seuls ceux de la
+ -- source qui y sont, chacun encore comparé ; sans elle (retour arrière, reprise, autre src/update.lua), tous.
+ function p.place(name,only)
   local root=roots[name]
   if not ready or not root then return false,'indisponible' end
   local all=listOf(root)
   if not all or not complete(root) then return false,'source incomplete' end
+  if type(only)=='table' then
+   local want={}
+   for _,rel in ipairs(only) do want[rel]=true end
+   local some={}
+   for _,rel in ipairs(all) do if want[rel] then some[#some+1]=rel end end
+   all=some
+  end
   ordered(all)
   local started,copied=clock(),0
   watch(true)

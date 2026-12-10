@@ -92,6 +92,52 @@ function T.PACKS_PAUSE_COPIES_AT_ONCE()
  Packs.install(m,p,'IT',0)
  check(Packs.tick(m,p,true,0.1)=='installed','pause: copied at once')
 end
+-- Beta 2.3.1 : copie et retrait par tranches avec un port qui les propose (placer, remover) : commencés à l'arrêt, ils
+-- continuent même si la voiture repart, sans annulation possible ; clips de la langue relâchés avant chaque tranche.
+local function slicedPort(n)
+ local p=fakePort()
+ p.slices={}; p.budgets={}
+ local function worker(kind,code)
+  local w={progress=0,left=n}
+  function w.step(budget)
+   p.budgets[#p.budgets+1]=budget
+   w.left=w.left-1; w.progress=(n-w.left)/n
+   if w.left>0 then return nil end
+   if kind=='place' then p.placed={code=code} else p.removed=code end
+   return true,nil,{compared=n,copied=n,removed=n,ms=1,slices=n,longest=1}
+  end
+  return w
+ end
+ function p.placer(code) return worker('place',code) end
+ function p.remover(code) return worker('remove',code) end
+ function p.beforeSlice(code) p.slices[#p.slices+1]=code end
+ return p
+end
+function T.PACKS_PLACE_IN_SLICES()
+ local m=Packs.new(); local p=slicedPort(3)
+ publish(p,m,{'vox/IT/01_green.wav'})
+ Packs.install(m,p,'IT',0)
+ check(Packs.tick(m,p,'still',1)==nil and Packs.tick(m,p,'still',4.1)==nil,'stopped: copy started, not finished')
+ check(m.job.phase=='placing' and p.released==1 and #p.slices==1 and p.slices[1]=='IT','first slice at the stop, clips released once first')
+ check(Packs.view(m,'IT')=='ready' and math.abs(Packs.progress(m,'IT')-1/3)<1e-9 and Packs.busy(m),'shown as ready with its progress, busy')
+ check(not Packs.cancel(m) and m.job.phase=='placing','a started copy cannot be cancelled')
+ check(Packs.tick(m,p,false,5)==nil and m.job.phase=='placing','the car moves off: the copy goes on')
+ local ev,code=Packs.tick(m,p,true,6)
+ check(ev=='installed' and code=='IT' and m.installed.IT and #p.slices==3,'installed by the last slice')
+ check(p.budgets[1]==Packs.slice and p.budgets[2]==Packs.slice and p.budgets[3]==Packs.slicePaused,'short slices, longer while paused')
+ check(Packs.progress(m,'IT')==nil and not Packs.busy(m),'done: no progress left, not busy')
+ check(Packs.remove(m,'IT') and Packs.tick(m,p,true,7)==nil and m.job.phase=='removing' and Packs.view(m,'IT')=='removeReady','removal started in slices')
+ check(Packs.tick(m,p,false,8)==nil and select(1,Packs.tick(m,p,false,9))=='removed' and p.removed=='IT' and not m.installed.IT,'removal goes on while driving, then removed')
+end
+function T.PACKS_SLICE_FAILURE()
+ local m=Packs.new(); local p=slicedPort(3)
+ local placer=p.placer
+ function p.placer(code) local w=placer(code); local step=w.step; function w.step(b) step(b); return false,'vox/IT/01_green.wav' end; return w end
+ publish(p,m,{'vox/IT/01_green.wav'})
+ Packs.install(m,p,'IT',0)
+ check(Packs.tick(m,p,true,1)==nil and m.job.phase=='failed' and m.job.error=='write' and m.job.detail=='vox/IT/01_green.wav','failed slice: write error on that file')
+ check(not m.installed.IT and not Packs.busy(m) and m.job.work==nil,'not installed, nothing left running')
+end
 function T.PACKS_REFUSED()
  -- Empreinte fausse.
  local m=Packs.new(); local p=fakePort(); publish(p,m,{'vox/IT/a.wav'})

@@ -22,6 +22,9 @@ M.headers=Update.headers
 M.sizeMax=16*1024*1024
 M.checkTimeout=45
 M.downloadTimeout=180
+-- Copie et retrait par tranches (Beta 2.3.1) : temps d'écriture par image, en s ; plus long en pause (image figée).
+M.slice=0.003
+M.slicePaused=0.012
 -- Noms des langues connues, avant leur installation (installée : meta.name de son pack).
 M.names={EN='English',FR='Français',IT='Italiano',ES='Español'}
 local function str(v) return type(v)=='string' and v~='' and v or nil end
@@ -148,9 +151,10 @@ function M.offer(m,code)
  if Pack.newer(r.version,inst.version) then return 'update',r end
  return nil
 end
--- Travail en cours (une langue à la fois) : phases downloading, verifying, staging, ready (attend l'arrêt), placing,
+-- Travail en cours (une langue à la fois) : phases downloading, verifying, staging, ready (attend l'arrêt), placing
+-- (copie par tranches, Beta 2.3.1), removing (retrait par tranches),
 -- removeReady (retrait, attend l'arrêt), done, failed.
-local BUSY={downloading=true,verifying=true,staging=true,ready=true,placing=true,removeReady=true}
+local BUSY={downloading=true,verifying=true,staging=true,ready=true,placing=true,removeReady=true,removing=true}
 function M.busy(m) return m.job~=nil and BUSY[m.job.phase]==true end
 local function later(port,fn) if port.defer then port.defer(fn) else fn() end end
 local function fail(m,job,why,detail)
@@ -206,8 +210,31 @@ function M.cancel(m)
  if m.job and (m.job.phase=='ready' or m.job.phase=='removeReady' or m.job.phase=='downloading' or m.job.phase=='verifying') then m.job=nil; return true end
  return false
 end
--- Une image : étapes de vérification, délais, copie ou retrait à l'arrêt. Renvoie 'installed', code, pack (pack copié,
--- à relire) ou 'removed', code ; sinon nil.
+-- Fin de la copie ou du retrait (d'un coup, ou dernière tranche) : 'installed', code, pack ou 'removed', code.
+local function placed(m,job,ok,why,info)
+ job.work=nil
+ if not ok then fail(m,job,'write',why); return nil end
+ job.phase='done'; job.info=info
+ local meta=job.pack.meta
+ m.installed[job.code]={version=meta.version,name=str(meta.name) or M.names[job.code] or job.code,catalog=tonumber(meta.catalog) or 0}
+ m.orphans[job.code]=nil
+ return 'installed',job.code,job.pack
+end
+local function removed(m,job,ok,why,info)
+ job.work=nil
+ if not ok then fail(m,job,'write',why); return nil end
+ m.installed[job.code]=nil; m.orphans[job.code]=nil
+ job.phase='done'; job.info=info
+ return 'removed',job.code
+end
+-- Une tranche de copie ou de retrait (Beta 2.3.1) : port.beforeSlice(code) d'abord (clips de la langue en usage
+-- relâchés), puis w.step ; la suite continue même si la voiture repart (tranches de M.slice s, pas de saccade).
+local function slice(port,job,stopped)
+ if port.beforeSlice then pcall(port.beforeSlice,job.code) end
+ return job.work.step(stopped==true and M.slicePaused or M.slice)
+end
+-- Une image : étapes de vérification, délais, copie ou retrait à l'arrêt (commencés à l'arrêt, puis par tranches).
+-- Renvoie 'installed', code, pack (pack copié, à relire) ou 'removed', code ; sinon nil.
 function M.tick(m,port,stopped,now)
  if stopped=='still' then m.stillSince=m.stillSince or now else m.stillSince=nil end
  if port.runDeferred then port.runDeferred() end
@@ -219,23 +246,38 @@ function M.tick(m,port,stopped,now)
  if job.phase=='ready' and settled(m,stopped,now) then
   job.phase='placing'
   if port.beforeCopy then pcall(port.beforeCopy) end
-  local ok,why,info=port.place(job.code,job.names)
-  if not ok then fail(m,job,'write',why); return nil end
-  job.phase='done'; job.info=info
-  local meta=job.pack.meta
-  m.installed[job.code]={version=meta.version,name=str(meta.name) or M.names[job.code] or job.code,catalog=tonumber(meta.catalog) or 0}
-  m.orphans[job.code]=nil
-  if port.tidy then pcall(port.tidy) end
-  return 'installed',job.code,job.pack
+  if not port.placer then
+   local ok,why,info=port.place(job.code,job.names)
+   if ok and port.tidy then pcall(port.tidy) end
+   return placed(m,job,ok,why,info)
+  end
+  job.work=port.placer(job.code,job.names)
+  if not job.work then fail(m,job,'write','indisponible'); return nil end
+ end
+ if job.phase=='placing' and job.work then
+  local ok,why,info=slice(port,job,stopped)
+  if ok==nil then return nil end
+  if ok and port.tidy then pcall(port.tidy) end
+  return placed(m,job,ok,why,info)
  end
  if job.phase=='removeReady' and settled(m,stopped,now) then
+  job.phase='removing'
   if port.beforeCopy then pcall(port.beforeCopy) end
-  local ok,why=port.removePack(job.code)
-  if not ok then fail(m,job,'write',why); return nil end
-  m.installed[job.code]=nil; m.orphans[job.code]=nil
-  job.phase='done'
-  return 'removed',job.code
+  if not port.remover then return removed(m,job,port.removePack(job.code)) end
+  job.work=port.remover(job.code)
+  if not job.work then fail(m,job,'write','indisponible'); return nil end
  end
+ if job.phase=='removing' and job.work then
+  local ok,why,info=slice(port,job,stopped)
+  if ok==nil then return nil end
+  return removed(m,job,ok,why,info)
+ end
+ return nil
+end
+-- Avancement de la copie ou du retrait en cours (0 à 1), ou nil.
+function M.progress(m,code)
+ local job=m.job
+ if job and job.code==code and job.work and (job.phase=='placing' or job.phase=='removing') then return job.work.progress or 0 end
  return nil
 end
 -- Vue d'une langue pour l'interface : 'downloading', 'verifying' (vérification et extraction), 'ready' (copie à
@@ -245,6 +287,7 @@ function M.view(m,code)
  if job and job.code==code then
   if job.phase=='staging' then return 'verifying' end
   if job.phase=='placing' then return 'ready' end
+  if job.phase=='removing' then return 'removeReady' end
   if job.phase~='done' then return job.phase end
  end
  return M.offer(m,code)

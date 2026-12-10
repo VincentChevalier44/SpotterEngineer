@@ -277,11 +277,17 @@ function app.updateAct(action)
  elseif action=='notes' then updatePort.open(updater.release and updater.release.page or Update.page) end
  updateLog()
 end
+-- Beta 2.3.1 : copie ou retrait d'un pack en cours (par tranches, sur plusieurs images) : la mise à jour de l'app
+-- attend sa fin (sa copie finale relance l'app, jamais entre deux tranches d'un pack).
+local function packCopying() local job=packs.job; return job~=nil and (job.phase=='placing' or job.phase=='removing') end
+-- Copie finale de l'app commencée (jusqu'au redémarrage) : aucune copie de pack ne commence.
+local UPDATE_COPYING={saving=true,placing=true,restoring=true,restarting=true,broken=true}
 local function updateTick()
  if not updatePort.ready then return end
  local now=Port.clock()
  local me=F.cars and F.cars[F.player]
  app.updateStopped=Update.stopped(F,me)
+ if packCopying() then return end
  Update.tick(updater,updatePort,app.updateStopped,now)
  if not updateAsked and cfg.updateCheck and now-updateStart>=UPDATE_DELAY and updater.phase=='idle' then
   if not updateDue then
@@ -310,22 +316,29 @@ local function packsChanged()
  apply()
 end
 packPort.beforeCopy=function() Voice.stop(voice); Port.release() end
+-- Copie ou retrait par tranches (Beta 2.3.1) : la radio peut reparler entre deux tranches ; seule la langue en usage a
+-- des clips ouverts, relâchés avant chaque tranche (sinon une mise à jour de son pack trouverait ses clips ouverts).
+packPort.beforeSlice=function(code) if code==cfg.language then Voice.stop(voice); Port.release() end end
 -- Port lu dans app.packPort à chaque appel (remplacé par un faux port dans les tests d'intégration).
 local function packTick()
  local now=Port.clock()
  local port=app.packPort
  local me=F.cars and F.cars[F.player]
  local stopped=Update.stopped and Update.stopped(F,me) or false
+ if updater and UPDATE_COPYING[updater.phase] then stopped=false end
  local ev,code,pack=Packs.tick(packs,port,stopped,now)
  if ev=='installed' then
   Lang.install(code,pack); Catalog.install(code,pack)
   local info=packs.job and packs.job.info
-  jlog(string.format('langue %s : pack v%s installé (%s fichiers copiés sur %s, %.0f ms)',code,tostring(pack.meta.version),
-   tostring(info and info.copied or '?'),tostring(info and info.compared or '?'),info and info.ms or 0))
+  jlog(string.format('langue %s : pack v%s installé (%s fichiers copiés sur %s, %.0f ms en %s tranches, %.0f ms au plus)',
+   code,tostring(pack.meta.version),tostring(info and info.copied or '?'),tostring(info and info.compared or '?'),
+   info and info.ms or 0,tostring(info and info.slices or 1),info and info.longest or info and info.ms or 0))
   packsChanged()
  elseif ev=='removed' then
   Lang.uninstall(code); Catalog.uninstall(code)
-  jlog('langue '..code..' retirée')
+  local info=packs.job and packs.job.info
+  jlog(string.format('langue %s retirée (%s clips, %.0f ms en %s tranches, %.0f ms au plus)',code,tostring(info and info.removed or '?'),
+   info and info.ms or 0,tostring(info and info.slices or 1),info and info.longest or 0))
   packsChanged()
  end
  local job=packs.job

@@ -112,4 +112,60 @@ function T.pack_installed_from_the_window_then_removed()
  check(not Catalog.has('IT') and not Lang.has('IT') and Lang.lang=='EN','removed at the stop: English again')
  H.sim.isPaused=false
 end
+-- Beta 2.3.1 : copie par tranches vue de la fenêtre : avancement en pour cent, plus de bouton Annuler, puis installé.
+function T.pack_copied_in_slices_shows_progress()
+ local app=boot({noFrench=true})
+ local text='meta.code=IT\nmeta.name=Italiano\nmeta.version=1.0.0\nmeta.catalog=1\nclip.green=Bandiera verde.\n'
+ local r=release('IT','1.0.0')
+ local data=string.rep('z',10)
+ local port={ready=true}
+ function port.get(url,_,cb)
+  if url==r.zip.url then cb(nil,200,data) elseif url==r.sha.url then cb(nil,200,string.rep('a',64)..'  '..r.zip.name) else cb('404',404) end
+ end
+ function port.sha256() return string.rep('a',64) end
+ function port.json(t) return t end
+ function port.entries() return {'apps/lua/SpotterEngineer/vox/IT/01_green.wav','apps/lua/SpotterEngineer/lang/IT/pack.txt'} end
+ function port.entry(_,name) return name:find('pack.txt',1,true) and text or 'x' end
+ function port.stage(_,_,_,cb) cb(nil) end
+ local slices=0
+ function port.placer()
+  local w={progress=0}
+  function w.step()
+   slices=slices+1; w.progress=slices/4
+   if slices<4 then return nil end
+   H.files[APP..'/vox/IT/01_green.wav']='mp3'; H.files[APP..'/lang/IT/pack.txt']=text
+   return true,nil,{compared=2,copied=2,ms=8,slices=4,longest=2}
+  end
+  return w
+ end
+ app.packPort=port
+ app.packs.remote={IT=r}
+ app.packAct('install','IT')
+ frames(0.1)
+ -- Copie finale de l'app commencée (jusqu'au redémarrage) : la copie du pack attend.
+ local phase=app.updater.phase
+ app.updater.phase='restarting'
+ H.sim.isPaused=true
+ frames(0.1)
+ check(slices==0 and app.packs.job.phase=='ready','app update restarting: the pack copy waits')
+ app.updater.phase=phase
+ H.clock=H.clock+DT; script.update(DT)
+ check(slices==1 and app.packs.job.phase=='placing','paused: first slice of the copy')
+ -- Copie du pack en cours (images suivantes) : la mise à jour de l'app n'avance pas (sa copie finale relance l'app ;
+ -- à l'image où la copie du pack commence, la mise à jour est passée avant, et sa copie finale l'aurait retenue).
+ local Up=require('src/update'); local tick=Up.tick; local ticks=0
+ Up.tick=function(...) ticks=ticks+1; return tick(...) end
+ local ready=app.updatePort.ready; app.updatePort.ready=true
+ H.clock=H.clock+DT; local ok,err=pcall(script.update,DT)
+ Up.tick=tick; app.updatePort.ready=ready; assert(ok,err)
+ check(slices==2 and ticks==0,'app update held while the pack copy runs: '..ticks..' tick(s)')
+ H.space=vec2(860,640); script.SPE__MAIN()
+ app.view.tab='radio'; app.view.section.radio='languages'
+ H.texts={}; script.SPE__MAIN()
+ check(texted('50 %%'),'progress shown in the Italian row: '..table.concat(H.texts,'|'):sub(1,600))
+ check(not texted('CANCEL') and not texted('Cancel'),'no Cancel button once the copy has started')
+ frames(0.2)
+ check(slices==4 and app.packs.installed.IT and Lang.has('IT'),'installed by the last slice, read again at once')
+ H.sim.isPaused=false
+end
 return T

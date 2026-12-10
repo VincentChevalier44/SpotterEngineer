@@ -2,6 +2,20 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Beta 2.3.1 — 10 December 2026
+
+### Language packs: no more freeze at the end of an install
+
+- Installing a pack no longer freezes the screen. The copy into the app folder (about 900 voice clips) used to run in one go and froze the game for about 5 seconds. It now runs a few milliseconds per frame: it still starts when the car is stopped or the game is paused, then carries on even if you drive off. The Languages row shows its progress in percent, and **Cancel** is no longer offered once the copy has started.
+- Removing a language works the same way, a little at a time.
+- A pack copy and an app update never overlap: the app update waits for the end of a pack copy, and a pack copy never starts once the app's final copy has begun.
+- Packs are unchanged (still 1.0.0).
+
+### App updates: shorter pause at the stop
+
+- The final copy of an app update now reads only the files that change, instead of comparing every file of the app twice. The pause at the stop is shorter. The app still restarts at the end, as before.
+- This applies from the next update: the update **to** 2.3.1 is still run by the 2.3.0 updater.
+
 ## Beta 2.3.0 — 10 December 2026
 
 ### Language packs

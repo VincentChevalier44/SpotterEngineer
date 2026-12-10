@@ -522,7 +522,8 @@ local function place(u,port,kind,to,now)
  u.phase='placing'
  local mark=kind..' '..from..' -> '..to
  if not port.mark(mark) then fail(u,'write',0,'repere',true); return end
- local ok,failed,stats=port.place(targets[kind])
+ -- Beta 2.3.1 : fichiers à écrire relevés par la copie des fichiers remplacés (même image) ; port d'avant : tous relus.
+ local ok,failed,stats=port.place(targets[kind],type(kept)=='table' and type(kept.changed)=='table' and kept.changed or nil)
  if not ok then
   u.phase='restoring'
   local back,failed2=port.place('current')

@@ -140,51 +140,105 @@ function M.new()
   end)
   if not ok then staging=nil; cb('extraction: '..tostring(err)) end
  end
- -- Copie dans l'app des fichiers qui ont changé, pack.txt en dernier.
- function p.place(code,names)
-  if not ready or not app then return false,'indisponible' end
-  local clock=os and (os.clock or os.preciseClock) or function() return 0 end
-  local started,copied=clock(),0
+ -- Copie dans l'app des fichiers qui ont changé, pack.txt en dernier, par tranches (Beta 2.3.1 : les 905 clips d'un
+ -- pack copiés d'un coup figeaient l'image environ 5 s, vu en jeu le 10/12/2026). p.placer rend une copie à faire avancer
+ -- par w.step(budget en s, nil : tout d'un coup) : nil tant qu'elle n'est pas finie, puis true,nil,info ou false,fichier.
+ -- Surveillance des fichiers suspendue avant chaque écriture (CSP la reprend seule au bout de quelques secondes) et
+ -- rendue à la fin, réussie ou non. Fichier absent de l'app : copié directement puis relu ; présent : à côté puis
+ -- remplacé (swap).
+ local clock=os and (os.clock or os.preciseClock) or function() return 0 end
+ local function slices()
+  local w={progress=0,work=0,slices=0,longest=0}
+  function w.measure(t0) local d=clock()-t0; w.work=w.work+d; w.slices=w.slices+1; if d>w.longest then w.longest=d end end
+  function w.info(extra) extra.ms=w.work*1000; extra.slices=w.slices; extra.longest=w.longest*1000; return extra end
+  return w
+ end
+ function p.placer(code,names)
+  if not ready or not app then return nil end
   local order={}
   local text='lang/'..code..'/pack.txt'
   for _,rel in ipairs(names) do if rel~=text then order[#order+1]=rel end end
   order[#order+1]=text
-  watch(true)
-  for _,rel in ipairs(order) do
-   local src,dst=next..'/'..Update.prefix..rel,app..'/'..rel
-   local want=load(src)
-   if want==nil then watch(false); return false,rel end
-   if want~=load(dst) then
-    watch(true)
-    if not swap(src,dst,want) then watch(false); return false,rel end
-    copied=copied+1
+  local at,copied,finished=1,0,false
+  local w=slices()
+  local function stop(ok,why) watch(false); finished=true; return ok,why end
+  function w.step(budget)
+   if finished then return nil end
+   local t0=clock()
+   watch(true)
+   while at<=#order do
+    local rel=order[at]
+    local src,dst=next..'/'..Update.prefix..rel,app..'/'..rel
+    local want=load(src)
+    if want==nil then w.measure(t0); return stop(false,rel) end
+    local have=load(dst)
+    if want~=have then
+     watch(true)
+     local ok
+     if have==nil and not exists(dst) then
+      ok=copy(src,dst) and load(dst)==want
+      if not ok then delete(dst) end
+     else ok=swap(src,dst,want) end
+     if not ok then w.measure(t0); return stop(false,rel) end
+     copied=copied+1
+    end
+    at=at+1; w.progress=(at-1)/#order
+    if budget and clock()-t0>=budget then break end
    end
+   w.measure(t0)
+   if at>#order then stop(true); return true,nil,w.info({compared=#order,copied=copied}) end
+   return nil
   end
-  watch(false)
-  return true,nil,{compared=#order,copied=copied,ms=(clock()-started)*1000}
+  return w
  end
- -- Retrait d'une langue : son pack.txt d'abord (plus relue même si la suite échoue), puis ses clips et dossiers vides.
- function p.removePack(code)
-  if not ready or not app or not Pack.validCode(code) or code=='EN' then return false,'indisponible' end
-  watch(true)
-  local text=app..'/lang/'..code..'/pack.txt'
-  if not delete(text) then watch(false); return false,'pack.txt' end
-  -- Fichiers .wav seulement sous vox/<CODE> (et ses sous-dossiers vides), plus la liste VOICE_CLIPS.md du pack : rien
-  -- d'autre n'est effacé.
-  clear(app..'/lang/'..code)
-  pcall(io.deleteFile,app..'/vox/'..code..'/VOICE_CLIPS.md')
+ function p.place(code,names)
+  local w=p.placer(code,names)
+  if not w then return false,'indisponible' end
+  return w.step(nil)
+ end
+ -- Retrait d'une langue : son pack.txt d'abord (plus relue même si la suite échoue), puis ses clips et dossiers vides,
+ -- par tranches comme la copie (p.remover, w.step comme p.placer). Fichiers .wav seulement sous vox/<CODE> (et ses
+ -- sous-dossiers vides), plus la liste VOICE_CLIPS.md du pack : rien d'autre n'est effacé.
+ function p.remover(code)
+  if not ready or not app or not Pack.validCode(code) or code=='EN' then return nil end
   local dir=app..'/vox/'..code
-  local ok,all=pcall(scan,dir,'',{},false)
-  if ok and type(all)=='table' then
-   for _,rel in ipairs(all) do if rel:lower():match('%.wav$') then pcall(io.deleteFile,dir..'/'..rel) end end
+  local list,at,started,finished={},1,false,false
+  local w=slices()
+  function w.step(budget)
+   if finished then return nil end
+   local t0=clock()
+   watch(true)
+   if not started then
+    started=true
+    if not delete(app..'/lang/'..code..'/pack.txt') then watch(false); finished=true; w.measure(t0); return false,'pack.txt' end
+    clear(app..'/lang/'..code)
+    pcall(io.deleteFile,dir..'/VOICE_CLIPS.md')
+    local ok,all=pcall(scan,dir,'',{},false)
+    if ok and type(all)=='table' then
+     for _,rel in ipairs(all) do if rel:lower():match('%.wav$') then list[#list+1]=rel end end
+    end
+    if budget and clock()-t0>=budget then w.measure(t0); return nil end
+   end
+   while at<=#list do
+    watch(true)
+    pcall(io.deleteFile,dir..'/'..list[at])
+    at=at+1; w.progress=(at-1)/#list
+    if budget and clock()-t0>=budget then w.measure(t0); return nil end
+   end
+   if callable(io.deleteDir) then
+    local ok2,subs=pcall(scan,dir,'',{},true)
+    if ok2 and type(subs)=='table' then for _,rel in ipairs(subs) do pcall(io.deleteDir,dir..'/'..rel) end end
+    pcall(io.deleteDir,dir)
+   end
+   watch(false); finished=true; w.progress=1; w.measure(t0)
+   return true,nil,w.info({removed=#list})
   end
-  if callable(io.deleteDir) then
-   local ok2,subs=pcall(scan,dir,'',{},true)
-   if ok2 and type(subs)=='table' then for _,rel in ipairs(subs) do pcall(io.deleteDir,dir..'/'..rel) end end
-   pcall(io.deleteDir,dir)
-  end
-  watch(false)
-  return true
+  return w
+ end
+ function p.removePack(code)
+  local w=p.remover(code)
+  if not w then return false,'indisponible' end
+  return w.step(nil)
  end
  function p.tidy() if ready then clear(next) end end
  return p

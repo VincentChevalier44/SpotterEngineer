@@ -509,6 +509,33 @@ tests.UPDATE_REMOTE_END_TO_END=function()
   p.open(u.release.page); p.open('file:///c:/x'); assert(#f.opened==1 and f.opened[1]==u.release.page)
  end)
 end
+-- Beta 2.3.1 : la copie finale ne relit que les fichiers relevés par la copie des fichiers remplacés (même image) :
+-- un fichier identique est lu une fois à l'arrêt, plus deux ; un port sans cette liste (src/remote.lua d'avant) : tous.
+tests.UPDATE_REMOTE_COPY_READS_CHANGED_ONLY=function()
+ onFake(nil,nil,function(f,p,u)
+  Up.check(u,p,0); f.flush(); assert(Up.install(u,p,true)); f.flush(); assert(u.phase=='ready')
+  local load=io.load; local reads={}
+  io.load=function(path,...) reads[path]=(reads[path] or 0)+1; return load(path,...) end
+  local ok,err=pcall(Up.tick,u,p,true,10)
+  io.load=load; assert(ok,err)
+  assert(u.phase=='restarting','tick: '..tostring(u.phase)..' '..tostring(u.detail))
+  assert(reads[f.root..'/sounds/beep.wav']==1,'identical file read once at the stop: '..tostring(reads[f.root..'/sounds/beep.wav']))
+  assert(f.files[f.root..'/SpotterEngineer.lua']=='main 1.34' and f.files[f.root..'/src/new.lua']=='new 1.34' and Up.manifestVersion(f.files[f.root..'/manifest.ini'])=='1.34','changed and new files in place')
+  assert(events(u):find('compares',1,true),'copy figures logged')
+ end)
+ -- Port d'avant la 2.3.1 (snapshot sans changed) : copie de tous les fichiers comparés, comme avant.
+ onFake(nil,nil,function(f,p,u)
+  local snap=p.snapshot
+  p.snapshot=function(...) local a,b,c=snap(...); if type(c)=='table' then c.changed=nil end; return a,b,c end
+  Up.check(u,p,0); f.flush(); assert(Up.install(u,p,true)); f.flush()
+  local load=io.load; local reads={}
+  io.load=function(path,...) reads[path]=(reads[path] or 0)+1; return load(path,...) end
+  local ok,err=pcall(Up.tick,u,p,true,10)
+  io.load=load; assert(ok,err)
+  assert(u.phase=='restarting' and reads[f.root..'/sounds/beep.wav']==2,'older port: every file compared again ('..tostring(reads[f.root..'/sounds/beep.wav'])..')')
+  assert(f.files[f.root..'/src/new.lua']=='new 1.34' and Up.manifestVersion(f.files[f.root..'/manifest.ini'])=='1.34','installed the same way')
+ end)
+end
 -- Démarrage surveillé par le vrai port : deux lancements sans première image, puis retour automatique à la version
 -- précédente au troisième, avant tout autre module.
 tests.UPDATE_REMOTE_BOOT_WATCH=function()
