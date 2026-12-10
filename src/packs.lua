@@ -65,7 +65,7 @@ function M.releases(list)
  return out
 end
 -- Contenu d'un paquet de pack : chemins relatifs au dossier de l'app (fichiers seulement), tous sous vox/<CODE>/ (clips
--- .wav) ou égaux à lang/<CODE>/pack.txt, sûrs sous Windows (Update.safeRel), sans doublon à la casse près ; le
+-- .wav, et la liste vox/<CODE>/VOICE_CLIPS.md, jamais lue) ou égaux à lang/<CODE>/pack.txt, sûrs sous Windows (Update.safeRel), sans doublon à la casse près ; le
 -- pack.txt présent. nil et la raison sinon.
 function M.contents(entries,code)
  if type(entries)~='table' or #entries==0 or not Pack.validCode(code) then return nil,'paquet vide' end
@@ -85,7 +85,7 @@ function M.contents(entries,code)
    if seen[key] then return nil,'doublon' end
    seen[key]=true
    if rel==txt then hasText=true
-   elseif rel:sub(1,#vox)~=vox or not rel:lower():match('%.wav$') then return nil,'fichier hors du pack : '..rel end
+   elseif rel~=vox..'VOICE_CLIPS.md' and (rel:sub(1,#vox)~=vox or not rel:lower():match('%.wav$')) then return nil,'fichier hors du pack : '..rel end
    out[#out+1]=rel
   end
  end

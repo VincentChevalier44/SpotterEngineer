@@ -131,7 +131,6 @@ local ENGINEER_ROLES={engineer=true}
 -- Hauteur d'une ligne de la radio (taille du texte × 1,45) : la même pour le dessin et pour la place réservée.
 local RADIO_ROW=1.45
 local function radioHeight(lines,size) return math.ceil(lines*size*RADIO_ROW) end
-M.radioHeight=radioHeight
 -- Messages récents de la radio pour un ou deux rôles (âge sur l'horloge de la radio : figé en pause).
 local function radio(app,x,y,w,roles,lines,size)
  local c=W.colors(); local log=app.voice.log; local now=app.radioNow or app.real
@@ -387,7 +386,6 @@ local function otherHeight(t0,lc)
  if (Layout.failures[lc.failure or 0] or '')~='' then y=y+20 end
  return y+8
 end
-M.otherHeight=otherHeight
 local function otherStrategy(app,f,o,sub)
  local ov=L.t.ov; local c=W.colors()
  local t0=top(app,o); local car=sub.car

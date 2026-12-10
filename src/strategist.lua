@@ -718,7 +718,7 @@ end
 M.strategyKey='SpotterEngineer.strategy'
 M.strategyKeyOld='SpotterEnginer.strategy'
 function M.strategy(t,ctx,on)
- local F=ctx.F; local plan=t.plan; local me=F.cars and F.cars[F.player]; local du=t.duel
+ local F=ctx.F; local me=F.cars and F.cars[F.player]; local du=t.duel
  local stamp=math.max(0,math.floor(tonumber(F.clock) or 0))
  local mode,rival,gain,lap='none',-1,-1,0
  if on and ctx.cfg.duels and F.isRace and me and me.valid and not me.pitlane and not me.finished and t.ready and du

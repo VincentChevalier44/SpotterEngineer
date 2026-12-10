@@ -3,7 +3,7 @@
 -- donne ses textes, ses noms de fichiers (sinon ceux de l'anglais), ses précisions écrites et ses règles des nombres. Les annonces sont des
 -- suites de clips (phrases composées) ; un clip absent du disque rend l'annonce écrite seulement (radio de l'overlay).
 -- Les textes sont ceux réellement dits. Tous les clips sont générés par tools/generer_voix.py (ingénieur : même voix que
--- les clips d'origine 01 à 34, edge-tts fr-FR-HenriNeural et en-US-GuyNeural ; spotter : voix féminine, voir C.femaleVoices) ; liste : vox/VOICE_CLIPS.md, refaite par
+-- les clips d'origine 01 à 34, edge-tts en-US-GuyNeural, packs : meta.voice ; spotter : voix féminine, voir C.femaleVoices) ; liste : vox/VOICE_CLIPS.md, refaite par
 -- tests/run.py à partir de ce fichier. Sous-dossiers : nombres (num/), durées (sec/), positions (pos/) ; bornes et
 -- nombre de fichiers attendus définis ici seulement (C.maxNumber, C.maxTenths, C.maxPosition, C.fileCount).
 local C={}
@@ -11,13 +11,12 @@ local C={}
 C.languages={'EN'}
 -- Sous-dossiers des clips dans vox/<LANGUE> (lus par src/port.lua, générés par tools/generer_voix.py).
 C.subfolders={'','num/','sec/','pos/','F/','F/num/','F/sec/','F/pos/'}
--- Voix du spotter (Beta 2.0.0, choix du pilote : voix féminine, Denise en français, Jenny en anglais ; l'ingénieur garde
+-- Voix du spotter (Beta 2.0.0, choix du pilote : voix féminine, Jenny en anglais, packs : meta.femaleVoice ; l'ingénieur garde
 -- la voix masculine). C.spotterOnly : clips dits seulement par le spotter, en voix féminine à leur place. C.shared :
 -- clips dits par les deux rôles (et mots des nombres), en voix masculine à leur place et féminine dans F/ ; nombres,
 -- durées et positions aussi (F/num, F/sec, F/pos). Le spotter prend la version de F/ quand elle existe (src/say.lua).
 C.femaleDir='F/'
--- Denise et non Vivienne (multilingue) : Vivienne lisait en anglais les nombres et les mots courts (« 7 » : « seven »,
--- constaté en jeu par le pilote le 14/11/2026, même avec la langue française déclarée).
+-- Packs : une voix de la langue, jamais multilingue (fr-FR-Vivienne lisait « 7 » en anglais, constaté en jeu le 14/11/2026).
 C.femaleVoices={EN='en-US-JennyNeural'}
 -- Voix de l'ingénieur (voix masculine), par langue (packs : meta.voice).
 C.voices={EN='en-US-GuyNeural'}
@@ -424,7 +423,7 @@ C.isSpotterOnly={}; C.isShared={}
 for _,id in ipairs(C.spotterOnly) do assert(C.clips[id],'clip du spotter inconnu : '..id); C.isSpotterOnly[id]=true end
 for _,id in ipairs(C.shared) do assert(C.clips[id] and not C.isSpotterOnly[id],'clip commun inconnu ou en double : '..id); C.isShared[id]=true end
 -- Nombres 0 à C.maxNumber (lus depuis les chiffres par la voix de la langue) : vox/<LANGUE>/num/NN.wav. Mots anglais :
--- textes de contrôle (tests).
+-- textes de la liste des clips (tools/langpack.py voice_list).
 local unitsEN={'zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'}
 local tensEN={[2]='twenty',[3]='thirty',[4]='forty',[5]='fifty',[6]='sixty',[7]='seventy',[8]='eighty',[9]='ninety'}
 function C.numberEN(n)
@@ -502,8 +501,8 @@ C.rules={EN={decimal='.',singular='one',second='second',seconds='seconds',positi
 C.ruleNames={'decimal','singular','second','seconds','position','positionSpoken','hundred'}
 -- Valeurs permises d'une règle à choix.
 local RULE_CHOICES={singular={one=true,lt2=true},hundred={count=true,plain=true,words=true}}
--- Version du catalogue (ensemble des annonces) : un pack fait pour une version plus ancienne reste utilisable (anglais
--- pour les annonces qui lui manquent) ; l'app propose alors sa mise à jour (src/packs.lua).
+-- Version du catalogue (ensemble des annonces), écrite dans meta.catalog des packs par tools/langpack.py : un pack fait
+-- pour une version plus ancienne reste utilisable (anglais pour les annonces qui lui manquent).
 C.catalogVersion=1
 function C.rule(lang,name)
  local r=C.rules[lang]

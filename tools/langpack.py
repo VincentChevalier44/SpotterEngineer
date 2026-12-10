@@ -2,7 +2,8 @@
 
   python tools/langpack.py template <out.txt>          modèle anglais complet pour une nouvelle traduction
   python tools/langpack.py check <pack.txt>            contrôle un pack face à l'anglais de l'app (clés, %s/%d, règles)
-  python tools/langpack.py build <dossier pack> <out>  zip du pack (lang/<CODE>/pack.txt + vox/<CODE>/) et .sha256
+  python tools/langpack.py build <dossier pack> <out>  zip du pack (lang/<CODE>/pack.txt + vox/<CODE>/, avec la liste
+                                                        vox/<CODE>/VOICE_CLIPS.md) et .sha256
 
 Le format est décrit en tête de src/langpack.lua ; le pack est lu par ce module (lupa), jamais par une copie Python.
 Les clips d'un pack sont générés par tools/generer_voix.py --pack <dossier>.
@@ -136,6 +137,57 @@ def template(out):
     print('modèle :', out, len(lines), 'lignes')
 
 
+def voice_list(lua, code):
+    """vox/<CODE>/VOICE_CLIPS.md (anglais, comme les documents du dépôt) : chaque clip de la langue avec son fichier et son
+    texte, et comment le remplacer par sa propre voix. lua : runtime où la langue est installée (catalogue, say)."""
+    cat = module(lua, 'src/catalog')
+    sec_text = lambda n: lua.eval('(require("src/say")).secondsText')(code, n / 10, 1 if n % 10 else 0)
+    last_num, last_sec, last_pos = int(cat.maxNumber), int(cat.maxTenths), int(cat.maxPosition)
+    name = 'English, built in' if code == 'EN' else f'{code} language pack'
+    lines = [f'# Voice clips ({name})', '',
+             f'Engineer: {cat.voices[code]}; spotter: {cat.femaleVoices[code]} (edge-tts). The spotter\'s own calls are in place;',
+             'her copies of the shared calls, numbers, durations and positions are in `F/`. Radio effect, VBR MP3 24 kHz mono,',
+             'named .wav: Assetto Corsa reads the content, not the extension.', '',
+             '## Your own voices', '',
+             f'Replace any file of `vox/{code}/` with your own recording under **exactly the same name** (keep the `.wav` name;',
+             'WAV or MP3 content both play), the spotter\'s versions in `F/`. Close the game first, or the app reloads at each file.',
+             'A missing clip blocks nothing: the call is then only written on the radio overlay.',
+             'An update of ' + ('the app' if code == 'EN' else 'this language pack') + ' puts the original clips back: keep a copy of yours and copy them again after it.', '',
+             f"{int(cat.fileCount(lua.table_from([code])))} files in all.", '',
+             '## Calls', '', f'| No. | File (vox/{code}) | Text |', '|---|---|---|']
+    order = cat.order
+    for k in range(1, len(order) + 1):
+        c = cat.clips[order[k]]
+        lines.append(f'| {c.number} | `{c[code]}` | {c["text" + code] or c.textEN} |')
+    number = (lambda n: cat.numberEN(n)) if code == 'EN' else str
+    lines += ['', '## Numbers', '', f'Folder `num/`: `00.wav` to `{last_num:02d}.wav`, read from the digits.', '',
+              '| File | Text |', '|---|---|']
+    for n in range(last_num + 1):
+        lines.append(f'| `num/{n:02d}.wav` | {number(n)} |')
+    extra = []
+    for h in range(1, 10):
+        for exact in (True, False):
+            f = str(cat.hundredFile(h, exact))
+            if code != 'EN' and str(cat.rule(code, 'hundred')) == 'words':
+                extra.append((f, f'{h}00' if exact else str(lua.eval('function(c,h) return (require("src/catalog")).rules[c].num[h] end')(code, h) or '')))
+    for u in cat.oneUnits.values():
+        w = cat.oneWord(code, u)
+        if w:
+            extra.append((str(cat.oneFile(u)), f'{w} ("one" before {u})'))
+    for f, t in extra:
+        lines.append(f'| `{f}` | {t} |')
+    lines += ['', '## Durations', '', f'Folder `sec/`: `000.wav` (0 s) to `{last_sec:03d}.wav` ({sec_text(last_sec)}),',
+              'number and unit in one clip, spoken 10 % faster (gaps read in one breath).', '',
+              '| File | Text |', '|---|---|']
+    for n in range(last_sec + 1):
+        lines.append(f'| `sec/{n:03d}.wav` | {sec_text(n)} |')
+    lines += ['', '## Positions', '', f'Folder `pos/`: `01.wav` to `{last_pos:02d}.wav`, spoken 10 % faster.', '',
+              '| File | Text |', '|---|---|']
+    for n in range(1, last_pos + 1):
+        lines.append(f'| `pos/{n:02d}.wav` | {cat.positionSpoken(code, n)} |')
+    return '\n'.join(lines) + '\n'
+
+
 def build(folder, out):
     """Zip d'un pack : lang/<CODE>/pack.txt et vox/<CODE>/ (chemins de l'app), complet (chaque clip attendu présent,
     aucun en trop), puis son empreinte."""
@@ -161,11 +213,14 @@ def build(folder, out):
     out.mkdir(parents=True, exist_ok=True)
     zpath = out / f'SpotterEngineer-{code}-{version}.zip'
     files = [(folder / 'pack.txt', f'lang/{code}/pack.txt')] + [(vox / rel, f'vox/{code}/{rel}') for rel in have]
+    # Liste des clips de la langue (noms et textes, pour remplacer une voix), générée : jamais lue par l'app.
+    listing = voice_list(lua, code).encode('utf-8')
     with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for src, rel in files:
+        for src, rel in files + [(listing, f'vox/{code}/VOICE_CLIPS.md')]:
             info = zipfile.ZipInfo(PREFIX + rel, ZIP_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(info, src.read_bytes())
+            z.writestr(info, src if isinstance(src, bytes) else src.read_bytes())
+    files.append((None, f'vox/{code}/VOICE_CLIPS.md'))
     digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
     (out / f'SpotterEngineer-{code}-{version}.sha256').write_text(f'{digest}  {zpath.name}\n', encoding='ascii', newline='\n')
     print(f'{zpath.name}: {len(files)} fichiers, {zpath.stat().st_size} octets, SHA256 {digest}')

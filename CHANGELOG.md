@@ -14,6 +14,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 - Packs are data only (a text file and voice clips): the app checks the SHA-256 digest and refuses any file outside the pack's own folders. Any text a pack lacks shows in English; a missing clip leaves the call written only.
 - Number rules come from each language: decimal separator, agreement, positions, hundreds. A pack can also give the word for "one" agreed with the unit: French now says « une seconde » and « une place » (it said « un seconde »), Spanish « una vuelta », Italian « un giro ».
 - Italian and Spanish accents are shown in capitals in the interface (À È Ì Ò Ù Á Í Ó Ú Ñ).
+- **Your own voices**: the list of every clip (file name and text) now ships with the app (`vox/VOICE_CLIPS.md`) and with each pack (`vox/<CODE>/VOICE_CLIPS.md`). Replace any clip with your own recording under exactly the same name, game closed; an update puts the original clips back, so keep a copy of yours.
 
 ### Upgrading from an earlier version
 

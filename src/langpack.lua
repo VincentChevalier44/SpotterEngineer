@@ -7,7 +7,7 @@
 -- Familles de clés :
 --   meta.code, meta.name, meta.version, meta.catalog, meta.voice, meta.femaleVoice : identité du pack ;
 --   rule.decimal, rule.singular (one | lt2), rule.second, rule.seconds, rule.position, rule.positionSpoken,
---   rule.hundred (count | plain) : règles des nombres dits et écrits (src/say.lua, src/catalog.lua) ;
+--   rule.hundred (count | plain | words), num.1xx… num.9xx, num.1.<unité> : règles des nombres dits et écrits (src/say.lua, src/catalog.lua) ;
 --   ui.<chemin> : textes de l'interface (chemin de la table de src/lang.lua, indices numériques compris) ;
 --   note.<id> : précisions écrites de la radio (Catalog.notes) ; clip.<id> : texte d'une annonce ; file.<id> : nom de
 --   son fichier dans vox/<CODE>/ (sans .wav ; par défaut celui de l'anglais) ; num.<n> : nombre en lettres (génération

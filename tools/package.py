@@ -22,7 +22,7 @@ from lupa import LuaRuntime
 
 APP = Path(__file__).resolve().parents[1]
 PREFIX = 'apps/lua/SpotterEngineer/'
-NOTICES = ['README.md', 'CHANGELOG.md', 'COMPATIBILITY.md', 'LICENSE']
+NOTICES = ['README.md', 'CHANGELOG.md', 'COMPATIBILITY.md', 'LICENSE', 'vox/VOICE_CLIPS.md']
 # Part de M.sizeMax (src/update.lua) qu'un paquet peut atteindre : au-delà, les versions déjà installées (qui portent
 # leur propre borne) seraient bientôt incapables de l'installer seules ; relever la borne ne les atteint pas.
 SIZE_MARGIN = 0.8
@@ -47,7 +47,7 @@ def runtime():
 
 def collect():
     files = [APP / name for name in ['SpotterEngineer.lua', 'manifest.ini', 'icon_v2.png', 'whk_logo.png', *NOTICES]]
-    for folder, patterns in [('src', ['*.lua']), ('sounds', ['*.wav']), ('vox', ['*/*.wav', '*/*/*.wav', '*/*/*/*.wav']), ('fonts', ['*/*.ttf', '*/OFL.txt'])]:
+    for folder, patterns in [('src', ['*.lua']), ('sounds', ['*.wav']), ('vox', ['EN/*.wav', 'EN/*/*.wav', 'EN/*/*/*.wav']), ('fonts', ['*/*.ttf', '*/OFL.txt'])]:
         for pattern in patterns:
             files.extend((APP / folder).glob(pattern))
     missing = [p.name for p in files if not p.exists()]

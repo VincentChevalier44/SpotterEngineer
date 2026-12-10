@@ -34,7 +34,7 @@ function M.new()
  local ready=app~=nil and state~=nil and type(io)=='table' and web~=nil and callable(web.get) and JSON~=nil and callable(JSON.parse)
   and type(ac)=='table' and callable(ac.checksumSHA256)
  if ready then for _,name in ipairs(needed) do if not callable(io[name]) then ready=false end end end
- p.ready=ready; p.app=app
+ p.ready=ready
  local work=state and state..'/'..M.work
  local next=work and work..'/next'
  local function exists(f) if not f then return false end; local ok,r=pcall(io.fileExists,f); return ok and r==true end
@@ -165,8 +165,10 @@ function M.new()
   watch(true)
   local text=app..'/lang/'..code..'/pack.txt'
   if not delete(text) then watch(false); return false,'pack.txt' end
-  -- Fichiers .wav seulement sous vox/<CODE> (et ses sous-dossiers vides) : rien d'autre n'est effacé.
+  -- Fichiers .wav seulement sous vox/<CODE> (et ses sous-dossiers vides), plus la liste VOICE_CLIPS.md du pack : rien
+  -- d'autre n'est effacé.
   clear(app..'/lang/'..code)
+  pcall(io.deleteFile,app..'/vox/'..code..'/VOICE_CLIPS.md')
   local dir=app..'/vox/'..code
   local ok,all=pcall(scan,dir,'',{},false)
   if ok and type(all)=='table' then

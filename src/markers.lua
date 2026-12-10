@@ -24,7 +24,6 @@ local M={}
 local say=Say.as('spotter')
 M.KEY='AILineStudio.markers'
 M.EVENT='VC_SUITE_SYNC_V1'
-M.FOLDER='AILineStudio'
 -- Clip de chaque genre ; un genre inconnu (version à venir d'AILineStudio) est dit comme « other ».
 M.CLIPS={pitexit='markPitExit',blind='markBlind',merge='markMerge',narrow='markNarrow',other='markOther'}
 -- READ : délai entre deux lectures de la clé (s) ; MAX : marqueurs gardés ; NOTE : longueur de la note écrite.

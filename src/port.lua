@@ -73,7 +73,7 @@ local function gameWindow()
  local ok,w=pcall(findGameWindow)
  return ok and w or nil
 end
--- Fenêtre retrouvée gardée : oubliée (tests, rechargement).
+-- Fenêtre retrouvée gardée : oubliée (tests).
 function M.forgetGameWindow() gameWin.w=nil; gameWin.next=-1e9 end
 local function finite(v) return type(v)=='number' and v==v and v>-1e6 and v<1e6 end
 -- État de la fenêtre : {open}, et sa place et sa taille avec geometry ; nil si elle est introuvable.

@@ -201,8 +201,6 @@ L.base=T.EN
 local function formatMarks(v) local out={} for m in v:gmatch('%%[-0-9.]*[a-z%%]') do out[#out+1]=m end return table.concat(out,' ') end
 -- Séparateur décimal écrit de chaque langue (pack : rule.decimal).
 local marks={EN='.'}
--- Nom de chaque langue dans sa langue (pack : meta.name), pour le choix de la langue.
-L.names={EN='English'}
 function L.install(code,pack)
  if not Pack.validCode(code) or code=='EN' or type(pack)~='table' or type(pack.ui)~='table' then return false end
  -- Texte d'un pack aux marques de format (%s, %d…) différentes de l'anglais, ou sans texte anglais : ignoré
@@ -214,16 +212,15 @@ function L.install(code,pack)
   if type(en)=='string' and type(text)=='string' and formatMarks(text)==formatMarks(en) then ui[path]=text end
  end
  T[code]=Pack.fallback(Pack.tree(ui),T.EN)
- local rule,meta=pack.rule or {},pack.meta or {}
+ local rule=pack.rule or {}
  marks[code]=(rule.decimal==',' or rule.decimal=='.') and rule.decimal or '.'
- L.names[code]=type(meta.name)=='string' and meta.name~='' and meta.name or code
  installs=installs+1
  if L.lang==code then L.set(code) else L.stamp=L.lang..':'..installs end
  return true
 end
 function L.uninstall(code)
  if code=='EN' then return end
- T[code]=nil; marks[code]=nil; L.names[code]=nil; installs=installs+1
+ T[code]=nil; marks[code]=nil; installs=installs+1
  L.set(L.lang)
 end
 function L.has(code) return T[code]~=nil end

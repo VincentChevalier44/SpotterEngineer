@@ -95,9 +95,8 @@ do
  packPort=ok and type(made)=='table' and made or {ready=false}
 end
 local packs=Packs.new()
-local packCodes={}
 pcall(function()
- packCodes=Packs.loadInstalled(packs,packPort,function(code,pack) return Lang.install(code,pack) and Catalog.install(code,pack) end)
+ Packs.loadInstalled(packs,packPort,function(code,pack) return Lang.install(code,pack) and Catalog.install(code,pack) end)
 end)
 if stored.language==nil then
  local ok,old=pcall(function() return io.dirExists(appDir..'/vox/FR') end)
