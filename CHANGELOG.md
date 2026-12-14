@@ -24,7 +24,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 - Safety car late in the lap: "Stay out" is now said only once a stop this lap has been worked out and found too costly. Before, it could be followed by "Box, box" on the next lap.
 - The maximum stint time of the AdvancedIA profile is now part of the plan: no stint is planned longer than it, and the current stint counts the time already driven.
 - The pit lane loss is no longer learnt from a stop whose reference lap, or the pit lane itself, was under a neutralisation. Those stops measured a loss far too small and pushed the plan to stop more often.
-- A small fuel shortfall at the finish, inside the reserve lap and above the litre margin, is now saved with lift and coast rather than a stop. Before, about 1.5 laps of fuel short of the full margin cost a 29 s splash stop.
+- A small fuel shortfall at the finish, inside the reserve lap and above the litre margin, is now saved with lift and coast rather than a stop: at most 5 % of the stint's fuel, and under 2 laps; beyond that, the plan stops. Before, about 1.5 laps of fuel short of the full margin cost a 29 s splash stop.
 - The plan is ready on three seen laps only if they measured something: three laps behind an early safety car are no longer enough.
 - No "push", "he's within reach" or gap to the target lap time while a fuel saving instruction is running.
 

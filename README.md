@@ -420,7 +420,7 @@ The solution is computed again every lap, at every stop and at the start of a ne
 
 - **Real wear**: virtual km per lap on each axle, measured in the race. They already contain the driving style, the load, the track and the temperature. They are converted into grip lost through the car's wear curve (`WEAR_CURVE` of `tyres.ini`, `data.acd` included), then projected with the temperature trend: track, plus half of the air. Both temperatures and their trend are shown on the overlay.
 - **Lap time loss**: sensitivity of the lap time to the grip lost, learnt by regression on your clean laps and corrected for fuel.
-- **Fuel**: consumption, mass on board, tank capacity. From Beta 2.3.2, the current stint may use the reserve laps of the margin (never the litres) at a lift and coast cost of 2.5 s per litre saved: a small shortfall at the finish asks for fuel saving rather than a splash stop.
+- **Fuel**: consumption, mass on board, tank capacity. From Beta 2.3.2, the current stint may use the reserve laps of the margin (never the litres) at a lift and coast cost of 2.5 s per litre saved, up to 5 % of the stint's fuel and under 2 laps: a small shortfall at the finish asks for fuel saving rather than a splash stop.
 - **Stint length**: from Beta 2.3.2, the maximum stint time of the AdvancedIA profile, counting the time already driven in the current stint.
 - **Stop**:
   - pit lane loss, measured on your stops **and** on the AI's: time in the lane, minus the stationary stop, minus the same stretch driven on track on the previous lap; a stop whose reference stretch or pit lane was under a neutralisation is not measured (Beta 2.3.2); the value can be set before the first measurement;

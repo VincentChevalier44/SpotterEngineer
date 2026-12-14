@@ -256,16 +256,22 @@ end
 -- plancher de 2 L ; pas d'arrêt (il coûtait 29 s), économie de 0,5 L comptée. Témoin : 60,5 L (sous le plancher), arrêt.
 function T.small_fuel_shortfall_is_saved_not_stopped()
  local S=require('src/strategy')
- local function plan(fuel)
+ local function plan(fuel,margin,done)
   local m=S.defaultModel()
-  m.base=100; m.fuelPerLap=3.0; m.tank=100; m.fuel=fuel; m.fuelMargin=5; m.fuelFloor=2
+  m.base=100; m.fuelPerLap=3.0; m.tank=100; m.fuel=fuel; m.fuelMargin=margin or 5; m.fuelFloor=2
   m.wearF=nil; m.wearR=nil; m.degLinear=0.02; m.age0=10; m.pitLane=22
-  return S.solve(m,{done=10,total=30,mandatory=0})
+  return S.solve(m,{done=done or 10,total=30,mandatory=0})
  end
  local p=plan(64.5)
  check(p.ok and p.stops==0,'4.5 L at the finish: no stop ('..tostring(p.stops)..', optimal '..tostring(p.optimal)..')')
  local q=plan(60.5)
  check(q.ok and q.stops==1,'control: 0.5 L at the finish, under the 2 L floor: one stop ('..tostring(q.stops)..')')
+ -- Économie bornée : 5 tours à faire et 3 L de trop peu (20 % par tour) : arrêt ; 3 tours de réserve et 9 L de trop peu
+ -- sur 20 tours (15 %) : arrêt.
+ local r=plan(17,5,25)
+ check(r.ok and r.stops==1,'5 laps, 3 L short (20 % a lap): stop ('..tostring(r.stops)..')')
+ local u=plan(62,11)
+ check(u.ok and u.stops==1,'3 reserve laps, 9 L short over 20 laps: stop ('..tostring(u.stops)..')')
 end
 
 -- 4. Voiture qui flotte à la limite (latérale 1,25 / 1,40 m toutes les 0,7 s ; ou au quart arrière, 5,6 m / 4,5 m) :
@@ -310,5 +316,25 @@ function T.fast_car_gets_its_early_warning()
   end
   check(warnAt and warnAt<=-(4.7+0.3)-delta/3.6,'closing '..delta..' km/h: warned 1 s ahead or more (car at '..tostring(warnAt)..' m)')
  end
+end
+
+-- 3 bis. « Box, box » (priorité 2) coupé par « il arrive », puis sa reprise coupée par un jaune : il est encore redit.
+function T.box_call_survives_two_spotter_cuts()
+ local v,s,clock=radio()
+ local played={}
+ local play=v.port.play
+ v.port.play=function(p,...) played[#played+1]=p; return play(p,...) end
+ Say.say(s,'engineer','box',2,{'undercutGo','boxThisLap'},0,{ttl=15}); Voice.step(v,0)
+ local box=played[1]
+ for k=1,500 do
+  clock.t=k*0.02
+  if k==10 then Say.say(s,'spotter','side:incoming',2,{'incomingLeft'},clock.t,{ttl=1.2,once=true}) end
+  if k==75 then Say.say(s,'spotter','zone',2,{'yellow'},clock.t,{ttl=4}) end
+  Voice.step(v,clock.t)
+ end
+ local starts=0; for _,p in ipairs(played) do if p==box then starts=starts+1 end end
+ check(starts>=3,'box call started three times (cut twice, then said): '..starts)
+ local last=0; for i,p in ipairs(played) do if p==box then last=i end end
+ check(last>0 and played[#played]~=nil and not played[#played]:find('yellow',1,true) and not played[#played]:find('incoming',1,true),'box said last: '..tostring(played[#played]))
 end
 return T

@@ -107,10 +107,14 @@ local function fuelCost(m,n,fuel) return m.fuelK*(n*fuel-m.fuelPerLap*n*n*0.5) e
 -- Économie de carburant (lift and coast, audit du 14/12/2026) : temps perdu par litre économisé. Le relais en cours peut
 -- entamer les tours de réserve de la marge (jamais le plancher en litres, m.fuelFloor) en économisant : 1,5 tour de
 -- carburant de trop à l'arrivée ne déclenche plus un arrêt de 29 s, l'ingénieur demande d'économiser.
-M.LIFT=2.5
+-- Économie bornée : SAVE_MAX de la consommation du relais au plus, et moins de 2 tours (au-delà, l'ingénieur ne demande
+-- plus d'économiser : c'est un arrêt qu'il faut) ; sinon le relais est impossible.
+M.LIFT=2.5; M.SAVE_MAX=0.05
 local function saving(m,n)
  local short=n*m.fuelPerLap+m.fuelMargin-m.fuel
- return short>0 and short*M.LIFT or 0
+ if short<=0 then return 0 end
+ if short>n*m.fuelPerLap*M.SAVE_MAX or short>=2*m.fuelPerLap then return INF end
+ return short*M.LIFT
 end
 -- Temps d'arrêt immobile : pneus, ravitaillement de liters litres, borné par le temps minimal.
 function M.stationary(m,liters)
@@ -246,7 +250,8 @@ function M.solve(m,race,traffic)
  local bestCost,bestN=INF,nil
  local first={}
  for n1=1,math.min(R,maxCurrent) do
-  local stint=n1*m.base+Dc[n1]+fuelCost(m,n1,m.fuel)+(n1>fuelLaps and saving(m,n1) or 0)
+  -- Premier tour toujours possible (réservoir presque vide : arrêt à la fin de ce tour, comme avant), sans économie.
+  local stint=n1*m.base+Dc[n1]+fuelCost(m,n1,m.fuel)+(n1>fuelLaps and n1>1 and saving(m,n1) or 0)
   local c
   local detail=nil
   -- Perte de cet arrêt (s) : voie, pneus et ravitaillement pour le relais suivant, comme dans le coût.

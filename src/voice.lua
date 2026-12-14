@@ -234,7 +234,12 @@ function M.step(v,now)
   local cur=v.current.prio
   -- Une annonce d'un instant de priorité 1 (côte à côte) coupe aussi une annonce de priorité 1 qui n'en est pas une.
   local instant=cur==1 and not v.current.once
-  for i=1,#v.queue do local q=v.queue[i]; if q.prio<=2 and q.prio<cur or instant and q.prio==1 and q.once or spotterFirst(q,v.current) then urgent=true end end
+  local bySpotter=false
+  for i=1,#v.queue do
+   local q=v.queue[i]
+   if q.prio<=2 and q.prio<cur or instant and q.prio==1 and q.once then urgent=true
+   elseif spotterFirst(q,v.current) then urgent=true; bySpotter=true end
+  end
   local busy=v.handle and v.port.playing(v.handle)
   -- Garde-fou : un clip ne dure jamais plus de 8 s (poignée qui ne dit jamais avoir fini).
   if busy and now-v.clipAt>8 then busy=false end
@@ -246,7 +251,8 @@ function M.step(v,now)
    -- Jamais pour une annonce d'un instant (item.once : côte à côte, feux, delta…), qui serait fausse après coup.
    -- Ni si une annonce de même clé l'a remplacée (simple jaune devenu double : le double seulement).
    local replaced=false; for i=1,#v.queue do if v.queue[i].key==cut.key then replaced=true end end
-   local again=not replaced and not cut.once and not cut.replay and cut.prio<=3 and cut.clips and #cut.clips>0 and now-cut.at<=(cut.ttl or M.TTL)
+   -- Coupée par le spotter en priorité 2 (« box » de l'ingénieur) : redite même si c'était déjà une reprise, dans son délai.
+   local again=not replaced and not cut.once and (not cut.replay or bySpotter) and cut.prio<=3 and cut.clips and #cut.clips>0 and now-cut.at<=(cut.ttl or M.TTL)
    if again then cut.replay=true; v.queue[#v.queue+1]=cut end
    if v.onEvent then pcall(v.onEvent,'cut',cut,again) end
   elseif not busy then
