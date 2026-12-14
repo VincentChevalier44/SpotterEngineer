@@ -94,7 +94,9 @@ local function role(r) return r or 'body' end
 -- Majuscules (text-transform: uppercase de la maquette), accents compris ; mémorisées.
 local upperMap={['à']='À',['â']='Â',['ä']='Ä',['é']='É',['è']='È',['ê']='Ê',['ë']='Ë',['î']='Î',['ï']='Ï',['ô']='Ô',['ö']='Ö',['ù']='Ù',['û']='Û',['ü']='Ü',['ç']='Ç',['œ']='Œ',['æ']='Æ',['ÿ']='Ÿ',
  -- Italien et espagnol (packs de langue, Beta 2.3.0).
- ['á']='Á',['í']='Í',['ì']='Ì',['ó']='Ó',['ò']='Ò',['ú']='Ú',['ñ']='Ñ'}
+ ['á']='Á',['í']='Í',['ì']='Ì',['ó']='Ó',['ò']='Ò',['ú']='Ú',['ñ']='Ñ',
+ -- Allemand (Beta 2.3.2) : ß devient SS, les polices n'ont pas de ẞ majuscule.
+ ['ß']='SS'}
 local uppers={}; local upperCount=0
 function W.upper(str)
  local hit=uppers[str]

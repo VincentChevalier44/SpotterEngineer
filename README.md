@@ -10,7 +10,7 @@
 
 <p align="center"><a href="https://www.patreon.com/cw/WHKRacing" target="_blank"><img src="docs/patreon.png" alt="Support SpotterEngineer on Patreon" width="100%"></a></p>
 
-SpotterEngineer is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). It talks to you on the radio, in English, or in French, Italian or Spanish with a language pack, with two separate roles:
+SpotterEngineer is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). It talks to you on the radio, in English, or in French, Italian, Spanish or German with a language pack, with two separate roles:
 
 - a **spotter**: race control, traffic and the cars around you;
 - an **engineer**: pace, fuel, tyres, brakes, conditions, driving advice and pit strategy.
@@ -20,8 +20,8 @@ It also draws three in-game overlays: **Spotter**, **Engineer** and **Strategy**
 > **Requires AdvancedIA (Beta 2.0.2 or later) — not a standalone app.**
 > SpotterEngineer reads the race state decided by [AdvancedIA](https://github.com/VincentChevalier44/AdvancedIA) (flags, neutralisations, delta, penalties, pit window, AI sanctions and stops). Without AdvancedIA installed **and** running, it says nothing.
 
-- **Current version:** Beta 2.3.1. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
-- **Languages:** English is built in. French, Italian and Spanish are **language packs** (interface texts and radio voices), downloaded from inside the app (tab **Radio & voice › Languages**) from the [SpotterEngineer-Languages](https://github.com/VincentChevalier44/SpotterEngineer-Languages) repository. More languages can be added there over time. The setting **Language** sets the voice and the interface together; any text a pack lacks shows in English.
+- **Current version:** Beta 2.3.2. See [CHANGELOG.md](CHANGELOG.md) and [COMPATIBILITY.md](COMPATIBILITY.md).
+- **Languages:** English is built in. French, Italian, Spanish and German are **language packs** (interface texts and radio voices), downloaded from inside the app (tab **Radio & voice › Languages**) from the [SpotterEngineer-Languages](https://github.com/VincentChevalier44/SpotterEngineer-Languages) repository. More languages can be added there over time. The setting **Language** sets the voice and the interface together; any text a pack lacks shows in English.
 - **Author:** Vincent Chevalier / LHK Informatique.
 - **License:** MIT License, see [LICENSE](LICENSE).
 
@@ -436,7 +436,7 @@ Shown and called:
 - the compound of each stint (line **TYRES**, for example `M → H`), and SetupLab's advice when there is one;
 - degradation and grip now and at the stop lap;
 - expected position when rejoining;
-- **undercut** and **overcut** on the car ahead, undercut **threat** from the car behind;
+- **undercut** and **overcut** on the car ahead, undercut **threat** from the car behind (never with a car whose AdvancedIA plan has no stop left: it runs to the finish);
 - chart of the cost by stop lap.
 
 On the radio:
@@ -532,11 +532,11 @@ The English clips are in `vox/EN`: 293 calls (alternative wordings included), 10
 
 **Language packs** (Beta 2.3.0): every other language is a pack, published in the [SpotterEngineer-Languages](https://github.com/VincentChevalier44/SpotterEngineer-Languages) repository (one release per language, `SpotterEngineer-<CODE>-<version>.zip` and its `.sha256`). A pack holds only data: `lang/<CODE>/pack.txt` (interface texts, radio phrases, number rules, voices used; a plain `key=value` text file, never code) and its clips in `vox/<CODE>/`. The app checks the digest and refuses any file outside these two folders. A pack text missing or not matching the English placeholders shows in English; a missing clip leaves the call written only. Each pack has its own version: when a newer one is published, the header offers to update the language in use. App updates never touch the packs. The copy of a pack into the app folder (and the removal of a language) starts when the car is stopped or the game is paused, then runs a few milliseconds per frame (from Beta 2.3.1; before, about 900 clips copied in one go froze the screen for about 5 seconds), with its progress in percent in the Languages row. A pack copy and an app update never overlap. Numbers 114 and 193 are unused. These numbers and bounds are defined once, in `src/catalog.lua`. The **Home** tab shows how many are present.
 
-- **Agreement**: the unit follows the value said, by the rule of the language: for 1 only in English ("1 lap", "0.5 laps"), below 2 in French (« 0,5 tour », « 1,2 seconde »). A pack can give the word for "one" agreed with the unit (« une seconde », « una vuelta », « un giro »), said instead of the number 1, and its own clips for the hundreds (Spanish « cien », « ciento », « doscientos »). The text written on the radio is built from the same clips as the voice: it says exactly what is heard ("1 lap", never "1.0 laps").
+- **Agreement**: the unit follows the value said, by the rule of the language: for 1 only in English ("1 lap", "0.5 laps"), below 2 in French (« 0,5 tour », « 1,2 seconde »). A pack can give the word for "one" agreed with the unit (« une seconde », « una vuelta », « un giro », « in einer Runde »), said instead of the number 1, and its own clips for the hundreds (Spanish « cien », « ciento », « doscientos », German « hundert », « zweihundert »). The text written on the radio is built from the same clips as the voice: it says exactly what is heard ("1 lap", never "1.0 laps").
 - **Punctuation**: when a sentence starts with a capital letter after a number or another sentence, a full stop separates them in writing (*"Gap ahead: 1.2 seconds. You're closing."*).
 - **Radio effect**: every voice goes through a radio band (300 to 3,400 Hz, present mids, light saturation), at a "light" strength chosen by ear to stay clear at full speed. The level is measured after the effect.
 - **Opening tone**: a short digital tone (two notes, 85 ms, then 45 ms of silence) comes before each transmission, so the driver is not startled. From 1.3.1, never before a priority 1 call (side by side, red flag, stopped car ahead: they start at once), nor before a transmission that follows the previous one by less than 1 s (*"Car left… still there… clear"* in one go). It never separates the clips of one sentence. A call resumed after an interruption is a new transmission, so it gets its tone again. Setting **Radio tone** (tab **Radio & voice**); the same sound is used for messages without a voice clip. File: `sounds/radio.wav`, rebuilt by `tools/generer_voix.py --force`.
-- **Two voices**: edge-tts. In English the engineer speaks with `en-US-GuyNeural` and the spotter with `en-US-JennyNeural`; French uses `fr-FR-HenriNeural` and `fr-FR-DeniseNeural`, Italian `it-IT-DiegoNeural` and `it-IT-IsabellaNeural`, Spanish `es-ES-AlvaroNeural` and `es-ES-ElviraNeural` (named in each pack). Clips said only by the spotter are voiced by her in place; clips both roles say, and the numbers, durations and positions, have a female copy in `vox/<lang>/F/`. Clips 01 to 34 say exactly their original texts.
+- **Two voices**: edge-tts. In English the engineer speaks with `en-US-GuyNeural` and the spotter with `en-US-JennyNeural`; French uses `fr-FR-HenriNeural` and `fr-FR-DeniseNeural`, Italian `it-IT-DiegoNeural` and `it-IT-IsabellaNeural`, Spanish `es-ES-AlvaroNeural` and `es-ES-ElviraNeural`, German `de-DE-ConradNeural` and `de-DE-KatjaNeural` (named in each pack). Clips said only by the spotter are voiced by her in place; clips both roles say, and the numbers, durations and positions, have a female copy in `vox/<lang>/F/`. Clips 01 to 34 say exactly their original texts.
 - **Format**: MP3 VBR (LAME V9), 24 kHz mono, named `.wav` like the original clips. AC's audio engine (FMOD) recognises the format from the content, but this is to be confirmed in game.
   - The voice is kept up to 7 kHz: that is the band of "high definition" voice, while the source has only 1 % of its energy above 8 kHz.
   - Result: 40 % less space.

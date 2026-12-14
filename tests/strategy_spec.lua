@@ -159,6 +159,16 @@ function T.undercut_when_rival_tyres_are_old()
  local out2=S.duels(m,10,me,{gap=5.0,km0F=0,km0R=0,age0=2,stop=11},nil,25)
  check(out2.undercut==false,'no undercut on fresh rival')
 end
+-- Beta 2.3.2 : rival dont le plan d'AdvancedIA n'a plus d'arrêt (noStop, fin de course calculée de la 2.0.9.1) : ni
+-- undercut, ni overcut, ni menace d'undercut ; les mêmes rivaux avec un arrêt inconnu gardent leurs duels.
+function T.no_duel_with_rival_staying_out()
+ local m=model({degLinear=0.4,warmup=0.5})
+ local me={km0F=0,km0R=0,age0=10}
+ local out=S.duels(m,10,me,{gap=1.0,km0F=0,km0R=0,age0=20,stop=-1,noStop=true},{gap=1.0,km0F=0,km0R=0,age0=1,stop=-1,noStop=true},25)
+ check(out.undercut==nil and out.overcut==nil and out.threat==nil,'no duel with cars staying out')
+ local out2=S.duels(m,10,me,{gap=1.0,km0F=0,km0R=0,age0=20,stop=-1},{gap=1.0,km0F=0,km0R=0,age0=1,stop=-1},25)
+ check(out2.undercut~=nil and out2.threat~=nil,'unknown stop keeps the duels')
+end
 -- Arrêt prévu d'un rival : compté seulement s'il tombe avant la ressortie du joueur, dans les tours du rival.
 function T.rejoin_rival_stop_on_its_own_laps()
  local m=model({})

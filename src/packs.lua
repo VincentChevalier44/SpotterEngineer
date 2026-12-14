@@ -26,7 +26,7 @@ M.downloadTimeout=180
 M.slice=0.003
 M.slicePaused=0.012
 -- Noms des langues connues, avant leur installation (installée : meta.name de son pack).
-M.names={EN='English',FR='Français',IT='Italiano',ES='Español'}
+M.names={EN='English',FR='Français',IT='Italiano',ES='Español',DE='Deutsch'}
 local function str(v) return type(v)=='string' and v~='' and v or nil end
 local function settled(m,stopped,now)
  if stopped==true then return true end

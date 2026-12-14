@@ -97,7 +97,8 @@ def main():
     lua.execute("script.SPE__MAIN()")
     app.view.fonts = False
     lua.execute("HOST.recordOn=true")
-    # Beta 2.3.0 : packs IT et ES du dépôt des langues installés (quand il est là) ; APERCU_LANGUES=IT,ES : ces langues seules.
+    # Beta 2.3.0 : packs IT, ES (et DE, Beta 2.3.2) du dépôt des langues installés (quand il est là) ; APERCU_LANGUES=IT,ES : ces
+    # langues seules.
     langs = ['FR', 'EN']
     for code, text in g.PACK_TEXTS.items():
         lua.execute("""local code,text=...; local p=assert(require('src/langpack').parse(text))

@@ -2,6 +2,18 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Beta 2.3.2 — 14 December 2026
+
+### German
+
+- New language pack: **German** (Deutsch), interface texts and radio voices (edge-tts voices de-DE Conrad for the engineer and Katja for the spotter). Install it from **Radio & voice › Languages**. The pack also works with Beta 2.3.0 and 2.3.1.
+- German in capitals in the interface: Ä Ö Ü, and ß shown as SS (the fonts have no capital ß).
+- The language choice in the header keeps the same width with five languages or more: the buttons get a little narrower, so the update buttons next to them keep their room.
+
+### Strategy
+
+- A rival whose AdvancedIA plan has no stop left (it runs to the finish) no longer gives an undercut or overcut call, nor an undercut threat from behind: he will not answer a stop, and will not attack with one. A rival whose plan is unknown keeps the previous, careful reading.
+
 ## Beta 2.3.1 — 10 December 2026
 
 ### Language packs: no more freeze at the end of an install

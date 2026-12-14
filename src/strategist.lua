@@ -282,7 +282,10 @@ local function solve(t,ctx)
      if g then
       local age=rivalAge(t,ctx,i,p)
       local lc=Link.car(ctx.link,i)
-      return {index=i,gap=g,age0=age,km0F=age*m.kmF,km0R=age*m.kmR,stop=lc and lc.planned and lc.nextStopLap or -1}
+      -- Beta 2.3.2 : plan d'AdvancedIA à 0 arrêt restant (il roule jusqu'à l'arrivée, fin de course calculée de la
+      -- 2.0.9.1) : noStop, pas de duel d'arrêts avec lui.
+      local noStop=lc and lc.planned and lc.plannedStops==0 or false
+      return {index=i,gap=g,age0=age,km0F=age*m.kmF,km0R=age*m.kmR,stop=lc and lc.planned and lc.nextStopLap or -1,noStop=noStop}
      end
     end
    end

@@ -386,7 +386,9 @@ function M.duels(m,done,me,ahead,behind,loss,horizon,R)
  local last=R and R>0 and done+R or nil
  local function cap(h) h=math.min(h,horizon+2); if last then h=math.min(h,last-done) end; return h end
  local out={}
- if ahead and ahead.gap and ahead.gap<6 then
+ -- Beta 2.3.2 : rival qui ne s'arrête plus (noStop, plan d'AdvancedIA à 0 arrêt) : ni undercut ni overcut sur lui, ni
+ -- menace d'undercut de sa part (il ne répondra pas, il n'attaquera pas par un arrêt).
+ if ahead and ahead.gap and ahead.gap<6 and not ahead.noStop then
   -- Arrêt du rival déjà passé (AdvancedIA en retard sur son plan) : inconnu, comme sans plan (sinon il roulerait sur
   -- des pneus neufs sans avoir payé l'arrêt).
   local stop=ahead.stop and ahead.stop>done and ahead.stop or -1
@@ -412,7 +414,7 @@ function M.duels(m,done,me,ahead,behind,loss,horizon,R)
    end
   end
  end
- if behind and behind.gap and behind.gap<6 and (not last or done+2<last) then
+ if behind and behind.gap and behind.gap<6 and not behind.noStop and (not last or done+2<last) then
   local A={gap=behind.gap,km0F=me.km0F,km0R=me.km0R,age0=me.age0,stop=done+2}
   local B={gap=0,km0F=behind.km0F,km0R=behind.km0R,age0=behind.age0,stop=done+1}
   local g=M.duel(m,done,A,B,cap(4),loss)

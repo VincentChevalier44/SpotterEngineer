@@ -96,7 +96,7 @@ def runtime(host=False):
         g.APP_MANIFEST = (APP / 'manifest.ini').read_text(encoding='utf-8')
         # Packs IT et ES du dépôt des langues (quand il est là) : dessin de chaque page dans ces langues.
         g.PACK_TEXTS = lua.table_from({c: (LANGUAGES / 'packs' / c / 'pack.txt').read_text(encoding='utf-8')
-                                       for c in ('IT', 'ES') if (LANGUAGES / 'packs' / c / 'pack.txt').exists()})
+                                       for c in ('IT', 'ES', 'DE') if (LANGUAGES / 'packs' / c / 'pack.txt').exists()})
     # Pont réel d'AdvancedIA, chargé sous le nom 'aai/bridge' (il lit src/bridge_layout, identique dans les deux apps).
     bridge = AAI / 'src' / 'bridge.lua'
     if bridge.exists():

@@ -876,7 +876,9 @@ function M.draw(v,app)
  -- Fenêtre de réglages en jeu (comme SuperHUD) : petite croix à droite de l'interrupteur général.
  local cross=app.gameWindow and 34 or 0
  local langs=app.languages and app.languages() or {'EN'}
- local lw=38*#langs
+ -- Beta 2.3.2 : 38 px par langue, 152 au plus (place de 4 langues) : avec 5 langues ou plus, les cases rétrécissent
+ -- (codes de 2 lettres, toujours lisibles) et l'en-tête garde la même place pour les boutons de mise à jour.
+ local lw=math.min(38*#langs,152)
  local edge=w-12-cross-44-lw-14-W.dotChipWidth(chip)-(app.radioMuted and W.dotChipWidth(L.t.ui.mutedChip)+8 or 0)
  x=updateHeader(app,v,x,edge-12)
  x=packHeader(app,v,x,edge-12)

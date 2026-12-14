@@ -272,7 +272,7 @@ function T.every_settings_page_draws()
  H.space=vec2(860,640); script.SPE__MAIN()
  -- Une erreur de dessin rattrapée par la protection de la fenêtre (app.errors) doit faire échouer le test.
  local errorsBefore=app.errors.count
- -- Beta 2.3.0 : aussi en italien et en espagnol (packs du dépôt des langues, quand il est là).
+ -- Beta 2.3.0 : aussi en italien et en espagnol, Beta 2.3.2 en allemand (packs du dépôt des langues, quand il est là).
  local langs={'FR','EN'}
  for code,text in pairs(PACK_TEXTS or {}) do
   local pack=assert(require('src/langpack').parse(text))

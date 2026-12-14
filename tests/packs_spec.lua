@@ -237,4 +237,10 @@ function T.UPPERCASE_ITALIAN_SPANISH()
  local W=require('src/kit')
  check(W.upper('perché più così, año, ¿cómo? ¡sí! último')=='PERCHÉ PIÙ COSÌ, AÑO, ¿CÓMO? ¡SÍ! ÚLTIMO','accents of Italian and Spanish in capitals: '..W.upper('perché più così, año, ¿cómo? ¡sí! último'))
 end
+-- Beta 2.3.2 : Ä Ö Ü en capitales, ß en SS (pas de ẞ dans les polices).
+function T.UPPERCASE_GERMAN()
+ local W=require('src/kit')
+ local s=W.upper('Größe, Bremsbalance hinten, Überholmodus, Schäden')
+ check(s=='GRÖSSE, BREMSBALANCE HINTEN, ÜBERHOLMODUS, SCHÄDEN','German capitals: '..s)
+end
 return T
