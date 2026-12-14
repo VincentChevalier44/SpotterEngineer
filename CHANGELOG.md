@@ -10,9 +10,34 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 - German in capitals in the interface: Ä Ö Ü, and ß shown as SS (the fonts have no capital ß).
 - The language choice in the header keeps the same width with five languages or more: the buttons get a little narrower, so the update buttons next to them keep their room.
 
+### Spotter safety
+
+- "Clear" is never said once the car is back alongside: a "Car left" or "Car right" now removes a pending "Clear" (and "Coming up") for that side.
+- Stopped on track: a second car arriving just after "Go now" gets its "Wait". Before, the call was refused in silence within 4 s of "Go now".
+- Yellow flags, "Coming up on your left/right", "Clear", slow car and contact no longer wait for the end of an engineer's "Box, box" or damage report. They cut it, and the box call is said again after.
+- No more "left, clear, left" when a car hangs at the edge of the zone, at your rear quarter or just under one car width to the side. "Clear" waits until there is daylight, or 1.5 s when the car is still close behind.
+- A car closing much faster (a lunge, or you slowed after a mistake) gets its "Coming up" warning at least about one second before it is alongside. The warning zone now grows with the closing speed (Anticipation setting).
+
 ### Strategy
 
 - A rival whose AdvancedIA plan has no stop left (it runs to the finish) no longer gives an undercut or overcut call, nor an undercut threat from behind: he will not answer a stop, and will not attack with one. A rival whose plan is unknown keeps the previous, careful reading.
+- Safety car late in the lap: "Stay out" is now said only once a stop this lap has been worked out and found too costly. Before, it could be followed by "Box, box" on the next lap.
+- The maximum stint time of the AdvancedIA profile is now part of the plan: no stint is planned longer than it, and the current stint counts the time already driven.
+- The pit lane loss is no longer learnt from a stop whose reference lap, or the pit lane itself, was under a neutralisation. Those stops measured a loss far too small and pushed the plan to stop more often.
+- A small fuel shortfall at the finish, inside the reserve lap and above the litre margin, is now saved with lift and coast rather than a stop. Before, about 1.5 laps of fuel short of the full margin cost a 29 s splash stop.
+- The plan is ready on three seen laps only if they measured something: three laps behind an early safety car are no longer enough.
+- No "push", "he's within reach" or gap to the target lap time while a fuel saving instruction is running.
+
+### Watched car radio
+
+- Camera hopping from car to car: one arrival briefing ("You are P10, gap ahead…") every 20 s at most, not one per car.
+- Back on your own radio: a pit lane that closed or reopened meanwhile, or a pit window that opened, is now told.
+
+### Updates and language packs
+
+- Updating the pack of the language the radio speaks no longer mutes the radio during the copy: the radio speaks English for those seconds. Installing a language the radio does not speak yet never stops it.
+- No app or pack copy while you are stopped on track after a spin, wrong way or stop (while the spotter tells you when to go). The grid, the pits and a stop after the episode still count as stops.
+- The journal shows the app load time, step by step. Only English and the radio language are read at launch (each installed pack used to add eight folder reads).
 
 ## Beta 2.3.1 — 10 December 2026
 

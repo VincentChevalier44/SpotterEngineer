@@ -66,6 +66,9 @@ function M.update(d,s)
   fuelMid=(st.fuel+s.fuel)*0.5,kmMidF=(st.kmF+s.kmF)*0.5,kmMidR=(st.kmR+s.kmR)*0.5,age=d.tyreAge,compound=s.compound,
   pit=d.lapPit,neutral=d.lapNeutral,invalid=d.lapInvalid,out=d.outLap}
  d.records[#d.records+1]=rec; if #d.records>200 then table.remove(d.records,1) end
+ -- Tours mesurés (audit du 14/12/2026) : ni arrêt ni neutralisation (consommation mesurée) ; le plan n'est prêt sur
+ -- trois tours vus que s'ils ont mesuré quelque chose (jamais sur trois tours derrière la voiture de sécurité).
+ if not rec.pit and not rec.neutral then d.measured=(d.measured or 0)+1 end
  local okTime=U.finite(rec.time) and rec.time>10
  -- Premier tour de course (départ arrêté ; tours du départ d'AdvancedIA ôtés : s.lap0) jamais propre ; tour invalide
  -- jamais meilleur tour.
@@ -172,7 +175,8 @@ function M.trackSegment(snap,n,entry,exit)
  if step<=0 or step>10 then return nil end
  local t=b-a+step*(ke-x)
  if t<=0.5 or t>120 then return nil end
- return t
+ -- Second résultat : instant où la voiture est passée au début du tronçon (tour de référence).
+ return t,a-step*(ke-x)
 end
 -- Arrêts observés (joueur et IA) : temps passé dans la voie des stands comparé au temps du même tronçon en piste ;
 -- perte de voie = perte totale moins l'arrêt immobile. i : indice de la voiture ; capture(i) -> instants de passage
@@ -180,7 +184,10 @@ end
 -- points. Seul un passage vu en entier est mesuré : une voiture déjà dans la voie à la première image, ou posée à son
 -- emplacement (retour au stand, sous ENTRY_KMH) n'y est pas entrée par la piste (demi-voie mesurée, perte trop faible).
 M.ENTRY_KMH=20
-function M.observePit(d,i,inLane,kmh,now,spline,capture)
+-- slowFrom, slowTo (audit du 14/12/2026) : dernière neutralisation (ou drapeau rouge) vue, de son début à sa dernière
+-- image. Si elle chevauche le tronçon de référence (passage précédent, roulé au ralenti : perte trop faible, 14 s au lieu
+-- de 22) ou la traversée de la voie, l'arrêt est rendu mais sa mesure n'entre pas dans la médiane.
+function M.observePit(d,i,inLane,kmh,now,spline,capture,slowFrom,slowTo)
  local p=d.pits[i]
  if not p then p={inLane=inLane,enterAt=0,enterSpline=0,stillFor=0,last=now}; d.pits[i]=p end
  local dt=math.max(0,math.min(1,now-p.last)); p.last=now
@@ -192,12 +199,13 @@ function M.observePit(d,i,inLane,kmh,now,spline,capture)
  elseif p.inLane then
   p.inLane=false
   local laneTime=now-p.enterAt
-  local track=M.trackSegment(p.snap,p.points,p.enterSpline,spline)
+  local track,refAt=M.trackSegment(p.snap,p.points,p.enterSpline,spline)
+  local slowed=slowFrom~=nil and slowTo~=nil and (refAt~=nil and slowTo>=refAt and slowFrom<=refAt+track or slowTo>=p.enterAt and slowFrom<=now)
   p.snap=nil
   -- Passage complet avec arrêt (immobile 1 s au moins), durée plausible.
   if track and p.stillFor>=1 and laneTime>p.stillFor and laneTime<240 then
    local lane=laneTime-p.stillFor-track
-   if lane>2 and lane<90 then U.push(d.laneSamples,lane); local list={}; for k=1,d.laneSamples.n do list[k]=U.recent(d.laneSamples,k) end; d.laneLoss=U.median(list) end
+   if lane>2 and lane<90 and not slowed then U.push(d.laneSamples,lane); local list={}; for k=1,d.laneSamples.n do list[k]=U.recent(d.laneSamples,k) end; d.laneLoss=U.median(list) end
    return {lane=lane,still=p.stillFor,total=laneTime-track}
   end
  end
@@ -213,6 +221,8 @@ function M.model(d,car,cfg,pace,fuelK)
  m.fuelK=fuelK or cfg.fuelK or m.fuelK
  m.fuelPerLap=d.fuelPerLap or car.fuelPerLap or m.fuelPerLap
  m.tank=car.tank or m.tank; m.fuel=car.fuel or m.fuel; m.fuelMargin=Config.fuelMarginLitres(cfg,m.fuelPerLap)
+ -- Plancher en litres seuls (audit du 14/12/2026) : le relais en cours peut entamer les tours de réserve en économisant.
+ m.fuelFloor=math.min(m.fuelMargin,cfg.fuelMargin or 2)
  m.wearF=car.curves and car.curves.F or nil; m.wearR=car.curves and car.curves.R or nil
  m.kmF=d.kmF or m.kmF; m.kmR=d.kmR or m.kmR
  m.km0F=car.km0F or 0; m.km0R=car.km0R or 0; m.age0=d.tyreAge

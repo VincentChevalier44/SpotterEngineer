@@ -921,7 +921,9 @@ function T.journal_written()
  check(#H.logs==0,'errors: '..table.concat(H.logs,' | '))
  local text=H.files[H.appsDir..'/SpotterEngineer.log'] or ''
  for _,want in ipairs({'=== SpotterEngineer','réglages : langue FR','liaison : connected','spotter et ingénieur : actifs',
-  'tour 1 fini : ','radio spotter p','(dite)','état : P','voiture(s) à moins de 30 m','plan prêt : '}) do
+  'tour 1 fini : ','radio spotter p','(dite)','état : P','voiture(s) à moins de 30 m','plan prêt : ',
+  -- Audit du 14/12/2026 : temps de chargement par étape.
+  'chargement : ','modules ','voix ','mise à jour '}) do
   check(text:find(want,1,true),'journal line missing: '..want..'\n'..text:sub(1,600))
  end
  -- Une ligne par événement, horodatée : date, temps de séance, tour.

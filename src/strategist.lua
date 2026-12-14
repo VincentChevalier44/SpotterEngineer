@@ -137,12 +137,13 @@ end
 -- Plan prêt à être annoncé. Il est calculé et affiché dès le départ (overlay Stratégie : modèle estimé), mais aucune
 -- annonce n'en part (fenêtre, tour optimal, box, undercut / overcut, carburant jusqu'à l'arrêt, temps cible) tant
 -- qu'il repose sur des estimations : il faut deux tours propres mesurés (le tour du départ ne l'est jamais), ou trois
--- tours vus par l'app (piste neutralisée, tours lents), ou un arrêt qui ne peut pas attendre (carburant mesuré pour
+-- tours vus par l'app hors arrêt et neutralisation (tours lents ; audit du 14/12/2026 : jamais sous la voiture de
+-- sécurité seulement), ou un arrêt qui ne peut pas attendre (carburant mesuré pour
 -- deux tours au plus). Compté sur ce que l'app a vu dans la séance (remis à zéro à chaque séance ; un rechargement en
 -- course repart de zéro). Avant, les rappels réglementaires d'AdvancedIA (fenêtre ouverte, fermeture proche) restent
 -- dits : un arrêt obligatoire n'est jamais oublié.
 M.readyClean=2; M.readyLaps=3
-local function dataReady(d) return #d.clean>=M.readyClean or #d.records>=M.readyLaps end
+local function dataReady(d) return #d.clean>=M.readyClean or (d.measured or 0)>=M.readyLaps end
 M.dataReady=function(t) return dataReady(t.data) end
 local function ready(t)
  local plan=t.plan
@@ -218,6 +219,16 @@ local function solve(t,ctx)
  local total=totalLaps(F,me,p,t.overLap,t.overLeader)
  local owed,open,close=rules(d,done,total,p,F,behindLeader(F,me),(me.spline or 0)%1,t.winStops,Link.owedBeforeWindow(ctx.link,d))
  local race={done=done,total=total,mandatory=owed,windowOpen=open,windowClose=close}
+ -- Temps de relais maximal du profil d'AdvancedIA (audit du 14/12/2026 : le plan l'ignorait, relais trop long puis
+ -- « temps de relais atteint » du spotter) : tours par relais neuf, et tours encore permis au relais en cours comptés
+ -- depuis le début du tour.
+ m.stintMax=nil; m.stintNow=nil
+ if d and (d.maxStintMin or 0)>0 and p and p>0 then
+  local lim=d.maxStintMin*60
+  m.stintMax=math.max(1,math.floor(lim/p))
+  local used=(d.playerStintFor or -1)>=0 and d.playerStintFor or 0
+  m.stintNow=math.max(1,math.floor((lim-used)/p+frac))
+ end
  -- Règle F1 du changement de composé (clé AdvancedIA.tyres, sinon ce que l'app a vu : src/tyrerule.lua) ; composé
  -- du préréglage posé par SetupLab (pitc) : imposé au prochain relais, l'ingénieur conseille seulement (accord du
  -- 12/11/2026, confirmé par le pilote le 16/11/2026).
@@ -388,11 +399,16 @@ function M.step(t,ctx)
  -- son stand et l'y ramène si le jeu la relâche. Jamais un arrêt de rival, ni sa sortie (relecture du 06/12/2026 avec
  -- la session AdvancedIA : « la voiture devant rentre aux stands » possible pendant le dernier tour du joueur).
  local raceOver=F.finishedSession or leaderOf(F,me).finished==true
- -- Arrêts de toutes les voitures : perte de voie mesurée, âge des pneus des rivaux.
+ -- Arrêts de toutes les voitures : perte de voie mesurée, âge des pneus des rivaux. Audit du 14/12/2026 : dernière
+ -- neutralisation (ou drapeau rouge) suivie, de son début à sa dernière image ; une mesure qu'elle touche est écartée.
+ if d and (d.neutral or d.red) then
+  if not t.slowOn or not t.slowFrom or ctx.now<t.slowFrom then t.slowFrom=ctx.now end
+  t.slowOn=true; t.slowTo=ctx.now
+ else t.slowOn=false end
  for i=0,F.count-1 do
   local c=F.cars[i]
   if c.valid then
-   local r=SD.observePit(t.data,i,c.pitlane,c.kmh,ctx.now,c.spline,t.capture)
+   local r=SD.observePit(t.data,i,c.pitlane,c.kmh,ctx.now,c.spline,t.capture,t.slowFrom,t.slowTo)
    if r then t.lastPit[i]=c.laps end
    -- Voiture déjà dans la voie à la première image (rechargement, nouvelle séance) : elle n'y « rentre » pas.
    if t.rivalPit[i]==nil then t.rivalPit[i]=c.pitlane end
@@ -635,7 +651,12 @@ function M.boxCalls(t,ctx)
  local cheap=t.model and t.model.pitLane*(1-cfg.neutralFactor) or 0
  -- Après « on reste dehors », un arrêt sous la même neutralisation demande un gain net (STAY_SWITCH s) : jamais « on
  -- reste dehors » puis « box » pour un écart de calcul.
- if d and d.neutral and cfg.neutralBox and plan.optimal and plan.costs and plan.costs[1] and plan.cost and plan.costs[1]-cheap-plan.cost<=cfg.tolerance and L~=lap and not t.neutralBox and me.spline<M.BOX_NOW_TO
+ -- Audit du 14/12/2026 : arrêt de ce tour jugé (plan, tour et place sur le tour le permettent) ; s'il coûte trop,
+ -- t.neutralCostly : « on reste dehors » n'est dit qu'après ce jugement (neutralisation venue tard dans le tour : jamais
+ -- « on reste dehors » puis « box » au tour suivant).
+ local judged=d and d.neutral and cfg.neutralBox and plan.optimal and plan.costs and plan.costs[1] and plan.cost and L~=lap and not t.neutralBox and me.spline<M.BOX_NOW_TO
+ if judged and plan.costs[1]-cheap-plan.cost>cfg.tolerance then t.neutralCostly=true end
+ if judged and plan.costs[1]-cheap-plan.cost<=cfg.tolerance
   and (not t.stayOutSaid or plan.cost-(plan.costs[1]-cheap)>=M.STAY_SWITCH) then
   -- Engagé comme tout « box » (1.3.1) : jamais « box au prochain tour » ensuite dans le même tour, et le plan publié
   -- pour AdvancedIA passe à ce tour. Un « box au prochain tour » encore en file (dit à une image précédente) est
@@ -661,10 +682,10 @@ function M.boxCalls(t,ctx)
  if lap==L and me.spline>M.BOX_NOW_FROM and me.spline<M.BOX_NOW_TO and not t.boxSaid[L..'t'] then t.boxSaid[L..'t']=true; t.boxLap=L; say(ctx,'box',1,{'boxThisLap'},{ttl=20}) end
  -- Neutralisation qui ne vaut pas un arrêt (1.3.0) : dit une fois, après 5 s de neutralisation, quand un arrêt reste
  -- prévu plus tard (le pilote se pose la question) et que la voie est ouverte.
- if d and d.neutral and cfg.neutralBox and cfg.strategyTalk and not t.neutralBox and not t.stayOutSaid and (d.neutralFor or 0)>5 and L-lap>=2 then
+ if d and d.neutral and cfg.neutralBox and cfg.strategyTalk and not t.neutralBox and not t.stayOutSaid and t.neutralCostly and (d.neutralFor or 0)>5 and L-lap>=2 then
   t.stayOutSaid=true; say(ctx,'stayOut',3,{'stayOutNeutral'},{ttl=12,tone='calm'})
  end
- if not (d and d.neutral) then t.neutralBox=false; t.stayOutSaid=false end
+ if not (d and d.neutral) then t.neutralBox=false; t.stayOutSaid=false; t.neutralCostly=false end
 end
 -- Plan d'arrêt publié pour AdvancedIA (contrat v1 avec sa session, 10/11/2026 ; son overlay d'arrêt suit ce plan) :
 -- ac.store('SpotterEngineer.pitplan','v=1;lap=<N>;compound=-;state=planned|boxnow|done|none;window=<a>-<b>;boxcalls=0|1;

@@ -17,6 +17,9 @@ local Timing=require('src/timing')
 local M={}
 M.ENTER=2
 M.PARK=10
+-- Audit du 14/12/2026 (journal du 14/12 : « Tu es P10 », « P8 », « P6 » en 7 s, la caméra passant d'une voiture à
+-- l'autre) : un briefing d'arrivée au plus toutes les BRIEF_AGAIN s, d'une voiture regardée à l'autre.
+M.BRIEF_AGAIN=20
 -- Champs du pont communs à toutes les voitures (liste blanche) : tout le reste garde sa valeur neutre.
 -- standing (départ, tour de formation, départ lancé) et serial (redémarrage d'AdvancedIA) : sans eux, une formation
 -- se disait « FCY » et un départ lancé donnait du côte à côte (relecture du 15/11/2026).
@@ -104,13 +107,13 @@ local function briefing(x,i)
  if not F.isRace or F.started==false or not me or not me.valid or (me.position or 0)<1 then return end
  if d and (d.red or START[d.standing]) then return end
  local parts={{pos=me.position}}
- if Link.neutralised(d) then saySpotter(x,'gaps',3,parts,{ttl=6}); return end
+ if Link.neutralised(d) then return saySpotter(x,'gaps',3,parts,{ttl=6}) end
  local ahead,behind=Position.neighbours(F,me)
  local g=ahead and Timing.gap(x.timing,ahead,i,x.now,true) or nil
  if g then parts[#parts+1]='gapAhead'; parts[#parts+1]={n=g,dec=x.cfg.gapDecimals,unit='s'} end
  local gb=behind and Timing.gap(x.timing,i,behind,x.now,true) or nil
  if gb then parts[#parts+1]=g and 'andBehind' or 'gapBehind'; parts[#parts+1]={n=gb,dec=x.cfg.gapDecimals,unit='s'} end
- saySpotter(x,'gaps',3,parts,{ttl=6})
+ return saySpotter(x,'gaps',3,parts,{ttl=6})
 end
 -- Première image sur la voiture (e vide) : appel aux stands, pneus et freins du moment pris comme référence, en silence
 -- (revue du 16/11/2026 : « box ce tour-ci », « pneus en surchauffe », « freins très chauds » dits d'un coup à l'arrivée
@@ -173,7 +176,7 @@ function M.step(st,ctx,i,playerSpotter)
    -- bloque pas celle du joueur).
    if playerSpotter then Spotter.resync(playerSpotter,true) end
    restore(st,ctx.voice)
-   st.s=nil; st.eng={}
+   st.s=nil; st.eng={}; st.briefAt=nil
    return false
   end
   if was<0 then keep(st,ctx.voice) end
@@ -192,10 +195,15 @@ function M.step(st,ctx,i,playerSpotter)
   st.brief=true
  end
  if i<0 then return false end
- st.sayer.lang=ctx.say.lang; st.sayer.chirp=ctx.say.chirp; st.sayer.vary=ctx.say.vary
+ st.sayer.lang=ctx.say.lang; st.sayer.chirp=ctx.say.chirp; st.sayer.vary=ctx.say.vary; st.sayer.files=ctx.say.files
  local x=context(st,ctx,i)
  Spotter.step(st.s,x)
- if st.brief then st.brief=false; briefing(x,i) end
+ if st.brief then
+  st.brief=false
+  if not st.briefAt or ctx.real-st.briefAt>=M.BRIEF_AGAIN or ctx.real<st.briefAt then
+   if briefing(x,i) then st.briefAt=ctx.real end
+  end
+ end
  engineer(st,x,i)
  return true
 end

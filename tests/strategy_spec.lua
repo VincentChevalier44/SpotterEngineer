@@ -18,7 +18,10 @@ function T.plan_ready_needs_measured_laps()
  t.data.records={{},{}}; t.data.clean={{}}
  check(not St.ready(t),'start lap and one clean lap: not ready')
  t.data.clean={{},{}}; check(St.ready(t),'two clean laps: ready')
- t.data.clean={}; t.data.records={{},{},{}}; check(St.ready(t),'three laps seen (neutralised): ready')
+ -- Audit du 14/12/2026 : trois tours vus comptent s'ils ont mesuré la consommation (tours lents) ; trois tours derrière
+ -- la voiture de sécurité, non.
+ t.data.clean={}; t.data.records={{},{},{}}; t.data.measured=3; check(St.ready(t),'three measured laps (slow): ready')
+ t.data.measured=0; check(not St.ready(t),'three laps behind the safety car only: not ready')
  t.data.records={}; t.plan.fuelLaps=2; check(not St.ready(t),'AC fuel estimate only: not ready')
  t.data.fuelPerLap=2.5; check(St.ready(t),'measured fuel for two laps: the stop cannot wait')
  t.plan.ok=false; check(not St.ready(t),'no plan: not ready')

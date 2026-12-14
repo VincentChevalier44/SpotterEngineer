@@ -290,6 +290,15 @@ local function race(s,ctx)
    local id=neutralClip(cur)
    if id then say(ctx,'neutral',1,{id},{ttl=8}) end
   end
+  -- Retour de la radio de la voiture regardée (audit du 14/12/2026) : les états qui durent, changés pendant l'absence
+  -- (s.away : image d'avant l'absence), sont dits ; ceux qui ont commencé et fini entre-temps, non.
+  local away=s.away; s.away=nil
+  if away and ctx.cfg.raceControl and not prestart(cur) and cur.serial>=away.serial then
+   if cur.pitsClosed and not away.pitsClosed then say(ctx,'pitLaneClosed',2,{'pitLaneClosed'},{ttl=10})
+   elseif away.pitsClosed and not cur.pitsClosed then say(ctx,'pitLaneClosed',2,{'pitReopened'},{ttl=10}) end
+   -- Fenêtre ouverte pendant l'absence, arrêt encore dû : dite comme une ouverture vue dans la voie (à la sortie).
+   if cur.pitState=='open' and away.pitState~='open' and cur.pitDue>0 then s.pitOpenLater=true end
+  end
   -- Armé : un delta déjà négatif à la mise en route est annoncé.
   s.deltaSign=0
   return
@@ -555,6 +564,10 @@ end
 local HEARD_L={'side:left','side:three','side:stillLeft'}
 local HEARD_R={'side:right','side:three','side:stillRight'}
 local SIDE={left='carLeft',right='carRight',three='threeWide',clearLeft='clearLeft',clearRight='clearRight',clear='clear',stillLeft='stillThere',stillRight='stillThere'}
+-- Audit du 14/12/2026 : voiture revenue à côté avant que « dégagé » (ou « voiture qui arrive ») soit dit : ces annonces,
+-- périmées, sont retirées (jamais « dégagé » avec la voiture à la portière).
+local STALE_SIDE={L={['side:clear']=true,['side:clearLeft']=true,['side:incoming']=true},
+ R={['side:clear']=true,['side:clearRight']=true,['side:incoming']=true}}
 -- Vérification indépendante du côté : position latérale sur la piste donnée par CSP (ac.worldCoordinateToTrack, -1 à
 -- gauche, +1 à droite) comparée au côté tiré du repère de la voiture. Trois désaccords nets, trois fois plus nombreux
 -- que les accords : les côtés sont inversés automatiquement (une ligne sur la radio), en plus du réglage manuel.
@@ -593,7 +606,9 @@ end
 -- tour d'une course (peloton serré au départ), ni sous INCOMING.kmh. Position mesurée dans le repère de la bissectrice
 -- des deux caps (1.3.1 : en courbe, une voiture dans les traces du joueur paraissait décalée d'une voie dans son seul
 -- repère), décalage tenu INCOMING.hold s, jamais au freinage (pédale au-delà de INCOMING.brake).
-local INCOMING={behind=19,closing=8,again=20,gap=6,kmh=60,lead=0.8,hold=0.3,brake=0.3}
+-- Audit du 14/12/2026 : zone d'avertissement en temps (ahead s d'avance à la vitesse de rapprochement, behind m au
+-- moins, far m au plus) : au-delà de 45 km/h d'écart, la voiture arrivait à côté avant d'avoir été annoncée.
+local INCOMING={behind=19,closing=8,again=20,gap=6,kmh=60,lead=0.8,hold=0.3,brake=0.3,ahead=1.8,far=45}
 function M.incoming(s,ctx,me,p,pc)
  local F=ctx.F
  -- Hors conditions : décalages tenus oubliés (revue 1.3.2 : un ancien début de décalage, gardé, dispensait la même
@@ -601,20 +616,25 @@ function M.incoming(s,ctx,me,p,pc)
  if me.kmh<INCOMING.kmh or not F.started or F.isRace and Position.raceLaps(F,me)<1 or Link.neutralised(ctx.link.d)
   or (tonumber(F.me.brake) or 0)>INCOMING.brake then U.wipe(s.incomingSince); return end
  local seen=U.wipe(s.incomingSeen)
- for k=1,p.count do
-  local it=p.list[k]; local c=F.cars[it.index]
+ local far2=INCOMING.far*INCOMING.far
+ for i=0,F.count-1 do
+  local c=F.cars[i]
   local long,lat=nil,nil
-  if c then long,lat=M.bisector(me,c) end
+  if i~=F.player and c and c.valid and not c.pitlane and c.x and c.kmh-me.kmh>=INCOMING.closing then
+   local dx,dz=c.x-me.x,c.z-me.z
+   if dx*dx+dz*dz<far2 then long,lat=M.bisector(me,c) end
+  end
   if lat and pc.flip then lat=-lat end
   local alat=lat and math.abs(lat) or 0
-  if c and c.valid and long and long<-(pc.length+0.3) and long>-INCOMING.behind and alat>=pc.laneMin and alat<=pc.laneMax and c.kmh-me.kmh>=INCOMING.closing then
-   seen[it.index]=true
-   local since=s.incomingSince[it.index] or ctx.now; s.incomingSince[it.index]=since
+  local behind=long and math.min(INCOMING.far,math.max(INCOMING.behind,(c.kmh-me.kmh)/3.6*INCOMING.ahead+pc.length+0.3))
+  if long and long<-(pc.length+0.3) and long>-behind and alat>=pc.laneMin and alat<=pc.laneMax then
+   seen[i]=true
+   local since=s.incomingSince[i] or ctx.now; s.incomingSince[i]=since
    local left=lat>0
    local soon=(-long-(pc.length+0.3))/math.max(0.1,(c.kmh-me.kmh)/3.6)
-   if ctx.now-since>=INCOMING.hold and soon>=INCOMING.lead and not (left and (p.left or p.candL) or not left and (p.right or p.candR)) and ctx.now-(s.incoming[it.index] or -1e9)>INCOMING.again and ctx.real-s.incomingAt>INCOMING.gap then
+   if ctx.now-since>=INCOMING.hold and soon>=INCOMING.lead and not (left and (p.left or p.candL) or not left and (p.right or p.candR)) and ctx.now-(s.incoming[i] or -1e9)>INCOMING.again and ctx.real-s.incomingAt>INCOMING.gap then
     if say(ctx,'side:incoming',2,{left and 'incomingLeft' or 'incomingRight'},{ttl=1.2,once=true,tone='urgent'}) then
-     s.incoming[it.index]=ctx.now; s.incomingAt=ctx.real
+     s.incoming[i]=ctx.now; s.incomingAt=ctx.real
     end
    end
   end
@@ -717,6 +737,8 @@ local function side(s,ctx)
    if e=='clear' or e=='clearLeft' then s.sideCarL=-1 end
    if e=='clear' or e=='clearRight' then s.sideCarR=-1 end
   else
+   if e=='left' or e=='three' then Voice.cancel(ctx.voice,STALE_SIDE.L) end
+   if e=='right' or e=='three' then Voice.cancel(ctx.voice,STALE_SIDE.R) end
    if (e=='left' or e=='three') and p.leftCar>=0 then s.sideCarL=p.leftCar end
    if (e=='right' or e=='three') and p.rightCar>=0 then s.sideCarR=p.rightCar end
    if (e=='left' or e=='three') and p.leftCar>=0 then checkSide(s,ctx,me,p.leftCar,true) end
@@ -1180,7 +1202,7 @@ M.GAP=1
 -- 16/11/2026, deuxième tour : la voiture de sécurité et le delta redits après un à-coup ou une suspension courte
 -- d'AdvancedIA, et le rouge ou la pénalité de l'image suivante perdus).
 function M.resync(s,dropPrev)
- if dropPrev then s.prev=nil end
+ if dropPrev then s.away=s.prev; s.prev=nil end
  s.prox=Proximity.new(); s.wasL=false; s.wasR=false; s.sideCarL=-1; s.sideCarR=-1; s.slowAt=nil
  U.wipe(s.rivalState); U.wipe(s.mistakes); U.wipe(s.closing); U.wipe(s.fastPending); U.wipe(s.incomingSince)
  -- Entrées dans la voie des stands : une sortie faite pendant l'absence n'apprend pas une sortie au mauvais endroit.

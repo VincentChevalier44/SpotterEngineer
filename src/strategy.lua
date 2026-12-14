@@ -104,6 +104,14 @@ end
 M.prefix=prefix
 -- Coût carburant d'un relais de n tours parti avec fuel litres : fuelK × somme de la masse moyenne de chaque tour.
 local function fuelCost(m,n,fuel) return m.fuelK*(n*fuel-m.fuelPerLap*n*n*0.5) end
+-- Économie de carburant (lift and coast, audit du 14/12/2026) : temps perdu par litre économisé. Le relais en cours peut
+-- entamer les tours de réserve de la marge (jamais le plancher en litres, m.fuelFloor) en économisant : 1,5 tour de
+-- carburant de trop à l'arrivée ne déclenche plus un arrêt de 29 s, l'ingénieur demande d'économiser.
+M.LIFT=2.5
+local function saving(m,n)
+ local short=n*m.fuelPerLap+m.fuelMargin-m.fuel
+ return short>0 and short*M.LIFT or 0
+end
 -- Temps d'arrêt immobile : pneus, ravitaillement de liters litres, borné par le temps minimal.
 function M.stationary(m,liters)
  local t=(m.changeTyres and m.tyreChange or 0)+m.fuelRate*math.max(0,liters)
@@ -146,7 +154,8 @@ function M.solve(m,race,traffic)
   -- Courbe absente d'un essieu : false (aucune courbe), jamais celle du composé monté prise par __index.
   local view=setmetatable({wearF=ch.wearF or false,wearR=ch.wearR or false},{__index=m})
   local D,life=prefix(view,0,0,0,math.min(R,tankLaps))
-  local maxN=math.max(0,math.min(life,tankLaps,R,120))
+  -- Temps de relais maximal du profil d'AdvancedIA (audit du 14/12/2026) : m.stintMax tours par relais neuf.
+  local maxN=math.max(0,math.min(life,tankLaps,R,120,m.stintMax or INF))
   if maxN>=1 then C[#C+1]={id=ch.id,short=ch.short,D=D,max=maxN,off=ch.off or 0,other=ch.id~=m.cur} end
  end
  if #C==0 then plan.reason='life'; return plan end
@@ -165,7 +174,10 @@ function M.solve(m,race,traffic)
  local fuelLaps=math.floor((m.fuel-m.fuelMargin)/m.fuelPerLap)
  -- Pneus déjà sous le plancher d'adhérence : le plancher ne force plus un arrêt à chaque tour (la dégradation, comptée
  -- dans le coût, décide) ; il ne limite que les relais à venir.
- local maxCurrent=math.max(1,math.min(R,lifeC>0 and lifeC or R,fuelLaps>0 and fuelLaps or 1))
+ -- Tours possibles jusqu'au plancher en litres (m.fuelFloor) : au-delà de fuelLaps, en économisant (saving).
+ local fuelMax=fuelLaps
+ if m.fuelFloor and m.fuelFloor<m.fuelMargin then fuelMax=math.max(fuelLaps,math.floor((m.fuel-m.fuelFloor)/m.fuelPerLap)) end
+ local maxCurrent=math.max(1,math.min(R,lifeC>0 and lifeC or R,fuelMax>0 and fuelMax or 1,m.stintNow or INF))
  plan.fuelLaps=fuelLaps
  -- f[x][s] : coût minimal de x (arrêt à la fin du tour x) à l'arrivée, dans l'état s = q × (P+1) + p : q arrêts
  -- obligatoires encore dus avant de compter cet arrêt, p rang du composé de l'arrivée (règle F1 seulement : P = #C ;
@@ -234,7 +246,7 @@ function M.solve(m,race,traffic)
  local bestCost,bestN=INF,nil
  local first={}
  for n1=1,math.min(R,maxCurrent) do
-  local stint=n1*m.base+Dc[n1]+fuelCost(m,n1,m.fuel)
+  local stint=n1*m.base+Dc[n1]+fuelCost(m,n1,m.fuel)+(n1>fuelLaps and saving(m,n1) or 0)
   local c
   local detail=nil
   -- Perte de cet arrêt (s) : voie, pneus et ravitaillement pour le relais suivant, comme dans le coût.

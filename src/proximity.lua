@@ -5,7 +5,12 @@ local M={}
 -- laneMin : écart latéral minimal d'une voiture à côté (deux voitures côte à côte ont leurs centres à 1,8 m au moins ;
 -- en dessous, c'est une voiture devant ou derrière dans l'aspiration). confirm : recouvrement tenu avant l'annonce
 -- (rien pour un frôlement) ; release : voie libre tenue avant « dégagé » (pas de dégagé qui clignote).
-M.defaults={length=4.7,laneMax=4.2,laneMin=1.3,enter=0,leave=0.8,confirm=0.25,release=0.6,stillEvery=3.5,stillMax=2,minKmh=40}
+-- Audit du 14/12/2026 (journal du 14/12 : gauche, dégagé, gauche en moins d'une seconde) : côté tenu, la bande latérale
+-- s'élargit de latHold m (une voiture à 1,25-1,40 m ne clignote plus) ; voiture encore à moins de daylight m derrière ou
+-- devant (au quart arrière, dans l'aspiration), « dégagé » attend releaseNear s au lieu de release. Un « dégagé » plus
+-- tardif, jamais un faux.
+M.defaults={length=4.7,laneMax=4.2,laneMin=1.3,enter=0,leave=0.8,confirm=0.25,release=0.6,stillEvery=3.5,stillMax=2,minKmh=40,
+ latHold=0.3,daylight=2.5,releaseNear=1.5}
 function M.new()
  return {left=false,right=false,leftCar=-1,rightCar=-1,stillLeft=0,stillRight=0,
   stillAtL=0,stillAtR=0,list={},count=0,candL=nil,candR=nil,freeL=nil,freeR=nil}
@@ -26,6 +31,7 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
  local sx,sz=lz,-lx
  if cfg.flip then sx,sz=-sx,-sz end
  local overlapL,overlapR=false,false
+ local nearL,nearR=false,false
  local bestL,bestR=nil,nil
  local idL,idR=-1,-1
  local n=0
@@ -41,14 +47,17 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
     local item=p.list[n]; if not item then item={}; p.list[n]=item end
     item.index=i; item.long=long; item.lat=lat
     local alat=math.abs(lat)
-    if alat>=cfg.laneMin and alat<=cfg.laneMax then
+    local side=lat>0 and 'L' or 'R'
+    local held=side=='L' and p.left or side=='R' and p.right
+    local widen=held and (cfg.latHold or 0) or 0
+    if alat>=cfg.laneMin-widen and alat<=cfg.laneMax+widen then
      -- Recouvrement longitudinal (avec marge d'entrée, plus large pour garder une voiture déjà annoncée).
-     local side=lat>0 and 'L' or 'R'
-     local held=side=='L' and p.left or side=='R' and p.right
      local margin=held and cfg.leave or cfg.enter
      if math.abs(long)<cfg.length+margin then
       if side=='L' then overlapL=true; if not bestL or alat<bestL then bestL=alat; idL=i end
       else overlapR=true; if not bestR or alat<bestR then bestR=alat; idR=i end end
+     elseif held and math.abs(long)<cfg.length+(cfg.daylight or 0) then
+      if side=='L' then nearL=true else nearR=true end
      end
     end
    end
@@ -69,7 +78,7 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
   elseif idL>=0 then p.leftCar=idL end
  else
   p.candL=nil
-  if wasL then p.freeL=p.freeL or now; if now-p.freeL>=release then p.left=false; p.freeL=nil; p.leftCar=-1 end end
+  if wasL then p.freeL=p.freeL or now; if now-p.freeL>=(nearL and cfg.releaseNear or release) then p.left=false; p.freeL=nil; p.leftCar=-1 end end
  end
  if overlapR then
   p.freeR=nil
@@ -77,7 +86,7 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
   elseif idR>=0 then p.rightCar=idR end
  else
   p.candR=nil
-  if wasR then p.freeR=p.freeR or now; if now-p.freeR>=release then p.right=false; p.freeR=nil; p.rightCar=-1 end end
+  if wasR then p.freeR=p.freeR or now; if now-p.freeR>=(nearR and cfg.releaseNear or release) then p.right=false; p.freeR=nil; p.rightCar=-1 end end
  end
  local newL=p.left and not wasL; local newR=p.right and not wasR
  -- Trois de front seulement si l'autre côté est vraiment recouvert (pas pendant son relâchement).

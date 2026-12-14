@@ -176,7 +176,9 @@ local function stranded(em,ctx,me,dt)
     em.freeFor=0
     -- Guidage borné : au-delà, l'épisode continue en silence (un « attends » en cours garde son « vas-y »).
     if not em.waiting and em.waits<M.STOP.waits and em.guideFor<M.STOP.guide then
-     em.waiting=true; em.waits=em.waits+1; spotter(ctx,'stranded',1,{'waitTraffic'},{ttl=3,tone='urgent',cooldown=4})
+     -- Audit du 14/12/2026 : sans délai de clé (celui-ci comptait depuis le « vas-y », même clé : une 2e voiture arrivée
+     -- moins de 4 s après était passée sous silence) ; « attends » compté seulement s'il est entré dans la file.
+     if spotter(ctx,'stranded',1,{'waitTraffic'},{ttl=3,tone='urgent'}) then em.waiting=true; em.waits=em.waits+1 end
     end
    elseif em.waiting then
     em.freeFor=em.freeFor+dt

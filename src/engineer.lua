@@ -158,7 +158,10 @@ local function pace(e,ctx,lapDone)
  -- Delta sur le temps cible du modèle (tour précédent) ; pas la ligne où la position est dite (une transmission).
  -- Seulement sur un tour normal (1.3.1) : jamais un tour invalide, passé par les stands, neutralisé ou de sortie
  -- (« plus 4,9 secondes » après un tête-à-queue).
- if cfg.pace and not due and t.targetPrev and last>0 and me.laps%cfg.paceEvery==0 and M.normalLap(t,me) then
+ -- Audit du 14/12/2026 : consigne d'économie de carburant en cours (lift and coast) : ni écart au temps cible (le
+ -- tour est plus lent exprès), ni « pousse », ni comparaison de rythme ; la défense et la position restent dites.
+ local saving=e.fuelSign==-1
+ if cfg.pace and not due and not saving and t.targetPrev and last>0 and me.laps%cfg.paceEvery==0 and M.normalLap(t,me) then
   local delta=last-t.targetPrev
   if math.abs(delta)>=0.3 and math.abs(delta)<5 then
    say(ctx,'target',5,{'targetDelta',delta>0 and 'plus' or 'minus',{n=math.abs(delta),dec=1,unit='s'}},{ttl=15})
@@ -197,7 +200,8 @@ local function pace(e,ctx,lapDone)
   -- hors de portée : situation nouvelle).
   if ahead~=e.attackCar or not ga or ga>=GAP.chase then e.attackState=nil; e.attackCar=ahead end
   local hybrid=F.me.kers or F.me.p2p>0 or F.me.drsPresent
-  if ga and ga<GAP.attack then
+  if saving then e.attackState=nil
+  elseif ga and ga<GAP.attack then
    -- Déjà dit par le spotter (« tu es dans la seconde », 1.3.0) : l'attaque n'est pas redite à la ligne.
    if e.attackState~='close' then
     e.attackState='close'
@@ -227,7 +231,7 @@ local function pace(e,ctx,lapDone)
   local left=Position.lapsLeft(F,me,plan,e.strategist)
   local gain=mine and pa and pa-mine or 0
   local advice=nil
-  if ga and (ga<GAP.attack or ga<GAP.chase and gain>PACE.reach and (not left or ga/gain<=left)) then advice='posReach'
+  if ga and not saving and (ga<GAP.attack or ga<GAP.chase and gain>PACE.reach and (not left or ga/gain<=left)) then advice='posReach'
   elseif (e.hotSaid or e.wearSaid) and not e.posTyresSaid and (not gb or gb>GAP.tyres) then advice='posTyres' end
   if positionCall(e,ctx,me,4,advice and {advice} or nil,gained) and advice=='posTyres' then e.posTyresSaid=true end
  end

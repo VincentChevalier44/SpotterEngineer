@@ -266,10 +266,10 @@ function M.bridgeOpen()
  return nil,nil,tostring(a)
 end
 -- Clips présents : ensemble des chemins relatifs « FR/01_vert.wav », « FR/num/07.wav », « FR/pos/07.wav » (langues et
--- sous-dossiers du catalogue), et nombre de clips du catalogue trouvés.
-function M.voiceFiles(root)
+-- sous-dossiers du catalogue), et nombre de clips du catalogue trouvés. langs : langues lues (toutes sans elle).
+function M.voiceFiles(root,langs)
  local set,count={},0
- for _,lang in ipairs(Catalog.languages) do
+ for _,lang in ipairs(langs or Catalog.languages) do
   for _,sub in ipairs(Catalog.subfolders) do
    pcall(io.scanDir,root..'/'..lang..'/'..sub,'*',function(name,attr)
     if name and not (attr and attr.isDirectory) and (name:lower():match('%.wav$') or name:lower():match('%.mp3$') or name:lower():match('%.ogg$')) then

@@ -156,8 +156,12 @@ end
 -- Ordre de la file : la plus urgente ; à égalité, une annonce nouvelle avant une reprise après une coupure (sinon la
 -- reprise, plus ancienne, repartait dans l'image même devant le côte à côte qui venait de la couper, coupée de nouveau
 -- puis abandonnée : « Box, box, ce tour-ci » jamais entendu) ; puis la plus ancienne.
+-- Audit du 14/12/2026 : en priorité 2, le spotter (jaune, voiture qui arrive, dégagé, contact) passe avant l'ingénieur
+-- (box, dégâts) et le coupe : une sécurité n'attend jamais la fin d'un « box » (redit ensuite).
+local function spotterFirst(q,other) return q.prio==2 and other.prio==2 and q.role=='spotter' and other.role=='engineer' end
 local function before(q,best)
  if q.prio~=best.prio then return q.prio<best.prio end
+ if spotterFirst(q,best) then return true elseif spotterFirst(best,q) then return false end
  if (not q.replay)~=(not best.replay) then return not q.replay end
  return q.at<best.at
 end
@@ -225,12 +229,12 @@ function M.step(v,now)
  if dt>0 then v.steady=(v.steady or 0)+math.min(dt,0.25) end
  v.clock=now
  if v.current then
-  -- Coupure par une annonce plus urgente : priorité 1 sur 2 et plus, priorité 2 sur 3 et plus.
+  -- Coupure par une annonce plus urgente : priorité 1 sur 2 et plus, priorité 2 sur 3 et plus (et spotter sur ingénieur).
   local urgent=false
   local cur=v.current.prio
   -- Une annonce d'un instant de priorité 1 (côte à côte) coupe aussi une annonce de priorité 1 qui n'en est pas une.
   local instant=cur==1 and not v.current.once
-  for i=1,#v.queue do local q=v.queue[i]; if q.prio<=2 and q.prio<cur or instant and q.prio==1 and q.once then urgent=true end end
+  for i=1,#v.queue do local q=v.queue[i]; if q.prio<=2 and q.prio<cur or instant and q.prio==1 and q.once or spotterFirst(q,v.current) then urgent=true end end
   local busy=v.handle and v.port.playing(v.handle)
   -- Garde-fou : un clip ne dure jamais plus de 8 s (poignée qui ne dit jamais avoir fini).
   if busy and now-v.clipAt>8 then busy=false end

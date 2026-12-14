@@ -9,6 +9,14 @@
 -- chacun protégé. Contrat figé dès la 1.1.0 (lu par toutes les versions à venir, voir src/update.lua) :
 -- Update.recover(port), Remote.new(onRelease), port.ready, port.work, port.restart, port.log, port.bootOk,
 -- Update.recoverText.
+-- Temps de chargement par étape (audit du 14/12/2026 : 358 ms synchrones mesurés par CSP, sans détail), écrit au journal
+-- une fois l'app chargée. os.clock d'abord (os.preciseClock de CSP peut ne pas avancer pendant une image, src/remote.lua).
+local bootTime={clock=(os and type(os.clock)=='function') and os.clock or function() return 0 end,parts={}}
+bootTime.t0=bootTime.clock(); bootTime.last=bootTime.t0
+function bootTime.mark(name)
+ local now=bootTime.clock()
+ bootTime.parts[#bootTime.parts+1]=string.format('%s %.0f',name,(now-bootTime.last)*1000); bootTime.last=now
+end
 local okUpdate,Update=pcall(require,'src/update')
 local okRemote,Remote=pcall(require,'src/remote')
 local onRelease
@@ -54,6 +62,7 @@ if recovered and recovered.restart then
  function script.SPE__HUD() end
  return
 end
+bootTime.mark('reprise')
 local Port=require('src/port')
 local Config=require('src/config')
 local Link=require('src/link')
@@ -78,6 +87,7 @@ local Editor=require('src/editor')
 local Lang=require('src/lang')
 local W=require('src/kit')
 local Catalog=require('src/catalog')
+bootTime.mark('modules')
 
 local appDir=Port.appDir():gsub('\\','/')
 local stored=Port.loadSettings()
@@ -98,6 +108,7 @@ local packs=Packs.new()
 pcall(function()
  Packs.loadInstalled(packs,packPort,function(code,pack) return Lang.install(code,pack) and Catalog.install(code,pack) end)
 end)
+bootTime.mark('réglages et packs')
 if stored.language==nil then
  local ok,old=pcall(function() return io.dirExists(appDir..'/vox/FR') end)
  if ok and old then cfg.language='FR' end
@@ -116,8 +127,14 @@ local F=Port.newFrame()
 local installed,hasBridge,release=Port.detect()
 local link=Link.new(installed,hasBridge,release)
 local hello,data,bridgeWhy=Port.bridgeOpen()
+bootTime.mark('AdvancedIA')
 local voice=Voice.new({play=Port.play,playing=Port.playing,stop=Port.stop,prepare=Port.prepare,start=Port.start})
-local files,present=Port.voiceFiles(appDir..'/vox')
+-- Clips de l'anglais et de la langue de la radio seulement (audit du 14/12/2026 : 8 dossiers lus par langue installée,
+-- à chaque lancement) ; relus au changement de langue (apply) et après la copie d'un pack (packsChanged).
+local function voiceLangs(lang) if lang and lang~='EN' then return {'EN',lang} end return {'EN'} end
+local filesLang=cfg.language
+local files,present=Port.voiceFiles(appDir..'/vox',voiceLangs(filesLang))
+bootTime.mark('voix')
 -- Clips de la langue de la radio présents et attendus (accueil, diagnostic).
 local function voiceCount(lang)
  local n=0
@@ -130,6 +147,8 @@ pcall(function() if io.fileExists(chirpPath) then chirp=chirpPath end end)
 -- Juste avant la copie des fichiers d'une mise à jour (src/update.lua) : radio arrêtée, clips préchargés libérés.
 updatePort.beforeCopy=function() Voice.stop(voice); Port.release() end
 local sayer=Say.new(voice,files,appDir..'/vox',cfg.language)
+-- Radio en anglais le temps de la copie du pack de sa langue (audit du 14/12/2026, voir packsChanged).
+local packEnglish=false
 local timing=Timing.new()
 local spotter=Spotter.new()
 local engineer=Engineer.new()
@@ -163,7 +182,7 @@ voice.onEvent=function(kind,item,again)
  elseif kind=='evicted' then jlog('radio chassée de la file pleine : '..tostring(item.key))
  elseif kind=='repeat' then jlog('radio non redite (déjà entendue) : '..tostring(item.key)) end
 end
-local app={cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),whkLogo=Port.appFile('whk_logo.png'),openURL=Port.openURL,
+local app={cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,emergency=emergency,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),whkLogo=Port.appFile('whk_logo.png'),openURL=Port.openURL,
  oldFolder=Port.oldFolderInstalled(),has={setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest()),ailinestudio=Markers.installed(Port.aiLineStudioManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount({'EN'}),packs=packs,packPort=packPort,now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}
 -- Horloge de la radio (app.radioNow, ctx.real, Voice.step) : le temps réel sans les pauses du jeu. En pause, les délais
 -- de la radio (validité, délai par clé, rythme, redite) ne s'écoulent pas ; la phrase en cours finit, et l'essai de la
@@ -193,8 +212,10 @@ local function apply()
  voice.spotterOn=cfg.spotterOn; voice.engineerOn=cfg.engineerOn
  voice.spotterVolume=cfg.spotterVolume; voice.engineerVolume=cfg.engineerVolume
  voice.muted=not cfg.enabled or app.radioMuted==true
- if sayer.lang~=cfg.language then Voice.purge(voice,anyCall) end
- Say.setLanguage(sayer,cfg.language)
+ local lang=packEnglish and 'EN' or cfg.language
+ if lang~='EN' and lang~=filesLang then filesLang=lang; files=Port.voiceFiles(appDir..'/vox',voiceLangs(lang)); sayer.files=files end
+ if sayer.lang~=lang and not packEnglish then Voice.purge(voice,anyCall) end
+ Say.setLanguage(sayer,lang)
  present,app.voiceTotal=voiceCount(sayer.lang); app.voicePresent=present
  sayer.chirp=cfg.chirp and chirp or nil
  -- Clips de sécurité de la langue préchargés (radio instantanée, src/port.lua) : au lancement et au changement de
@@ -217,6 +238,7 @@ local function apply()
  Lang.set(cfg.language)
 end
 apply()
+bootTime.mark('fenêtres et réglages')
 jlog(string.format('=== SpotterEngineer %s : %s ===',app.version,journalContinued and "rechargement de l'app" or 'lancement'))
 jlog(string.format('réglages : langue %s, app %s, volume %d %%, voiture pendant la radio %s, spotter %s, ingénieur %s, stratégie %s, direction de course %s, côte à côte %s',
  tostring(cfg.language),cfg.enabled and 'active' or 'coupée',math.floor((cfg.volume or 0)*100+0.5),cfg.duck and math.floor((cfg.duckLevel or 1)*100+0.5)..' %' or 'non baissée',
@@ -261,6 +283,8 @@ if updatePort.ready then
  if not ok then errors.count=errors.count+1; errors.last=tostring(err):sub(1,200); pcall(ac.log,'SpotterEngineer: '..errors.last); jlog('ERREUR : '..errors.last) end
 end
 updateLog()
+bootTime.mark('mise à jour')
+jlog(string.format('chargement : %.0f ms (%s)',(bootTime.last-bootTime.t0)*1000,table.concat(bootTime.parts,', ')))
 local updateStart=Port.clock()
 local updateAsked,booted,bootFrames,bootDraws,tidying=false,false,0,0,false
 local statusText=nil
@@ -282,11 +306,19 @@ end
 local function packCopying() local job=packs.job; return job~=nil and (job.phase=='placing' or job.phase=='removing') end
 -- Copie finale de l'app commencée (jusqu'au redémarrage) : aucune copie de pack ne commence.
 local UPDATE_COPYING={saving=true,placing=true,restoring=true,restarting=true,broken=true}
+-- Arrêt qui permet une copie (src/update.lua, Update.stopped). Audit du 14/12/2026 : jamais pendant un arrêt en piste
+-- suivi par le spotter (tête-à-queue, contresens, voiture arrêtée : « attends », « vas-y ») ; la grille, le stand et le
+-- bord de piste après l'épisode restent des arrêts.
+local function stoppedNow()
+ local me=F.cars and F.cars[F.player]
+ local s=Update.stopped(F,me)
+ if s=='still' and emergency.stranded then return false end
+ return s
+end
 local function updateTick()
  if not updatePort.ready then return end
  local now=Port.clock()
- local me=F.cars and F.cars[F.player]
- app.updateStopped=Update.stopped(F,me)
+ app.updateStopped=stoppedNow()
  if packCopying() then return end
  Update.tick(updater,updatePort,app.updateStopped,now)
  if not updateAsked and cfg.updateCheck and now-updateStart>=UPDATE_DELAY and updater.phase=='idle' then
@@ -309,22 +341,38 @@ end
 -- de partout, copie ou retrait à l'arrêt ; pack copié relu tout de suite (textes, annonces, clips), sans redémarrage.
 local packsAsked=false
 local packEvents={}
+-- Audit du 14/12/2026 : copie ou retrait du pack de la langue que parle la radio (mise à jour de son pack) : la radio
+-- parle anglais le temps de la copie (packEnglish) ; ses clips sont relâchés une fois, au début, au lieu d'arrêter la
+-- radio à chaque tranche (jusqu'à plusieurs secondes sans spotter). Pack d'une langue qui ne parle pas encore
+-- (installation : la radio parle anglais) : rien n'est arrêté.
+local function packVoiceBack()
+ if not packEnglish then return end
+ packEnglish=false
+ Say.setLanguage(sayer,cfg.language)
+ warmLang=nil
+end
 local function packsChanged()
- files=Port.voiceFiles(appDir..'/vox'); sayer.files=files
+ packVoiceBack()
+ filesLang=cfg.language; files=Port.voiceFiles(appDir..'/vox',voiceLangs(filesLang)); sayer.files=files
  warmLang=nil
  Port.release()
  apply()
 end
-packPort.beforeCopy=function() Voice.stop(voice); Port.release() end
--- Copie ou retrait par tranches (Beta 2.3.1) : la radio peut reparler entre deux tranches ; seule la langue en usage a
--- des clips ouverts, relâchés avant chaque tranche (sinon une mise à jour de son pack trouverait ses clips ouverts).
-packPort.beforeSlice=function(code) if code==cfg.language then Voice.stop(voice); Port.release() end end
+packPort.beforeCopy=function()
+ local job=packs.job
+ if job and job.code==sayer.lang and sayer.lang~='EN' then
+  Voice.stop(voice); Port.release()
+  packEnglish=true; Say.setLanguage(sayer,'EN')
+ end
+end
+-- Copie ou retrait par tranches (Beta 2.3.1) : filet de sécurité, clips de la langue de la radio relâchés avant chaque
+-- tranche (la radio parle anglais pendant la copie : jamais le cas en temps normal).
+packPort.beforeSlice=function(code) if code==sayer.lang then Voice.stop(voice); Port.release() end end
 -- Port lu dans app.packPort à chaque appel (remplacé par un faux port dans les tests d'intégration).
 local function packTick()
  local now=Port.clock()
  local port=app.packPort
- local me=F.cars and F.cars[F.player]
- local stopped=Update.stopped and Update.stopped(F,me) or false
+ local stopped=Update.stopped and stoppedNow() or false
  if updater and UPDATE_COPYING[updater.phase] then stopped=false end
  local ev,code,pack=Packs.tick(packs,port,stopped,now)
  if ev=='installed' then
@@ -342,6 +390,8 @@ local function packTick()
   packsChanged()
  end
  local job=packs.job
+ -- Copie finie sans « installed » ni « removed » (échec, annulation) : la radio reprend sa langue.
+ if packEnglish and not packCopying() then packVoiceBack(); apply() end
  if job and job.phase=='failed' and not packEvents[job] then
   packEvents[job]=true
   jlog(string.format('langue %s : échec du pack (%s%s)',job.code,tostring(job.error),job.detail and ', '..tostring(job.detail) or ''))
