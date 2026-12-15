@@ -473,6 +473,45 @@ function T.radio_unchanged_when_watching_another_car()
  for k=1,math.max(#own,#other) do if own[k]~=other[k] then same=false; check(false,'call '..k..' differs: '..tostring(own[k])..' / '..tostring(other[k])); break end end
  check(same,'same radio, call for call')
 end
+-- Stratégie d'une IA (Beta 2.3.2, demande du pilote du 15/12/2026 : « 0 arrêt prévu » en course F1 avec un arrêt
+-- obligatoire) : clé ACAdvancedIA.Bridge.Plan.v1 lue pour la voiture regardée ; prochain arrêt (obligatoire compris),
+-- fenêtre, gommes, usure. Sans la clé : jamais « 0 prévu » quand une règle impose un arrêt.
+function T.ai_strategy_from_the_plan_key()
+ race(true,30,false)
+ local app=SPE_TEST.app
+ app.set('strategyShow',true)
+ local Overlays=require('src/overlays')
+ local function hud() H.clock=H.clock+1/30; script.update(1/30); H.texts={}; H.windowIds={}; script.SPE__HUD() end
+ H.sim.focusedCar=2
+ local plan=require('src/port').planOpen()
+ local ok,err=pcall(function()
+ plan.planVersion=1; plan.mandatoryStops=1; plan.totalLaps=20
+ local pc=plan.cars[2]
+ pc.valid=true; pc.windowStops=0; pc.mandatoryOwed=1; pc.mandatoryLap=9; pc.windowFromLap=5; pc.windowToLap=17
+ pc.stopLap=9; pc.totalStops=1; pc.compound='C4'; pc.nextCompound='C3'
+ pc.wear=34; pc.wearRate=3.4; pc.wearLimit=60; pc.risk=47; pc.stintLaps=9
+ hud()
+ check(texted('PROCHAIN') and texted('^T9$') and texted('OBLIGATOIRE'),'next stop: lap 9, the mandatory one')
+ check(texted('1 dû · T9'),'mandatory stop due, its lap')
+ check(texted('C4 → C3') and texted('USURE') and texted('34 %% · 3,4 %%/tour') and texted('arrêt à 60 %%'),'tyres, wear and threshold')
+ check(texted('RISQUE') and texted('47 %%'),'risk')
+ check(texted('1 fait%(s%) · 0 prévu') or texted('0 fait%(s%) · 1 prévu'),'stops made and to come')
+ check(Overlays.otherMismatch==0,'AI strategy panel height matches its content: '..tostring(Overlays.otherMismatch))
+ pc.mandatoryOwed=0; pc.stopLap=-1; pc.totalStops=1; hud()
+ check(texted('fait') and texted('Aucun arrêt prévu'),'mandatory stop done, no more stop')
+ check(Overlays.otherMismatch==0,'height after the stop: '..tostring(Overlays.otherMismatch))
+ app.link.cars[2].called=true; app.link.cars[2].lastReason=5; pc.wear=-1; hud()
+ check(Overlays.otherMismatch==0,'height with the call banner, a penalty and no wear: '..tostring(Overlays.otherMismatch))
+ app.link.cars[2].called=false; app.link.cars[2].lastReason=0
+ -- AdvancedIA sans la clé (planVersion 0) : volet du pont seul, jamais « 0 prévu » sous une règle d'arrêt.
+ plan.planVersion=0; app.link.d.mandatoryStops=1; app.link.cars[2].plannedStops=0; hud()
+ check(not texted('USURE') and texted('PLAN ADVANCEDIA'),'no plan key: bridge panel')
+ check(not texted('0 prévu'),'no plan key, mandatory rule: never 0 planned')
+ end)
+ -- Toujours défait (un échec ne laisse ni la caméra ni la clé aux tests suivants).
+ H.sim.focusedCar=nil; plan.planVersion=0
+ if not ok then error(err,0) end
+end
 -- Overlays Ingénieur et Stratégie de la voiture suivie par la caméra (Beta 2.0.0, comme SuperHUD) : nom et étiquette
 -- CAMÉRA, données partielles sans physique, plan publié par AdvancedIA pour elle ; réglage propre au bureau.
 function T.overlays_follow_the_camera_car()

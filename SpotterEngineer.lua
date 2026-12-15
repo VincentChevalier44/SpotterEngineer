@@ -127,6 +127,7 @@ local F=Port.newFrame()
 local installed,hasBridge,release=Port.detect()
 local link=Link.new(installed,hasBridge,release)
 local hello,data,bridgeWhy=Port.bridgeOpen()
+local planData=Port.planOpen()
 bootTime.mark('AdvancedIA')
 local voice=Voice.new({play=Port.play,playing=Port.playing,stop=Port.stop,prepare=Port.prepare,start=Port.start})
 -- Clips de l'anglais et de la langue de la radio seulement (audit du 14/12/2026 : 8 dossiers lus par langue installée,
@@ -664,7 +665,7 @@ local function step(dt)
  protected(Focus.step,app.focus,F,cfg.followCamera)
  -- Liaison en erreur : comptée comme absente pour cette image (rien ne lit des champs à moitié écrits) ; le reste de
  -- l'image tourne (radio arrêtée après LINK_GRACE s, comme une liaison perdue).
- local okLink,linkChanged=protected(Link.step,link,hello,data,real)
+ local okLink,linkChanged=protected(Link.step,link,hello,data,real,planData)
  if not okLink then
   linkChanged=link.state~='waiting' or link.reason~='error'
   link.state='waiting'; link.reason='error'; link.d=nil; link.cars=nil

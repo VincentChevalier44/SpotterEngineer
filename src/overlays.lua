@@ -18,6 +18,7 @@ local SuperHUD=require('src/superhud')
 local Focus=require('src/focus')
 local Layout=require('src/bridge_layout')
 local Link=require('src/link')
+local Plan=require('src/plan_layout')
 local M={}
 M.design={spotter=340,engineer=340,strategy=380}
 M.handle=18
@@ -386,10 +387,137 @@ local function otherHeight(t0,lc)
  if (Layout.failures[lc.failure or 0] or '')~='' then y=y+20 end
  return y+8
 end
+-- Frise de la course (votre plan) : tours faits, fenêtre, tour d'arrêt prévu, tour en cours, arrivée.
+-- Abscisse du début du tour n sur la frise (fonction de module : aucune fermeture créée à chaque image).
+local function at(n,x0,w,total) return x0+w*U.clamp((n-1)/total,0,1) end
+local function timeline(c,ov,f,y,plan,stopLap,lap)
+ local total=math.max(1,plan.total or 1)
+ local x0,w=12,f.w-24
+ W.rect(x0,y,w,8,c.block)
+ W.rect(x0,y,at(plan.done+1,x0,w,total)-x0,8,c.rule)
+ if plan.window then local wx=at(plan.window[1],x0,w,total); W.rect(wx,y,math.max(2,at(plan.window[2]+1,x0,w,total)-wx),8,c.select) end
+ if stopLap then local sx=at(stopLap,x0,w,total); W.rect(sx-1.5,y-4,3,16,c.cyan) end
+ W.rect(at(lap,x0,w,total)-1,y-2,2,12,c.text)
+ W.text('T1',x0,y+11,9,c.group,'mono')
+ W.right(text('tlEnd','T%d',total),x0+w,y+11,9,c.group,'mono')
+ if stopLap then local lab=text('tlStop','T%d',stopLap); local lw=W.width(lab,9,'mono'); W.text(lab,U.clamp(at(stopLap,x0,w,total)-lw/2,x0+22,x0+w-lw-26),y+11,9,c.cyanText,'mono') end
+end
+-- Stratégie publiée par AdvancedIA pour la voiture regardée (src/plan_layout.lua, Beta 2.3.2) : prochain arrêt (toutes
+-- causes, arrêt obligatoire compris), frise avec la fenêtre de la règle, arrêts, gommes, usure. Hauteur calculée
+-- d'avance avec les mêmes lignes.
+local function planRows(pc,lc)
+ local n=4
+ if (pc.mandatoryOwed or -1)>=0 then n=n+1 end
+ if (pc.wear or -1)>=0 then n=n+1 end
+ if (lc.lastReason or 0)>0 then n=n+1 end
+ if (Layout.failures[lc.failure or 0] or '')~='' then n=n+1 end
+ return n
+end
+local function planHeight(t0,pc,lc,timeline)
+ return t0+2+((lc.called or lc.boxed) and 30 or 0)+30+(timeline and 26 or 0)+20*planRows(pc,lc)+8
+end
+local function planLaps(app,pc,car)
+ local p=app.link and app.link.plan
+ local total=p and p.totalLaps or -1
+ if total<=0 and app.F.laps and app.F.laps>0 then total=app.F.laps end
+ if total<=0 or not car then return nil end
+ return total
+end
+local function aiPlan(app,f,o,sub,lc,pc)
+ local ov=L.t.ov; local c=W.colors(); local mark=L.mark()
+ local t0=top(app,o); local car=sub.car
+ local total=planLaps(app,pc,car)
+ local h=planHeight(t0,pc,lc,total~=nil)
+ frameBox(app,o,f,h,car and car.name or '',ov.aiPlan,ov.camera)
+ local y=t0+2
+ if lc.called or lc.boxed then
+  W.rect(10,y-2,f.w-20,26,c.block)
+  local label=lc.boxed and ov.inPit or ov.called
+  local tw=W.width(label,18,'display'); W.text(label,(f.w-tw)/2,y,18,c.warn,'display')
+  y=y+30
+ end
+ -- Prochain arrêt : tour, tours restants, « obligatoire » s'il sert la règle.
+ local lap=car and car.laps+1 or 0
+ local stop=pc.stopLap or -1
+ if stop>0 then
+  W.text(ov.nextStop,12,y+6,11,c.label,'label')
+  W.text(text('pNext','T%d',stop),86,y-2,24,c.cyan,'display')
+  if (pc.mandatoryOwed or 0)>0 and stop==pc.mandatoryLap then W.text(ov.mandTag,150,y+6,10,c.warn,'label') end
+  local laps=car and stop-lap or nil
+  if laps and laps>=0 then W.right(text('pIn',ov.inLaps,laps),f.w-14,y+5,11,c.muted,'mono') end
+ else W.text(ov.noStopAI,12,y+2,16,c.ok,'cond') end
+ y=y+30
+ if total then
+  local from,to=pc.windowFromLap or -1,pc.windowToLap or -1
+  timeline(c,ov,f,y,{total=total,done=car.laps,window=from>0 and to>=from and {from,to} or nil},stop>0 and stop or nil,lap)
+  y=y+26
+ end
+ -- Arrêts faits et prévus jusqu'à l'arrivée (obligatoire compris) ; cause et limite du prochain.
+ W.text(ov.stops,12,y+2,10,c.label,'label')
+ local made=math.max(0,lc.stops or 0)
+ if (pc.totalStops or -1)>=0 then W.text(text('pStops',ov.stopsFmt,made,math.max(0,pc.totalStops-made)),110,y,13,c.text,'mono')
+ else W.text(text('pStops1',ov.stopsMade,made),110,y,13,c.text,'mono') end
+ y=y+20
+ if (pc.mandatoryOwed or -1)>=0 then
+  W.text(ov.mandatory,12,y+2,10,c.label,'label')
+  if pc.mandatoryOwed==0 then W.text(ov.mandDone,110,y,12,c.ok,'cond')
+  elseif (pc.mandatoryLap or -1)>0 then W.text(text('pMand',ov.mandLap,pc.mandatoryOwed,pc.mandatoryLap),110,y,12,c.warn,'mono')
+  else W.text(text('pMand1',ov.mandOwed,pc.mandatoryOwed),110,y,12,c.warn,'mono') end
+  y=y+20
+ end
+ local cause=Layout.causes[lc.stopCause or 0] or ''
+ W.text(ov.cause,12,y+2,10,c.label,'label')
+ W.text(cause~='' and (ov.causes[cause] or cause) or ov.none,110,y,12,cause~='' and c.text or c.group,'cond')
+ local limit=Layout.limits[lc.stopLimit or 0] or ''
+ if limit~='' then W.text(ov.limit,200,y+2,10,c.label,'label'); W.right(ov.limits[limit] or limit,f.w-14,y,12,c.warn,'cond') end
+ y=y+20
+ -- Gommes : montée, puis prévue au prochain arrêt ; relais (tours faits sur tours prévus, ou durée).
+ W.text(ov.tyres,12,y+2,10,c.label,'label')
+ local cur=pc.compound or ''
+ local nxt=pc.nextCompound or ''
+ local tyres=cur~='' and (nxt~='' and stop>0 and text('pTyres','%s → %s',cur,nxt) or cur) or ov.none
+ W.text(tyres,110,y,12,cur~='' and c.cyanText or c.group,'mono')
+ if (pc.stintLaps or -1)>0 then W.right(text('pStint',ov.stintPlan,sub.stint,pc.stintLaps),f.w-14,y+1,11,c.muted,'mono')
+ else W.right(text('pStint1',ov.ageShort,sub.stint),f.w-14,y+1,11,c.muted,'mono') end
+ y=y+20
+ if (pc.wear or -1)>=0 then
+  W.text(ov.wear,12,y+2,10,c.label,'label')
+  local lim=pc.wearLimit or -1
+  local col=lim>0 and pc.wear>=lim and c.danger or lim>0 and pc.wear>=lim*0.8 and c.warn or c.text
+  if (pc.wearRate or -1)>=0 then W.text(text('pWear',ov.wearFmt,num('pWearN',pc.wear,0,mark),num('pWearR',pc.wearRate,1,mark)),110,y,12,col,'mono')
+  else W.text(text('pWear1','%s %%',num('pWearN',pc.wear,0,mark)),110,y,12,col,'mono') end
+  if lim>0 then W.right(text('pLim',ov.wearAt,num('pLimN',lim,0,mark)),f.w-14,y+1,11,c.muted,'mono') end
+  y=y+20
+ end
+ -- Risque (part des courses où le plan d'AdvancedIA craint de ne pas tenir) et durée du relais.
+ W.text(ov.risk,12,y+2,10,c.label,'label')
+ if (pc.risk or -1)>=0 then W.text(text('pRisk','%s %%',num('pRiskN',pc.risk,0,mark)),110,y,12,pc.risk>=50 and c.warn or c.text,'mono')
+ else W.text(ov.none,110,y,12,c.group,'mono') end
+ local sf=lc.stintFor or -1
+ if sf>=0 then W.right(text('pFor','%d:%02d',math.floor(sf/60),math.floor(sf%60)),f.w-14,y+1,11,c.muted,'mono') end
+ y=y+20
+ local rc=lc.lastReason or 0
+ if rc>0 then
+  local key=Layout.reasons and Layout.reasons[rc] or nil
+  W.text(ov.sanction,12,y+2,10,c.label,'label')
+  W.text(key and ov.reasons2[key] or ov.reasonOther,110,y,12,c.warn,'cond')
+  y=y+20
+ end
+ local failure=Layout.failures[lc.failure or 0] or ''
+ if failure~='' then
+  W.text(ov.failure,12,y+2,10,c.label,'label')
+  W.text(ov.failures[failure] or failure,110,y,12,lc.critical and c.danger or c.warn,'cond')
+  y=y+20
+ end
+ M.otherMismatch=y+8-h
+ return h
+end
 local function otherStrategy(app,f,o,sub)
  local ov=L.t.ov; local c=W.colors()
  local t0=top(app,o); local car=sub.car
  local lc=Link.car(app.link,sub.index)
+ local pc=lc and not lc.retired and Link.plan(app.link,sub.index)
+ if pc then return aiPlan(app,f,o,sub,lc,pc) end
  local h=otherHeight(t0,lc)
  frameBox(app,o,f,h,car and car.name or '',ov.aiPlan,ov.camera)
  local y=t0+2
@@ -408,7 +536,10 @@ local function otherStrategy(app,f,o,sub)
  end
  W.text(ov.stops,12,y+2,10,c.label,'label')
  -- -1 publié pour une valeur inconnue : jamais affiché.
- if (lc.plannedStops or -1)>=0 then W.text(text('oStops',ov.stopsFmt,math.max(0,lc.stops or 0),lc.plannedStops),110,y,13,c.text,'mono')
+ -- Sans la stratégie complète (AdvancedIA d'avant la 2.1.0) : arrêt obligatoire de la règle absent du plan publié ;
+ -- jamais « 0 prévu » quand une règle impose un arrêt.
+ local ruled=app.link.d and (app.link.d.mandatoryStops or 0)>0
+ if (lc.plannedStops or -1)>=0 and not (ruled and lc.plannedStops==0) then W.text(text('oStops',ov.stopsFmt,math.max(0,lc.stops or 0),lc.plannedStops),110,y,13,c.text,'mono')
  else W.text(text('oStops1',ov.stopsMade,math.max(0,lc.stops or 0)),110,y,13,c.text,'mono') end
  y=y+20
  W.text(ov.nextStop,12,y+2,10,c.label,'label')
@@ -446,21 +577,6 @@ local function otherStrategy(app,f,o,sub)
  -- Garde-fou des tests : écart entre le contenu dessiné et la hauteur calculée d'avance (0 attendu).
  M.otherMismatch=y+8-h
  return h
-end
--- Frise de la course (votre plan) : tours faits, fenêtre, tour d'arrêt prévu, tour en cours, arrivée.
--- Abscisse du début du tour n sur la frise (fonction de module : aucune fermeture créée à chaque image).
-local function at(n,x0,w,total) return x0+w*U.clamp((n-1)/total,0,1) end
-local function timeline(c,ov,f,y,plan,stopLap,lap)
- local total=math.max(1,plan.total or 1)
- local x0,w=12,f.w-24
- W.rect(x0,y,w,8,c.block)
- W.rect(x0,y,at(plan.done+1,x0,w,total)-x0,8,c.rule)
- if plan.window then local wx=at(plan.window[1],x0,w,total); W.rect(wx,y,math.max(2,at(plan.window[2]+1,x0,w,total)-wx),8,c.select) end
- if stopLap then local sx=at(stopLap,x0,w,total); W.rect(sx-1.5,y-4,3,16,c.cyan) end
- W.rect(at(lap,x0,w,total)-1,y-2,2,12,c.text)
- W.text('T1',x0,y+11,9,c.group,'mono')
- W.right(text('tlEnd','T%d',total),x0+w,y+11,9,c.group,'mono')
- if stopLap then local lab=text('tlStop','T%d',stopLap); local lw=W.width(lab,9,'mono'); W.text(lab,U.clamp(at(stopLap,x0,w,total)-lw/2,x0+22,x0+w-lw-26),y+11,9,c.cyanText,'mono') end
 end
 -- Tours d'arrêt montrés par le graphique des coûts (n : tours après le dernier fait) : au plus 24 autour de l'optimum
 -- n0, puis réduits aux tours dont le coût est connu (un tour impossible n'a pas de coût : sa case vide passerait pour

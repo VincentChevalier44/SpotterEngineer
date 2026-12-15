@@ -10,6 +10,11 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 - German in capitals in the interface: Ä Ö Ü, and ß shown as SS (the fonts have no capital ß).
 - The language choice in the header keeps the same width with five languages or more: the buttons get a little narrower, so the update buttons next to them keep their room.
 
+### Strategy of the watched AI
+
+- Strategy overlay on an AI (camera): its real pit strategy, as AdvancedIA Beta 2.1.0 plans it. Next stop, mandatory stop included (no more "0 planned" in a race with a mandatory stop), its lap and whether it is the mandatory one; the race timeline with the rule's window; stops made and to come; mandatory stop due or done; fitted compound and the one planned at the stop; stint laps done out of planned; wear, wear per lap and stop threshold; risk.
+- With an older AdvancedIA, the panel stays as before, but never shows "0 planned" when a rule requires a stop.
+
 ### Spotter safety
 
 - "Clear" is never said once the car is back alongside: a "Car left" or "Car right" now removes a pending "Clear" (and "Coming up") for that side.

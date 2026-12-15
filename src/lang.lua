@@ -120,6 +120,8 @@ local T={
    flat='FLAT SPOT',blown='PUNCTURE',aiPlan='ADVANCEDIA PLAN',noPlan='No AdvancedIA plan for this car',
    stopsFmt='%d made · %d planned',stopsMade='%d made',nextStop='NEXT',inLaps='in %d laps',cause='REASON',limit='LIMIT',stint='STINT',
    stintFmt='%d laps · %d:%02d',failure='FAILURE',called='CALLED TO THE PITS',inPit='IN THE PITS',
+   noStopAI='No stop planned',mandatory='MANDATORY',mandDone='done',mandOwed='%d due',mandLap='%d due · T%d',
+   wear='WEAR',wearFmt='%s %% · %s %%/lap',wearAt='stop at %s %%',risk='RISK',stintPlan='%d / %d laps',mandTag='MANDATORY',
    causes={tyres='tyre wear',fuel='fuel',undercut='undercut',overcut='overcut',weather='weather',failure='failure',cover='cover',neutral='neutralisation'},
    retired='RETIRED',sanction='PENALTY',reasonOther='other',
    reasons2={trackWarning='track limits warning',trackLimits='track limits',cut='corner cut',blueFlags='blue flags ignored',contact='contact',

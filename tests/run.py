@@ -171,12 +171,13 @@ def layout_code(text):
     return out
 
 
-def layout_identical():
-    """src/bridge_layout.lua : code identique dans AdvancedIA et ici (commentaires exclus, absents des versions publiées)."""
-    p = AAI / 'src' / 'bridge_layout.lua'
+def layout_identical(name='bridge_layout.lua'):
+    """src/bridge_layout.lua (et src/plan_layout.lua, stratégie des IA, Beta 2.3.2) : code identique dans AdvancedIA et
+    ici (commentaires exclus, absents des versions publiées)."""
+    p = AAI / 'src' / name
     if not p.exists():
         return False
-    mine = layout_code((APP / 'src' / 'bridge_layout.lua').read_text(encoding='utf-8'))
+    mine = layout_code((APP / 'src' / name).read_text(encoding='utf-8'))
     return mine == layout_code(p.read_text(encoding='utf-8'))
 
 
@@ -208,6 +209,12 @@ def main():
     else:
         failures += 1
         print(f'FAIL bridge_layout differs between {AAI.name} and SpotterEngineer (or missing)')
+    checks += 1
+    if layout_identical('plan_layout.lua'):
+        print(f'PASS plan_layout identical in {AAI.name} and SpotterEngineer')
+    else:
+        failures += 1
+        print(f'FAIL plan_layout differs between {AAI.name} and SpotterEngineer (or missing)')
     checks += 1
     why = shipped_requires()
     if why:

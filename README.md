@@ -430,6 +430,8 @@ The solution is computed again every lap, at every stop and at the start of a ne
 - **Traffic when rejoining**: the position of every car at the moment you would rejoin, computed from their pace and from the AI stops planned by AdvancedIA.
 - **Compounds** (from Beta 2.2.0): every new stint has a length **and** a compound; see [Compounds](#compounds).
 
+**Watched AI** (camera on another car, Beta 2.3.2, with AdvancedIA Beta 2.1.0): the Strategy overlay shows that car's pit strategy as AdvancedIA plans it: next stop (mandatory stop included) and its lap, the race timeline with the rule's window, stops made and to come, mandatory stop due or done, fitted and next compound, stint laps, wear, wear per lap, stop threshold and risk. Never your engineer's plan.
+
 Shown and called:
 
 - **pit window**: the laps whose total cost stays within 2 s (adjustable) of the optimum;

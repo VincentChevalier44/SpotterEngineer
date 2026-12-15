@@ -265,6 +265,17 @@ function M.bridgeOpen()
  if ok then return a,b,nil end
  return nil,nil,tostring(a)
 end
+-- Stratégie des IA (src/plan_layout.lua) : structure facultative, ouverte à part (un échec ne touche pas le pont).
+function M.planOpen()
+ if not callable(ac.connect) or type(ac.StructItem)~='table' then return nil end
+ local ok,a=pcall(function()
+  local P=require('src/plan_layout')
+  local data=struct(P.key,P.fields)
+  data.cars=ac.StructItem.array(ac.StructItem.struct(struct(nil,P.car)),P.maxCars)
+  return ac.connect(data)
+ end)
+ return ok and a or nil
+end
 -- Clips présents : ensemble des chemins relatifs « FR/01_vert.wav », « FR/num/07.wav », « FR/pos/07.wav » (langues et
 -- sous-dossiers du catalogue), et nombre de clips du catalogue trouvés. langs : langues lues (toutes sans elle).
 function M.voiceFiles(root,langs)

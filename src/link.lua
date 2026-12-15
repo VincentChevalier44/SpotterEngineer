@@ -11,16 +11,18 @@
 --   connected  connecté, moteur en marche : le spotter et l'ingénieur travaillent.
 -- Sans AdvancedIA connecté, SpotterEngineer ne dit rien et n'affiche que l'état de la liaison.
 local Layout=require('src/bridge_layout')
+local Plan=require('src/plan_layout')
 local M={}
 -- Battement attendu au moins toutes les M.stale secondes (temps réel) ; au-delà : arrêté.
 M.stale=2.5
 function M.new(installed,hasBridge,release)
  return {state='waiting',reason='',installed=installed==true,hasBridge=hasBridge==true,release=release or '',
-  lastBeat=nil,beatAt=-1,remoteVersion=0,remoteRelease='',d=nil,cars=nil}
+  lastBeat=nil,beatAt=-1,remoteVersion=0,remoteRelease='',d=nil,cars=nil,plan=nil}
 end
 -- hello, data : structures partagées (ou nil si ac.connect a échoué) ; now : horloge réelle (s).
 local function readRelease(h) return h.release end
-function M.step(k,hello,data,now)
+-- plan : stratégie des IA (src/plan_layout.lua), facultative ; gardée seulement si AdvancedIA la publie (sa version).
+function M.step(k,hello,data,now,plan)
  local before=k.state
  local state,reason='waiting',''
  if not k.installed then state='absent'
@@ -54,6 +56,8 @@ function M.step(k,hello,data,now)
  k.state=state; k.reason=reason
  k.d=(state=='connected' or state=='suspended') and data or nil
  k.cars=k.d and data.cars or nil
+ local okPlan,pv=pcall(function() return plan and plan.planVersion end)
+ k.plan=k.d and okPlan and pv==Plan.version and plan or nil
  return state~=before
 end
 function M.connected(k) return k.state=='connected' end
@@ -75,6 +79,14 @@ function M.neutralised(d) return d~=nil and (d.neutral or d.red) or false end
 function M.car(k,index)
  if not k.cars or not index or index<0 or index>=Layout.maxCars then return nil end
  local c=k.cars[index]
+ if c and c.valid then return c end
+ return nil
+end
+-- Stratégie publiée pour la voiture index (src/plan_layout.lua), ou nil (AdvancedIA ne la publie pas).
+function M.plan(k,index)
+ local p=k and k.plan
+ if not p or not index or index<0 or index>=Plan.maxCars then return nil end
+ local c=p.cars[index]
  if c and c.valid then return c end
  return nil
 end
