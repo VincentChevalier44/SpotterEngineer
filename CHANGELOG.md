@@ -31,6 +31,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 ### Watched car radio
 
 - Camera hopping from car to car: one arrival briefing ("You are P10, gap ahead…") every 20 s at most, not one per car.
+- A safety car already called or out is no longer said again on each camera hop, nor on the way back to your own radio: only a new neutralisation or a new phase is.
 - Back on your own radio: a pit lane that closed or reopened meanwhile, or a pit window that opened, is now told.
 
 ### Updates and language packs

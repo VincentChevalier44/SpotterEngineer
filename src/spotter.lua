@@ -285,8 +285,12 @@ local function race(s,ctx)
  s.spare=p; s.prev=cur
  if p and cur.serial<p.serial then p=nil end
  if not p then
-  -- Référence : neutralisation déjà en cours annoncée une fois.
-  if cur.neutral and ctx.cfg.raceControl and not prestart(cur) then
+  -- Référence : neutralisation déjà en cours annoncée une fois. s.heard (journal du 15/12/2026) : dernier état de la
+  -- direction de course de la radio d'avant (voiture regardée précédente, ou joueur avant l'absence) ; la même
+  -- neutralisation, dans la même phase, n'est pas redite à chaque changement de voiture de la caméra.
+  local heard=s.heard; s.heard=nil
+  local same=heard and heard.neutral and heard.neutralMode==cur.neutralMode and neutralClip(heard)==neutralClip(cur)
+  if cur.neutral and ctx.cfg.raceControl and not prestart(cur) and not same then
    local id=neutralClip(cur)
    if id then say(ctx,'neutral',1,{id},{ttl=8}) end
   end
@@ -1202,7 +1206,7 @@ M.GAP=1
 -- 16/11/2026, deuxième tour : la voiture de sécurité et le delta redits après un à-coup ou une suspension courte
 -- d'AdvancedIA, et le rouge ou la pénalité de l'image suivante perdus).
 function M.resync(s,dropPrev)
- if dropPrev then s.away=s.prev; s.prev=nil end
+ if dropPrev then s.away=s.prev; s.heard=s.prev; s.prev=nil end
  s.prox=Proximity.new(); s.wasL=false; s.wasR=false; s.sideCarL=-1; s.sideCarR=-1; s.slowAt=nil
  U.wipe(s.rivalState); U.wipe(s.mistakes); U.wipe(s.closing); U.wipe(s.fastPending); U.wipe(s.incomingSince)
  -- Entrées dans la voie des stands : une sortie faite pendant l'absence n'apprend pas une sortie au mauvais endroit.

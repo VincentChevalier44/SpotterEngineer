@@ -174,13 +174,18 @@ function M.step(st,ctx,i,playerSpotter)
    -- Retour au joueur : rien de ce qui a changé pendant ce temps n'est redit (chaque détecteur de son spotter repart de
    -- l'état du moment : Spotter.resync) ; délais des annonces de l'autre voiture oubliés (une position dite pour elle ne
    -- bloque pas celle du joueur).
-   if playerSpotter then Spotter.resync(playerSpotter,true) end
+   -- Neutralisation : la référence est ce que la radio de la voiture regardée vient de dire (jamais redite au retour).
+   if playerSpotter then Spotter.resync(playerSpotter,true); if st.s and st.s.prev then playerSpotter.heard=st.s.prev end end
    restore(st,ctx.voice)
    st.s=nil; st.eng={}; st.briefAt=nil
    return false
   end
   if was<0 then keep(st,ctx.voice) end
+  -- Direction de course déjà entendue (radio d'avant : voiture regardée précédente ou joueur) : une neutralisation en
+  -- cours n'est pas redite à l'arrivée (Spotter, s.heard).
+  local heard=st.s and (st.s.prev or st.s.heard) or (was<0 and playerSpotter and playerSpotter.prev) or nil
   st.s=Spotter.new()
+  st.s.heard=heard
   -- Écarts de la ligne : le tour du moment sert de référence (l'arrivée a les siens, briefing ; jamais d'écarts dits
   -- sur la grille quand le briefing s'y tait).
   st.s.gapLap=nil

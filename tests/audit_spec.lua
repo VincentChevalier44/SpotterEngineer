@@ -337,4 +337,40 @@ function T.box_call_survives_two_spotter_cuts()
  local last=0; for i,p in ipairs(played) do if p==box then last=i end end
  check(last>0 and played[#played]~=nil and not played[#played]:find('yellow',1,true) and not played[#played]:find('incoming',1,true),'box said last: '..tostring(played[#played]))
 end
+-- 17 (journal du 15/12/2026, 07:25) : voiture de sécurité déjà en piste, la caméra passe d'une voiture à l'autre puis
+-- revient au joueur : « voiture de sécurité déployée » n'est pas redit à chaque voiture (7 fois en 170 s). Témoin : la
+-- voiture de sécurité appelée pendant qu'une voiture est regardée est dite une fois, et sa sortie en piste aussi.
+function T.safety_car_not_repeated_on_camera_hops()
+ local Spectator=require('src/spectator')
+ local function run(calledWhileWatching)
+  local ctx,v,clock=scene()
+  for i=2,3 do ctx.F.cars[i]={valid=true,x=0,y=0,z=(i-0.5)*300,lookX=0,lookZ=1,kmh=120,spline=0.5+i*0.05,laps=5,position=i+5,pitlane=false,name='C'..i,len=4.7,hit=-1,retired=false} end
+  ctx.F.count=4
+  local d=ctx.link.d
+  if not calledWhileWatching then d.neutral=true; d.neutralMode='sc'; d.safetyPhase='out'; d.deltaOn=true end
+  local gap=Timing.gap; Timing.gap=function() return 1.2 end
+  local ok,err=pcall(function()
+   local me=Spotter.new(); local st=Spectator.new(); local t=0
+   local function watch(i,dur,at)
+    for k=1,math.floor(dur/0.1+0.5) do
+     t=t+0.1; clock.t=t; ctx.now=t; ctx.real=t; d.serial=d.serial+1
+     if at then at(k) end
+     if not Spectator.step(st,ctx,i,me) then Spotter.step(me,ctx) end
+     Voice.step(v,t)
+    end
+   end
+   watch(-1,3); watch(1,4)
+   watch(2,4,calledWhileWatching and function(k) if k==5 then d.neutral=true; d.neutralMode='sc'; d.safetyPhase='call'; d.deltaOn=true end end)
+   watch(3,4,calledWhileWatching and function(k) if k==20 then d.safetyPhase='out' end end)
+   watch(2,4); watch(1,4); watch(-1,4)
+  end)
+  Timing.gap=gap
+  if not ok then error(err,0) end
+  return spoken(v,'neutral'),spoken(v,'scOut')
+ end
+ local n=run(false)
+ check(n==1,'safety car already out: said once over five camera hops and the return ('..n..')')
+ local c,o=run(true)
+ check(c==1 and o==1,'control: called while watching, said once, then its exit once ('..c..', '..o..')')
+end
 return T
