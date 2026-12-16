@@ -10,6 +10,20 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 - German in capitals in the interface: Ä Ö Ü, and ß shown as SS (the fonts have no capital ß).
 - The language choice in the header keeps the same width with five languages or more: the buttons get a little narrower, so the update buttons next to them keep their room.
 
+### Sharp, responsive settings window
+
+- Text stays sharp at every window size. The window is no longer zoomed with its width: fonts are drawn at whole pixel sizes and on whole pixels, in the settings window and in the overlays at any size.
+- New setting **Window text size** (1.00× to 1.50×, in **Radio & voice › Languages**). It is the only zoom of the settings window. The new size applies when you release the slider.
+- The layout follows the width of the window instead of shrinking:
+  - 900 px and wider: full layout.
+  - 760 to 899 px: narrower section column.
+  - Under 760 px: Home in one column, with the WHK Racing card under the settings.
+  - Buttons go one under the other when their labels would not fit side by side.
+  - The desktop tiles go two by two.
+  - The link chip in the header shows only its dot, with its text as a tooltip.
+- Texts are never shrunk to fit any more: a long button label goes on two lines, a long choice goes under its label, and a section name cut by "…" shows its full title as a tooltip.
+- Smallest window: 640 × 520 px (was 560 × 420), the same for all the WHK Racing apps.
+
 ### Strategy of the watched AI
 
 - Strategy overlay on an AI (camera): its real pit strategy, as AdvancedIA Beta 2.1.0 plans it. Next stop, mandatory stop included (no more "0 planned" in a race with a mandatory stop), its lap and whether it is the mandatory one; the race timeline with the rule's window; stops made and to come; mandatory stop due or done; fitted compound and the one planned at the stop; stint laps done out of planned; wear, wear per lap and stop threshold; risk.

@@ -827,6 +827,10 @@ function M.hud(v,app)
    x=U.clamp(x,0,math.max(0,sw-w)); y=U.clamp(y,0,math.max(0,sh-h))
    if avoid then
     if cfg[k.y]<0 then x,y=SuperHUD.avoid(x,y,w,h,avoid,sh) end
+   end
+   -- Beta 2.3.2 (textes nets) : fenêtre de l'overlay au pixel entier, son contenu arrondi aussi (src/kit.lua).
+   x=math.floor(x+0.5); y=math.floor(y+0.5)
+   if avoid then
     local r=placed[o]; r.x=x; r.y=y; r.w=w; r.h=h
     avoid[#avoid+1]=r
    end

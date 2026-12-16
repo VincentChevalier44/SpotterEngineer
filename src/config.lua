@@ -7,7 +7,7 @@ local M={}
 M.maxX,M.maxY=16000,9000
 M.schema={
  -- Général
- {'language','EN','code'},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
+ {'language','EN','code'},{'windowScale',1,1,1.5,0.05},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
  -- Spotter
  {'spotterOn',true},{'spotterVolume',1.0,0,2,0.05},{'raceControl',true},{'sideBySide',true},{'flipSides',false},
  {'stillThere',true},{'gaps',true},{'gapEvery',2,1,5,1},{'gapDecimals',1,0,2,1},{'closingAlert',0.3,0.1,1.5,0.05},
@@ -107,7 +107,8 @@ M.sections={
    {id='volumes',keys={'volume','spotterVolume','engineerVolume'},custom='test'},
    {id='duck',master='duck',keys={'duckLevel'}}}},
   {'radioVoice',{
-   {id='languages',keys={},custom='languages'},
+   -- Beta 2.3.2 : taille du texte de la fenêtre (comme AdvancedIA), avec la langue.
+   {id='languages',keys={'windowScale'},custom='languages'},
    {id='voice',keys={'chirp','variety'},custom='mute'},
    {id='pacing',keys={'infoGap','repeatGap'}},
    {id='log',keys={},custom='log'}}}},

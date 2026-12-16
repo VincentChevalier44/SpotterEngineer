@@ -276,6 +276,12 @@ The window is organised like AdvancedIA's:
 - **Right pane**: the chosen section, with its title, its **On** or **Off** chip (and the desktop, for the overlays), its switch, its description, **Reset** when a setting there is changed, then its settings.
 - **A section switched off** says nothing of what it covers, but the choices made inside it are kept. Its settings stay visible, dimmed and editable, and come back as they were when you switch it on again.
 - **Settings**: each setting has a default-value mark and a tooltip; a right-click restores its default.
+- **Window size** (Beta 2.3.2): pull the bottom-right corner. The text keeps its size and stays sharp, and the layout adapts:
+  - **900 px and wider:** full layout.
+  - **760 to 899 px:** narrower section column.
+  - **Under 760 px:** Home in one column, and buttons one under the other when needed.
+
+  The smallest window is 640 × 520 px. The text itself is set by **Window text size** (1.00× to 1.50×) in **Radio & voice › Languages**.
 
 **Sections:**
 

@@ -56,7 +56,7 @@ function ui.popDWriteFont() H.fonts=H.fonts-1; assert(H.fonts>=0,'font popped tw
 local function currentFont() local f=H.fontStack[#H.fontStack]; return type(f)=='string' and f or 'Barlow' end
 function ui.dwriteDrawText(str,size,pos,col) assert(type(str)=='string','text '..tostring(str)); assert(size>0,'size'); assert(pos.x==pos.x,'nan pos'); H.draws=H.draws+1; H.texts[#H.texts+1]=str
  H.textX[#H.texts]=pos.x; H.textY[#H.texts]=pos.y
- rec({kind='text',str=str,size=size,x=pos.x+H.ox,y=pos.y+H.oy,col=col,font=currentFont()}) end
+ rec({kind='text',str=str,size=size,x=pos.x+H.ox,y=pos.y+H.oy,col=col,font=currentFont(),clip=H.clipStack[#H.clipStack],win={H.ox,H.oy,H.ox+H.space.x,H.oy+H.space.y}}) end
 function ui.measureDWriteText(str,size)
  if H.measure then return vec2(H.measure(currentFont(),str,size),size*1.2) end
  return vec2(#str*size*0.5,size*1.2)
@@ -69,19 +69,28 @@ function ui.drawQuadFilled(a,b,c,d,col) H.draws=H.draws+1; rec({kind='poly',pts=
 function ui.drawTriangleFilled(a,b,c,col) H.draws=H.draws+1; rec({kind='poly',pts={a.x+H.ox,a.y+H.oy,b.x+H.ox,b.y+H.oy,c.x+H.ox,c.y+H.oy},col=col}) end
 -- Souris simulée : H.activeId (bouton tenu), H.hoverId (survolé), H.rightClick (clic droit sur le survolé), H.delta,
 -- H.clickId (bouton relâché : clic gauche), H.mouse (position à l'écran).
-function ui.invisibleButton(id) H.lastId=id; return H.clickId~=nil and id==H.clickId end
+function ui.invisibleButton(id) H.lastId=id; if H.hitIds then H.hitIds[id]=true end; return H.clickId~=nil and id==H.clickId end
 function ui.itemHovered() return H.lastId~=nil and H.lastId==H.hoverId end
 function ui.itemActive() return H.lastId~=nil and H.lastId==H.activeId end
 function ui.mouseClicked(button) return button==1 and H.rightClick==true end
-function ui.mouseDown() return false end
+function ui.mouseDown() return H.mouseDown==true end
 function ui.mouseLocalPos() return vec2(-100,-100) end
 H.mouse=vec2(-100,-100)
 function ui.mousePos() return H.mouse end
 function ui.mouseWheel() return 0 end
 function ui.mouseDelta() return H.delta or zero end
 function ui.setCursor() end
-function ui.pushClipRect() H.clips=H.clips+1 end
-function ui.popClipRect() H.clips=H.clips-1; assert(H.clips>=0,'clip popped twice') end
+-- Découpes : pile gardée (banc d'interface, tools/banc_ui.py) ; chaque texte enregistré porte la découpe active
+-- (intersection de la pile, coordonnées de l'écran).
+H.clipStack={}
+function ui.pushClipRect(p1,p2)
+ H.clips=H.clips+1
+ local top=H.clipStack[#H.clipStack]
+ local c={p1.x+H.ox,p1.y+H.oy,p2.x+H.ox,p2.y+H.oy}
+ if top then c={math.max(c[1],top[1]),math.max(c[2],top[2]),math.min(c[3],top[3]),math.min(c[4],top[4])} end
+ H.clipStack[#H.clipStack+1]=c
+end
+function ui.popClipRect() H.clips=H.clips-1; assert(H.clips>=0,'clip popped twice'); H.clipStack[#H.clipStack]=nil end
 function ui.setTooltip() end
 -- Fenêtre transparente (overlays) : contenu dessiné aussitôt, à la taille de la fenêtre.
 function ui.transparentWindow(id,pos,size,noPadding,inputs,content)

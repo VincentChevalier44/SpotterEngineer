@@ -1,10 +1,13 @@
 -- Kit de dessin « Racing 26 » (repris d'AdvancedIA src/widgets.lua, même système que SetupLab et SuperHUD) : fond
 -- quasi noir, panneaux anthracite à coin coupé, accent d'action pervenche (couleur du casque de l'app) ; boutons en parallélogramme, interrupteurs, puces,
 -- segments, curseurs avec repère du défaut. Polices livrées (fonts/, OFL) : Barlow, Barlow Condensed, JetBrains Mono ;
--- sans elles, Segoe UI et Consolas. Canevas virtuel de W.minWidth px au minimum (réduit à l'échelle en dessous).
+-- sans elles, Segoe UI et Consolas. Beta 2.3.2 (fenêtres nettes, même méthode qu'AdvancedIA) : la fenêtre n'est plus
+-- zoomée selon sa largeur ; tailles de police et points arrondis au pixel entier, mise en page par paliers (src/ui.lua).
 local W={}
 local f={ox=0,oy=0,s=1,w=900,h=700,tip=nil,tipPriority=-1,fontDepth=0,clip=nil,id='spe'}
-W.minWidth=760
+-- Largeur minimale de la fenêtre (manifest.ini, MIN_SIZE=640,520, commune aux apps WHK Racing) : la mise en page tient
+-- à partir de là (paliers de src/ui.lua : 640, 760, 900 px virtuels).
+W.minWidth=640
 local function hex(h,a)
  local r,g,b=h:match('^#(%x%x)(%x%x)(%x%x)$')
  return rgbm(tonumber(r,16)/255,tonumber(g,16)/255,tonumber(b,16)/255,a or 1)
@@ -67,9 +70,10 @@ local fonts={}
 for role,pair in pairs(FAMILIES) do fonts[role]=pair[2] end
 W.fontDir=nil
 -- Mesures mémorisées (largeurs, découpes, coupes de lignes), par rôle de police, taille et largeur : vidées quand les
--- polices ou l'échelle changent.
+-- polices changent. Largeurs gardées par taille en pixels (Beta 2.3.2) : justes à toute échelle, sans rien vider pendant
+-- un redimensionnement.
 local widths,cut,wrapped,tails={},{},{},{}
-local cacheCount,cacheScale=0,nil
+local cacheCount=0
 local function forget() widths={}; cut={}; wrapped={}; tails={}; cacheCount=0 end
 -- dir : dossier des polices relatif à l'app (« fonts »), ou nil pour les polices du système.
 function W.setFonts(dir)
@@ -116,18 +120,28 @@ local function vec(x,y)
  if not p then p=vec2(x,y); pool[poolAt]=p else p.x=x; p.y=y end
  return p
 end
-function W.point(x,y) return vec(f.ox+x*f.s,f.oy+y*f.s) end
+-- Point de l'écran arrondi au pixel (Beta 2.3.2) : textes nets ; les deux coins d'un rectangle tirés de bords arrondis,
+-- deux rectangles voisins se touchent sans trou.
+local floor=math.floor
+function W.point(x,y) return vec(floor(f.ox+x*f.s+0.5),floor(f.oy+y*f.s+0.5)) end
 local point=W.point
--- Canevas : W.minWidth px virtuels au minimum (réduit en dessous, au plus de moitié), sinon la largeur de la fenêtre.
+-- Taille du texte choisie (réglage windowScale, 1 à 1,5) : seule échelle de la fenêtre (Beta 2.3.2 : plus de zoom selon
+-- la largeur). Posée par src/ui.lua avant W.begin.
+W.textScale=1
+-- Canevas : la fenêtre en unités de la taille du texte (largeur virtuelle f.w) ; la mise en page suit le palier f.tier.
 function W.begin(id)
  -- Restes d'une image interrompue : compteurs remis à zéro sans rien refermer (les piles de CSP sont celles de
  -- l'image précédente ; refermer ici dépilerait ce que cette image n'a pas poussé).
  f.fontDepth=0; f.fontRole=nil; f.fontName=nil; f.clip=nil
  local raw=ui.getCursor(); local space=ui.availableSpace()
  f.id=id; f.ox=raw.x; f.oy=raw.y
- f.s=math.max(0.5,math.min(1,space.x/W.minWidth))
- if cacheScale~=f.s then cacheScale=f.s; forget() end
- f.w=math.max(W.minWidth,space.x/f.s); f.h=math.max(400,space.y/f.s)
+ -- Comme AdvancedIA (méthode commune) : taille bornée à 1–1,5 ; sous 640 virtuels, réduite juste assez par pas de 0,05.
+ local s=W.textScale; if type(s)~='number' or s~=s or s<1 then s=1 elseif s>1.5 then s=1.5 end
+ if space.x<W.minWidth*s then s=math.max(0.5,floor(space.x/W.minWidth*20)/20) end
+ f.s=s
+ f.w=math.max(W.minWidth,space.x/s); f.h=math.max(400,space.y/s)
+ -- Palier de mise en page : 3 (≥ 900), 2 (760 à 899), 1 (< 760).
+ f.tier=f.w>=900 and 3 or f.w>=760 and 2 or 1
  f.tip=nil; f.tipPriority=-1; f.clip=nil
  -- Souris lue une fois par image (survols, infobulles, segments) : pas de vec2 par commande.
  local m=ui.mouseLocalPos(); f.mx=m.x; f.my=m.y
@@ -135,8 +149,8 @@ function W.begin(id)
  return f
 end
 -- Canevas d'un overlay : design de designW px de large, mis à l'échelle de la fenêtre (agrandi comme réduit), sans
--- fond opaque (l'overlay dessine ses propres panneaux). Les mesures de texte restent en unités du design : leur cache
--- n'est pas vidé à chaque overlay.
+-- fond opaque (l'overlay dessine ses propres panneaux). Échelle continue (taille réglée de l'overlay) : polices et points
+-- arrondis au pixel comme dans la fenêtre.
 function W.beginOverlay(id,designW)
  f.fontDepth=0; f.fontRole=nil; f.fontName=nil; f.clip=nil
  local raw=ui.getCursor(); local space=ui.availableSpace()
@@ -148,15 +162,17 @@ function W.beginOverlay(id,designW)
  return f
 end
 function W.frame() return f end
+-- Épaisseur de trait ou rayon à l'écran : pixels entiers (au moins 1 pour un trait).
+local function thick(v) local p=floor(v*f.s+0.5); return p>1 and p or 1 end
 function W.rect(x,y,w,h,col,r)
- if w>0 and h>0 then ui.drawRectFilled(point(x,y),point(x+w,y+h),col,(r or 0)*f.s) end
+ if w>0 and h>0 then ui.drawRectFilled(point(x,y),point(x+w,y+h),col,r and r>0 and floor(r*f.s+0.5) or 0) end
 end
 -- Cadre intérieur d'un pixel (box-shadow: inset 0 0 0 1px).
 function W.frameRect(x,y,w,h,col,th)
  th=th or 1
  W.rect(x,y,w,th,col); W.rect(x,y+h-th,w,th,col); W.rect(x,y+th,th,h-2*th,col); W.rect(x+w-th,y+th,th,h-2*th,col)
 end
-function W.line(x,y,x2,y2,col,th) ui.drawLine(point(x,y),point(x2,y2),col,(th or 1)*f.s) end
+function W.line(x,y,x2,y2,col,th) ui.drawLine(point(x,y),point(x2,y2),col,thick(th or 1)) end
 function W.circle(x,y,r,col) ui.drawCircleFilled(point(x,y),r*f.s,col,20) end
 local quadFilled=nil
 local function canQuad()
@@ -191,24 +207,28 @@ function W.panel(x,y,w,h,col,cut)
  W.tri(x+w-cut,y,x+w,y+cut,x+w-cut,y+cut,col)
 end
 -- Texte : rôle de police (body, sb, label, cond, display, mono ; true = sb).
+-- Taille DWrite : pixels entiers (une taille fractionnaire est floue et vide les caches de DWrite).
+local function px(size) local p=floor(size*f.s+0.5); return p>1 and p or 1 end
+W.px=px
 function W.text(str,x,y,size,col,r)
  use(role(r))
- ui.dwriteDrawText(str,(size or 12)*f.s,point(x,y),col or W.colors().text)
+ ui.dwriteDrawText(str,px(size or 12),point(x,y),col or W.colors().text)
 end
 local function count() cacheCount=cacheCount+1; if cacheCount>6000 then forget() end end
+-- Largeur en unités du canevas : mesurée à la taille en pixels réellement dessinée, gardée en pixels.
 local function width(str,size,r)
  r=role(r)
- local t=level(level(widths,r),size)
+ local p=px(size)
+ local t=level(level(widths,r),p)
  local hit=t[str]
- if hit then return hit end
- use(r); local v=ui.measureDWriteText(str,size*f.s).x/f.s
- count(); t[str]=v
- return v
+ if not hit then use(r); hit=ui.measureDWriteText(str,p).x; count(); t[str]=hit end
+ return hit/f.s
 end
 W.width=width
 -- Texte tronqué à la largeur donnée, terminé par « … » ; découpe mémorisée.
+-- Découpes et coupes gardées par taille et largeur en pixels (justes à toute échelle d'overlay).
 local function fitted(str,w,size,r)
- local t=level(level(level(cut,role(r)),size),w)
+ local t=level(level(level(cut,role(r)),px(size)),floor(w*f.s+0.5))
  local hit=t[str]
  if hit then return hit end
  local out=str
@@ -234,21 +254,27 @@ local function tail(lines,n,w)
  count(); t[n]=out
  return out
 end
--- Plus grande taille (de size à low) qui fait tenir le texte dans la largeur ; mémorisée comme les largeurs.
+-- Titre ajusté (seule réduction de police permise, méthode commune) : size, puis un palier entier prévu (milieu), puis low ;
+-- jamais de réduction continue. Les largeurs sont mémorisées.
 function W.shrink(str,w,size,low,r)
- while size>low and width(str,size,r)>w do size=size-1 end
- return size
+ if width(str,size,r)<=w then return size end
+ local mid=floor((size+low)/2)
+ if mid>low and mid<size and width(str,mid,r)<=w then return mid end
+ return low
 end
 function W.cell(str,x,y,w,size,col,r) W.text(fitted(str,w,size or 12,r),x,y,size,col,r) end
 -- Texte aligné à droite (fin à x).
 function W.right(str,x,y,size,col,r) W.text(str,x-width(str,size,r),y,size,col,r) end
 -- Paragraphe coupé aux mots dans la largeur donnée ; renvoie la hauteur utilisée. Coupes mémorisées.
 function W.lines(str,w,size,r)
- local t=level(level(level(wrapped,role(r)),size),w)
+ local t=level(level(level(wrapped,role(r)),px(size)),floor(w*f.s+0.5))
  local hit=t[str]
  if hit then return hit end
  local out={}
- for paragraph in (str..'\n'):gmatch('([^\n]*)\n') do
+ for raw in (str..'\n'):gmatch('([^\n]*)\n') do
+  -- Beta 2.3.2 : ponctuation double du français (« ? », « : », guillemets) jamais seule en début de ligne : espace
+  -- insécable (U+00A0) à la place de l'espace qui la précède (ou qui suit « « »).
+  local paragraph=(raw:gsub(' ([%?!:;])','\194\160%1'):gsub(' »','\194\160»'):gsub('« ','«\194\160'))
   local line=''
   -- Mots séparés par les seules espaces ASCII : selon la langue du système, %s compte aussi l'octet 0xA0, second
   -- octet de « à » en UTF-8, qui serait coupé en deux.
@@ -344,9 +370,13 @@ local function buttonStyle(style,active,hover,pressed)
  local s=styles[style] or (active and styles.primary) or styles.default
  return pressed and s[3] or hover and s[2] or s[1],s[4],s[5]
 end
--- Bouton en parallélogramme (.b) : libellé condensé extra-gras italique en capitales, réduit s'il est trop long.
+-- Bouton en parallélogramme (.b) : libellé condensé extra-gras italique en capitales, à taille fixe (Beta 2.3.2 : coupé par
+-- « … » s'il est trop long, jamais réduit).
 -- icon (Beta 1.38, facultatif) : 'warn', triangle d'alerte devant le libellé (bouton PANIQUE de la maquette) ;
 -- 'heart', cœur plein (section WHK Racing : les polices de l'app n'ont pas le caractère ♥).
+-- Le libellé du bouton tient-il en entier dans la largeur w (hauteur h) ? (mise en page par paliers, src/ui.lua)
+function W.buttonFits(label,w,h,icon) return width(W.upper(label),(h or 28)>=28 and 13 or 12,'display')+18+(icon and 16 or 0)<=w end
+function W.buttonWidth(label,h,icon) return math.ceil(width(W.upper(label),(h or 28)>=28 and 13 or 12,'display'))+26+(icon and 16 or 0) end
 function W.button(id,label,x,y,w,h,active,tip,style,icon)
  local clicked,hover,pressed,right=W.hit(id,x,y,w,h)
  if style=='disabled' then clicked=false end
@@ -355,7 +385,6 @@ function W.button(id,label,x,y,w,h,active,tip,style,icon)
  if edge then W.para(x,y,w,1,edge,0.3); W.para(x,y+h-1,w,1,edge,0.3) end
  local text=W.upper(label)
  local size=h>=28 and 13 or 12
- size=W.shrink(text,w-18,size,9,'display')
  local iw=icon and 16 or 0
  local tw=math.min(width(text,size,'display'),w-18-iw)
  local tx=x+(w-tw-iw)/2+iw
@@ -368,7 +397,19 @@ function W.button(id,label,x,y,w,h,active,tip,style,icon)
   W.line(ix+6,iy+5,ix+6,iy+7.6,ink,1.6)
   end
  end
- W.text(fitted(text,w-18-iw,size,'display'),tx,y+(h-size*1.2)/2,size,ink,'display')
+ -- Beta 2.3.2 : bouton haut (36 px ou plus) dont le libellé ne tient pas : deux lignes centrées (jamais réduit).
+ if h>=36 and width(text,size,'display')>w-18-iw then
+  local list=W.lines(text,w-18-iw,size,'display')
+  local lh=floor(size*1.15+0.5)
+  local top=y+(h-2*lh)/2
+  for i=1,math.min(2,#list) do
+   local line=i==2 and #list>2 and fitted(list[2]..' '..list[3],w-18-iw,size,'display') or fitted(list[i],w-18-iw,size,'display')
+   local lw=width(line,size,'display')
+   W.text(line,x+(w-lw-iw)/2+iw,top+(i-1)*lh,size,ink,'display')
+  end
+ else
+  W.text(fitted(text,w-18-iw,size,'display'),tx,y+(h-size*1.2)/2,size,ink,'display')
+ end
  W.help(tip,x,y,w,h,5)
  return clicked,right
 end
@@ -473,8 +514,10 @@ function W.nav(id,label,x,y,w,current,off,count,tip,h)
  local c=W.colors(); h=h or 28
  local clicked,hover=W.hit(id,x,y,w-44,h)
  if current then W.rect(x,y,w,h,c.select); W.rect(x,y,2,h,c.cyan) elseif hover then W.rect(x,y,w,h,c.block) end
- W.cell(label,x+10,y+math.floor((h-14)/2),w-90,12,current and c.cyanText or off and c.off or c.body,'sb')
- if count and count~='' then W.right(count,x+w-48,y+math.floor((h-12)/2),11,c.cyan,'mono') end
+ -- Beta 2.3.2 : le nom prend toute la place jusqu'au nombre (s'il y en a un) et à l'interrupteur (barre réduite).
+ local cw=count and count~='' and width(count,11,'mono')+8 or 0
+ W.cell(label,x+10,y+floor((h-14)/2),w-10-46-cw,12,current and c.cyanText or off and c.off or c.body,'sb')
+ if cw>0 then W.right(count,x+w-48,y+floor((h-12)/2),11,c.cyan,'mono') end
  W.help(tip,x,y,w-44,h,3)
  return clicked
 end

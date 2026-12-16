@@ -1360,6 +1360,31 @@ end
 -- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : carte compacte de l'Accueil (Beta 2.2.3), à
 -- droite et visible sans défiler (fenêtre par défaut et la plus étroite) ; plus d'onglet ; Patreon par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette
 -- app sans lien ; trois tuiles, aucune app non publiée nommée ; logo dessiné ; liens https seulement (Port.openURL).
+-- Beta 2.3.2 (fenêtres responsive et nettes, méthode commune des apps WHK Racing) : taille du texte choisie = seule
+-- échelle de la fenêtre (jamais selon la largeur) ; plancher à 640 px virtuels par pas de 0,05 ; palier de mise en
+-- page ; nouvelle taille appliquée au relâcher du bouton ; bornes et valeur par défaut.
+function T.window_text_size()
+ race(true,10,false)
+ local app=SPE_TEST.app
+ local W=require('src/kit'); local Config=require('src/config')
+ check(app.cfg.windowScale==1 and Config.index.windowScale[3]==1 and Config.index.windowScale[4]==1.5,'text size 1 by default, 1 to 1.5')
+ H.space=vec2(860,640); script.SPE__MAIN(); app.view.tab='home'
+ for _,case in ipairs({{1920,1,1,3},{860,1,1,2},{900,1,1,3},{760,1,1,2},{640,1,1,1},{1100,1.5,1.5,1},{1350,1.5,1.5,3},{800,1.5,1.25,1},{640,1.5,1,1}}) do
+  app.set('windowScale',case[2]); H.space=vec2(case[1],640); script.SPE__MAIN()
+  local f=W.frame()
+  local name=case[1]..' px at '..case[2]..'x'
+  check(math.abs(f.s-case[3])<1e-9,name..': scale '..f.s..' (expected '..case[3]..')')
+  check(f.tier==(case[1]/case[3]>=900 and 3 or case[1]/case[3]>=760 and 2 or 1) and f.tier==case[4],name..': tier '..tostring(f.tier))
+  check(app.errors.count==0 and H.fonts==0 and H.clips==0,name..': drawn cleanly')
+ end
+ -- Curseur glissé : la fenêtre garde son échelle tant que le bouton est tenu, puis prend la nouvelle au relâcher.
+ app.set('windowScale',1); H.space=vec2(1400,640); script.SPE__MAIN()
+ H.mouseDown=true; app.set('windowScale',1.4); script.SPE__MAIN()
+ check(W.frame().s==1,'scale kept while the mouse button is held')
+ H.mouseDown=false; script.SPE__MAIN()
+ check(math.abs(W.frame().s-1.4)<1e-9,'new scale on release')
+ app.set('windowScale',1); H.space=vec2(860,640); script.SPE__MAIN()
+end
 function T.whk_section_links()
  H.extraFiles={[H.appsDir..'/SpotterEngineer/whk_logo.png']='png'}
  race(true,10,false)
@@ -1396,11 +1421,16 @@ function T.whk_section_links()
  app.set('language','EN'); H.texts={}; script.SPE__MAIN()
  check(texted('Enjoying our free apps?') and texted('SUPPORT WHK RACING ON PATREON') and texted('THIS APP'),'English content')
  app.set('language','FR')
- -- Fenêtre la plus étroite (560 × 420, canevas réduit à l'échelle) : toujours deux colonnes, Patreon visible sans
- -- défiler ; liens et tuiles des rôles actifs.
- H.space=vec2(560,420); H.texts={}; script.SPE__MAIN()
- local nx=at('WHK RACING'); local _,ny=at('SOUTENIR WHK RACING SUR PAT'); local vx=at('TESTER LA VOIX')
- check(nx and vx and nx>280 and vx<100 and ny and ny+25<420,'narrow window: card on the right, Patreon visible')
+ -- Beta 2.3.2 (paliers, jamais de zoom) : deux colonnes à partir de 760 px, Patreon visible sans défiler dans la plus
+ -- petite hauteur (520) ; en dessous (640, largeur minimale), une colonne, la carte sous les réglages.
+ H.space=vec2(760,520); H.texts={}; script.SPE__MAIN()
+ -- Libellé du bouton Patreon sur une ou deux lignes selon la mesure (approchée dans l'hôte).
+ local nx=at('WHK RACING'); local _,ny=at('SOUTENIR WHK'); local vx=at('TESTER LA VOIX')
+ check(nx and vx and nx>400 and vx<100 and ny and ny+25<520,'760 px: card on the right, Patreon visible')
+ H.space=vec2(640,2000); H.texts={}; script.SPE__MAIN()
+ local cx,cy=at('WHK RACING'); local _,ty=at('TESTER LA VOIX')
+ check(cx and cy and ty and cx<120 and cy>ty,'640 px: one column, card under the settings')
+ H.space=vec2(640,520)
  H.clickId='##spe_whk_patreon'; script.SPE__MAIN(); H.clickId=nil
  H.clickId='##spe_whk_app_AdvancedIA'; script.SPE__MAIN(); H.clickId=nil
  check(#opened==6 and opened[5]==UI.whkPatreon and opened[6]=='https://www.overtake.gg/downloads/88581/','narrow window: links open')

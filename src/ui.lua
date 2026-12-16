@@ -124,22 +124,28 @@ local function row(app,key,x,y,w)
   end
   return h
  elseif type(s[3])=='table' then
-  if W.visible(y,32) then
-   W.cell(label[1],x+2,y+8,w*0.45,12,c.body)
-   local labels=rowLabels[key]
-   if not labels or labels.lang~=L.stamp then
-    labels={lang=L.stamp}
-    local names=L.t.choices[key:match('(%u%a*)$') or key] or L.t.choices[key]
-    for i,choice in ipairs(s[3]) do labels[i]=names and names[choice] or choice end
-    rowLabels[key]=labels
-   end
+  local labels=rowLabels[key]
+  if not labels or labels.lang~=L.stamp then
+   labels={lang=L.stamp,widest=0}
+   local names=L.t.choices[key:match('(%u%a*)$') or key] or L.t.choices[key]
+   for i,choice in ipairs(s[3]) do labels[i]=names and names[choice] or choice; labels.widest=math.max(labels.widest,W.width(W.upper(labels[i]),11,'cond')) end
+   rowLabels[key]=labels
+  end
+  -- Beta 2.3.2 : choix à droite du libellé quand chaque case garde son texte entier, sinon sous le libellé, sur toute
+  -- la largeur (volet étroit).
+  local side=(w*0.5-2)/#s[3]-6>=labels.widest
+  local h=side and 32 or 58
+  if W.visible(y,h) then
+   W.cell(label[1],x+2,y+8,side and w*0.45 or w-4,12,c.body)
    local sel=1
    for i,choice in ipairs(s[3]) do if choice==v then sel=i end end
-   local picked=W.segment(rowId(key),labels,x+w*0.5,y+5,w*0.5-2,22,sel,label[2])
+   local picked
+   if side then picked=W.segment(rowId(key),labels,x+w*0.5,y+5,w*0.5-2,22,sel,label[2])
+   else picked=W.segment(rowId(key),labels,x+2,y+29,w-4,22,sel,label[2]) end
    if picked and s[3][picked]~=v then app.set(key,s[3][picked]) end
-   W.rect(x,y+31,w,1,c.ruleSoft)
+   W.rect(x,y+h-1,w,1,c.ruleSoft)
   end
-  return 32
+  return h
  end
  local h=44
  if W.visible(y,h) then
@@ -195,8 +201,10 @@ local function voiceTest(app,x,y,prefix)
  if W.visible(y,26) then
   W.label(L.t.home.test,x,y+6)
   local lw=W.labelWidth(L.t.home.test)+14
-  if W.button(idOf(prefix,'test_spotter'),L.t.home.testSpotter,x+lw,y,120,26) then app.test('spotter') end
-  if W.button(idOf(prefix,'test_engineer'),L.t.home.testEngineer,x+lw+130,y,120,26) then app.test('engineer') end
+  -- Beta 2.3.2 : boutons à la largeur de leur libellé (jamais coupé ni réduit).
+  local w1=math.max(120,W.buttonWidth(L.t.home.testSpotter,26)); local w2=math.max(120,W.buttonWidth(L.t.home.testEngineer,26))
+  if W.button(idOf(prefix,'test_spotter'),L.t.home.testSpotter,x+lw,y,w1,26) then app.test('spotter') end
+  if W.button(idOf(prefix,'test_engineer'),L.t.home.testEngineer,x+lw+w1+10,y,w2,26) then app.test('engineer') end
  end
 end
 -- Mise à jour depuis GitHub (src/update.lua), en tête de l'onglet Diagnostic (comme AdvancedIA ; l'en-tête porte le
@@ -273,6 +281,19 @@ M.whkPatreon='https://www.patreon.com/cw/WHKRacing'
 M.whkApps={{'AdvancedIA','https://www.overtake.gg/downloads/88581/'},{'SetupLab','https://www.overtake.gg/downloads/87820/'},
  {'SpotterEngineer','self'}}
 local function open(app,url) if app.openURL then app.openURL(url) end end
+-- Rangée de n boutons (Beta 2.3.2, fenêtres responsive) : côte à côte si chaque libellé tient en entier (a, b, c : les plus
+-- longs libellés possibles de chaque bouton), sinon empilés sur toute la largeur. Positions dans BX, BY, BW (tables
+-- gardées) ; renvoie la hauteur de la rangée.
+local BX,BY,BW={},{},{}
+local function buttonRow(x,y,w,n,a,b,c)
+ local bw=(w-10*(n-1))/n
+ local side=W.buttonFits(a,bw) and W.buttonFits(b,bw) and (n<3 or W.buttonFits(c,bw))
+ for i=1,n do
+  if side then BX[i]=x+(i-1)*(bw+10); BY[i]=y; BW[i]=bw else BX[i]=x; BY[i]=y+(i-1)*36; BW[i]=w end
+ end
+ return side and 28 or n*36-8
+end
+local function longer(a,b) return W.width(W.upper(a),13,'display')>=W.width(W.upper(b),13,'display') and a or b end
 -- Petit drapeau d'une tuile (mât et toile) à la couleur d'accent.
 local function flag(x,y,col)
  W.line(x+1,y,x+1,y+14,col,1.6)
@@ -291,7 +312,10 @@ local function whk(app,x,y,w)
  local question=W.lines(K.question,iw,13,'sb')
  local body=W.lines(K.body,iw,11,'body')
  local headH=math.max(hasLogo and logo or 0,26+#tag*14)
- local h=pad+headH+10+1+10+#question*17+4+#body*14+12+30+6+24+14+14+#M.whkApps*(rowH+rowGap)-rowGap+pad
+ -- Beta 2.3.2 : boutons sur deux lignes quand leur libellé ne tient pas (carte étroite, langue longue).
+ local supH=W.buttonFits(K.support,iw,30,true) and 30 or 44
+ local folH=W.buttonFits(K.follow,iw,24) and 24 or 40
+ local h=pad+headH+10+1+10+#question*17+4+#body*14+12+supH+6+folH+14+14+#M.whkApps*(rowH+rowGap)-rowGap+pad
  W.panel(x,y,w,h,c.panel,12)
  local ty=y+pad
  if hasLogo then pcall(ui.drawImage,app.whkLogo,W.point(x+pad,ty),W.point(x+pad+logo,ty+logo)) end
@@ -303,10 +327,10 @@ local function whk(app,x,y,w)
  ty=ty+#question*17+4
  for i,line in ipairs(body) do W.text(line,x+pad,ty+(i-1)*14,11,c.body,'body') end
  ty=ty+#body*14+12
- if W.button('whk_patreon',K.support,x+pad,ty,iw,30,true,M.whkPatreon,'primary','heart') then open(app,M.whkPatreon) end
- ty=ty+30+6
- if W.button('whk_follow',K.follow,x+pad,ty,iw,24,false,M.whkPatreon,'outline') then open(app,M.whkPatreon) end
- ty=ty+24+14
+ if W.button('whk_patreon',K.support,x+pad,ty,iw,supH,true,M.whkPatreon,'primary','heart') then open(app,M.whkPatreon) end
+ ty=ty+supH+6
+ if W.button('whk_follow',K.follow,x+pad,ty,iw,folH,false,M.whkPatreon,'outline') then open(app,M.whkPatreon) end
+ ty=ty+folH+14
  W.text(W.upper(K.others),x+pad,ty,10,c.label,'label'); ty=ty+14
  for i,a in ipairs(M.whkApps) do
   local ry=ty+(i-1)*(rowH+rowGap)
@@ -329,11 +353,14 @@ local function whk(app,x,y,w)
  return y+h
 end
 -- Accueil sur deux colonnes (Beta 2.2.3, demande du pilote) : réglages à gauche, carte WHK Racing à droite en haut de
--- la page (visible sans faire défiler). Le canevas fait au moins W.minWidth (760) px virtuels : les deux colonnes
--- tiennent toujours. Tuiles des rôles par quatre quand la colonne est large, deux par deux sinon.
+-- la page (visible sans faire défiler). Beta 2.3.2 (paliers) : deux colonnes à partir de 760 px virtuels ; en dessous,
+-- une seule colonne, la carte sous les réglages. Tuiles des rôles par quatre quand la colonne est large, deux par deux
+-- sinon.
 local function home(app,x,y,w)
- local top,rw=y,math.max(260,math.min(300,math.floor(w*0.34)))
- w=w-rw-16
+ local full=w
+ local two=W.frame().tier>=2
+ local top,rw=y,two and math.max(260,math.min(300,math.floor(w*0.34))) or 0
+ if two then w=w-rw-16 end
  -- Renommage (Beta 2.1.1) : l'ancien dossier SpotterEnginer encore installé ferait parler deux radios.
  if app.oldFolder then y=y+W.message(L.t.home.oldFolder,x,y,w,'er')+10 end
  y=y+linkPanel(app,x,y,w)+14
@@ -349,10 +376,13 @@ local function home(app,x,y,w)
  -- ce bureau ; l'état à côté.
  do
   local all=app.allLocked()
-  local bw=math.min(300,(w-10)/2)
+  local label=longer(L.t.home.unlockAll,L.t.home.lockAll)
+  local chip=all and L.t.home.lockedState or L.t.home.editState
+  local bw=math.min(w,math.max(math.min(300,(w-10)/2),W.buttonWidth(label,34)))
   if W.button('home_lockall',all and L.t.home.unlockAll or L.t.home.lockAll,x,y,bw,34,not all) then app.lockAll(not all) end
-  W.dotChip(all and L.t.home.lockedState or L.t.home.editState,x+bw+12,y+8,all and 'n' or 'a')
-  y=y+46
+  -- Puce d'état à droite du bouton, ou dessous quand elle n'y tient pas.
+  if x+bw+12+W.dotChipWidth(chip)<=x+w then W.dotChip(chip,x+bw+12,y+8,all and 'n' or 'a'); y=y+46
+  else W.dotChip(chip,x,y+42,all and 'n' or 'a'); y=y+70 end
  end
  W.heading(L.t.home.voices,x,y,w,fmt('voicesOf',L.t.home.voicesOf,app.voicePresent or 0,app.voiceTotal or 0)); y=y+30
  -- Volumes et son de la voiture pendant la radio : seulement dans l'onglet Radio (demande du pilote, 15/11/2026).
@@ -361,7 +391,8 @@ local function home(app,x,y,w)
  voiceTest(app,x,y,'')
  y=y+40
  y=y+W.message(L.t.home.overlays,x,y,w,'ok')+14
- return math.max(y,whk(app,x+w+16,top,rw)+14)
+ if two then return math.max(y,whk(app,x+w+16,top,rw)+14) end
+ return whk(app,x,y+6,full)+14
 end
 -- Bureaux d'applications AC (comme SuperHUD) : bureau courant, overlays affichés sur chacun, copie, vidage.
 local function desktopPanel(app,x,y,w)
@@ -369,20 +400,23 @@ local function desktopPanel(app,x,y,w)
  local d=app.desktop or 1
  if not app.desktopAvailable then y=y+W.message(O.desktopNone,x,y,w,'wn')+6 end
  local counts=app.desktopCounts and app.desktopCounts() or {}
- local tw=(w-10*(Config.desktopCount-1))/Config.desktopCount
+ -- Beta 2.3.2 : quatre tuiles sur une ligne quand chacune garde 130 px, sinon deux par deux.
+ local per=(w-10*(Config.desktopCount-1))/Config.desktopCount>=130 and Config.desktopCount or 2
+ local tw=(w-10*(per-1))/per
  for n=1,Config.desktopCount do
-  local bx=x+(n-1)*(tw+10); local on=n==d
-  W.rect(bx,y,tw,46,on and c.select or c.block)
-  if on then W.frameRect(bx,y,tw,46,c.cyan) end
-  W.text(W.upper(desktopName(n)),bx+10,y+6,13,on and c.cyanText or c.soft,'cond')
+  local col=(n-1)%per; local line=math.floor((n-1)/per)
+  local bx=x+col*(tw+10); local by=y+line*56; local on=n==d
+  W.rect(bx,by,tw,46,on and c.select or c.block)
+  if on then W.frameRect(bx,by,tw,46,c.cyan) end
+  W.cell(W.upper(desktopName(n)),bx+10,by+6,tw-20,13,on and c.cyanText or c.soft,'cond')
   local k=counts[n] or -1
-  W.text(k<0 and O.desktopEmpty or fmt(idOf('deskShown_',n),O.desktopShown,k),bx+10,y+25,11,c.label,'body')
+  W.cell(k<0 and O.desktopEmpty or fmt(idOf('deskShown_',n),O.desktopShown,k),bx+10,by+25,tw-20,11,c.label,'body')
  end
- y=y+56
- local bw=(w-10)/2
- if W.button('desk_copy',O.copyAll,x,y,bw,28) then app.copyDesktopToAll() end
- if W.button('desk_clear',O.clearDesk,x+bw+10,y,bw,28) then app.clearDesktop() end
- return y+38
+ y=y+math.ceil(Config.desktopCount/per)*56
+ local rh=buttonRow(x,y,w,2,O.copyAll,O.clearDesk)
+ if W.button('desk_copy',O.copyAll,BX[1],BY[1],BW[1],28) then app.copyDesktopToAll() end
+ if W.button('desk_clear',O.clearDesk,BX[2],BY[2],BW[2],28) then app.clearDesktop() end
+ return y+rh+10
 end
 -- Résumé du plan (page Stratégie), avec les valeurs et les mots de l'overlay Stratégie : perte au tour sur des pneus
 -- neufs maintenant et au tour d'arrêt ; perte aux stands et carburant en tours (Engineer.fuelStatus : marge déduite, à
@@ -508,7 +542,8 @@ local function diag(app,x,y,w)
  y=y+14
  if W.visible(y,28) then
   local armed=app.real-(app.view and app.view.confirmReset or -1e9)<4
-  if W.button('reset_all',armed and L.t.ui.confirm or L.t.ui.resetAll,x,y,320,28,armed,nil,armed and 'danger' or nil) then
+  local bw=math.min(w,math.max(320,W.buttonWidth(longer(L.t.ui.confirm,L.t.ui.resetAll),28)))
+  if W.button('reset_all',armed and L.t.ui.confirm or L.t.ui.resetAll,x,y,bw,28,armed,nil,armed and 'danger' or nil) then
    if armed then app.resetAll(); app.view.confirmReset=-1e9 else app.view.confirmReset=app.real end
   end
  end
@@ -529,13 +564,16 @@ end
 function CUSTOM.mute(app,x,y,w)
  y=y+10
  if W.visible(y,28) then
-  if W.button('radio_mute',app.radioMuted and L.t.ui.unmute or L.t.ui.mute,x,y,220,28,app.radioMuted) then app.toggleMute() end
+  local bw=math.min(w,math.max(220,W.buttonWidth(longer(L.t.ui.unmute,L.t.ui.mute),28)))
+  if W.button('radio_mute',app.radioMuted and L.t.ui.unmute or L.t.ui.mute,x,y,bw,28,app.radioMuted) then app.toggleMute() end
  end
  y=y+38
  return y+W.message(L.t.home.silent,x,y,w,'mut')+6
 end
 -- Langues (Beta 2.3.0, src/packs.lua) : l'anglais (porté par l'app), puis chaque langue installée ou publiée : état,
 -- version, actions (choisir, installer, mettre à jour, retirer, annuler) ; liste demandée à GitHub, lien vers le dépôt.
+-- Bouton d'une ligne de langue, placé à gauche de right : abscisse et largeur (aucune fermeture par image).
+local function packButton(label,right) local bw=math.max(90,W.buttonWidth(label,26)); return right-bw,bw end
 local function packRow(app,x,y,w,code)
  local m=app.packs; local P=L.t.packs; local c=W.colors()
  local inst=m.installed[code]; local r=m.remote and m.remote[code]
@@ -556,32 +594,35 @@ local function packRow(app,x,y,w,code)
  else state=P.notInstalled end
  if m.orphans[code] and not inst and (view==nil or view=='install') then state=L.t.packs.orphan end
  local stateCol=view=='failed' and c.dangerText or view=='update' and c.cyanText or c.muted
- local bx=x+w-100
- local left=x+w
+ -- Beta 2.3.2 : boutons à la largeur de leur libellé (au moins 90), de droite à gauche ; état jusqu'aux boutons, sur deux
+ -- lignes s'il le faut (jamais réduit).
  local busy=Packs.busy(m)
+ local right=x+w
+ local left=x+w
  if (view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady') and not Packs.progress(m,code) then
-  if W.button('pack_cancel_'..code,P.cancel,bx,y+4,100,26) then app.packAct('cancel',code) end
-  left=bx
+  local bx,bw=packButton(P.cancel,right); right=bx-10; left=bx
+  if W.button('pack_cancel_'..code,P.cancel,bx,y+4,bw,26) then app.packAct('cancel',code) end
  elseif view=='install' or view=='update' or view=='failed' and r then
-  if W.button('pack_get_'..code,(view=='update' or view=='failed' and inst) and P.update or P.install,bx,y+4,100,26,not busy,nil,busy and 'disabled' or 'primary') then app.packAct('install',code) end
-  left=bx; bx=bx-110
+  local label=(view=='update' or view=='failed' and inst) and P.update or P.install
+  local bx,bw=packButton(label,right); right=bx-10; left=bx
+  if W.button('pack_get_'..code,label,bx,y+4,bw,26,not busy,nil,busy and 'disabled' or 'primary') then app.packAct('install',code) end
  end
  if (inst or m.orphans[code] and not using) and not (view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady') then
   local v=app.view; local key='remove_'..code
   local armed=v and app.real-(v[key] or -1e9)<4
-  if W.button('pack_remove_'..code,armed and P.confirm or P.remove,bx,y+4,100,26,armed,nil,busy and 'disabled' or armed and 'danger' or nil) and not busy then
+  local bx,bw=packButton(longer(P.confirm,P.remove),right); right=bx-10; left=bx
+  if W.button('pack_remove_'..code,armed and P.confirm or P.remove,bx,y+4,bw,26,armed,nil,busy and 'disabled' or armed and 'danger' or nil) and not busy then
    if armed then app.packAct('remove',code); v[key]=-1e9 elseif v then v[key]=app.real end
   end
-  left=bx; bx=bx-110
  end
  if (code=='EN' or inst) and not using then
-  if W.button('pack_use_'..code,P.use,bx,y+4,100,26) then app.set('language',code) end
-  left=bx
- elseif using then local cw=W.chipWidth(P.inUse); W.chip(P.inUse,bx+100-cw,y+9,'c'); left=math.min(left,bx+100-cw) end
- -- État jusqu'aux boutons de la ligne, coupé s'il est trop long (jamais sous un bouton).
+  local bx,bw=packButton(P.use,right); right=bx-10; left=bx
+  if W.button('pack_use_'..code,P.use,bx,y+4,bw,26) then app.set('language',code) end
+ elseif using then local cw=W.chipWidth(P.inUse); W.chip(P.inUse,right+10-cw,y+9,'c'); left=math.min(left,right+10-cw) end
  local sx=x+math.min(w*0.3,110); local sw=math.max(40,left-8-sx)
- local size=W.shrink(state,sw,11,9,'body')
- W.cell(state,sx,y+11+(11-size)/2,sw,size,stateCol,'body')
+ local lines=W.lines(state,sw,11,'body')
+ if #lines<=1 then W.cell(state,sx,y+11,sw,11,stateCol,'body')
+ else W.cell(lines[1],sx,y+4,sw,11,stateCol,'body'); W.cell(#lines>2 and lines[2]..' '..lines[3] or lines[2],sx,y+19,sw,11,stateCol,'body') end
  W.rect(x,y+35,w,1,c.ruleSoft)
  return y+36
 end
@@ -608,11 +649,11 @@ function CUSTOM.languages(app,x,y,w)
  elseif m.phase=='failed' then y=y+W.message(P.failed[m.error] or P.failed.net,x,y,w,'wn')+6
  elseif not m.remote then y=y+W.message(P.none,x,y,w,'mut')+6 end
  if W.visible(y,28) then
-  local bw=(w-10)/2
-  if W.button('pack_check',P.check,x,y,bw,28,false,nil,(m.phase=='checking' or not app.packPort.ready) and 'disabled' or nil) and m.phase~='checking' then app.packAct('check') end
-  if W.button('pack_page',P.page,x+bw+10,y,bw,28) then app.packAct('page') end
+  buttonRow(x,y,w,2,P.check,P.page)
+  if W.button('pack_check',P.check,BX[1],BY[1],BW[1],28,false,nil,(m.phase=='checking' or not app.packPort.ready) and 'disabled' or nil) and m.phase~='checking' then app.packAct('check') end
+  if W.button('pack_page',P.page,BX[2],BY[2],BW[2],28) then app.packAct('page') end
  end
- y=y+38
+ y=y+buttonRow(x,y,w,2,P.check,P.page)+10
  return y+W.message(P.help,x,y,w,'mut')+6
 end
 -- Édition en jeu : ouvrir ou fermer depuis ici aussi, position du bouton, retour en haut au centre.
@@ -620,11 +661,11 @@ function CUSTOM.editor(app,x,y,w)
  local O=L.t.ovui; local cfg=app.cfg
  y=y+10
  if W.visible(y,28) then
-  local bw=(w-10)/2
-  if W.button('ed_toggle',app.editing and O.closeEditor or O.openEditor,x,y,bw,28,app.editing) then app.toggleEditor() end
-  if W.button('ed_home',O.editorHome,x+bw+10,y,bw,28,false,nil,(cfg.editorX<0 and cfg.editorY<0) and 'disabled' or nil) then app.set('editorX',-1); app.set('editorY',-1) end
+  buttonRow(x,y,w,2,longer(O.closeEditor,O.openEditor),O.editorHome)
+  if W.button('ed_toggle',app.editing and O.closeEditor or O.openEditor,BX[1],BY[1],BW[1],28,app.editing) then app.toggleEditor() end
+  if W.button('ed_home',O.editorHome,BX[2],BY[2],BW[2],28,false,nil,(cfg.editorX<0 and cfg.editorY<0) and 'disabled' or nil) then app.set('editorX',-1); app.set('editorY',-1) end
  end
- y=y+38
+ y=y+buttonRow(x,y,w,2,longer(O.closeEditor,O.openEditor),O.editorHome)+10
  local where=(cfg.editorX<0 and cfg.editorY<0) and O.editorAt or fmt('editorMoved',O.editorMoved,math.max(0,cfg.editorX),math.max(0,cfg.editorY))
  return y+W.message(where,x,y,w,'mut')+6
 end
@@ -632,25 +673,25 @@ function CUSTOM.overlayActions(app,x,y,w)
  local O=L.t.ovui
  y=y+10
  local all=app.allLocked()
- local bw=(w-20)/3
- if W.visible(y,28) then
-  if W.button('ov_lockall',all and O.unlockAll or O.lockAll,x,y,bw,28,not all) then app.lockAll(not all) end
-  if W.button('ov_transp',O.transparent,x+bw+10,y,bw,28) then app.backgrounds('transparent') end
-  if W.button('ov_solid',O.solid,x+2*(bw+10),y,bw,28) then app.backgrounds('solid') end
+ local rh=buttonRow(x,y,w,3,longer(O.unlockAll,O.lockAll),O.transparent,O.solid)
+ if W.visible(y,rh) then
+  if W.button('ov_lockall',all and O.unlockAll or O.lockAll,BX[1],BY[1],BW[1],28,not all) then app.lockAll(not all) end
+  if W.button('ov_transp',O.transparent,BX[2],BY[2],BW[2],28) then app.backgrounds('transparent') end
+  if W.button('ov_solid',O.solid,BX[3],BY[3],BW[3],28) then app.backgrounds('solid') end
  end
- y=y+38
+ y=y+rh+10
  return y+W.message(O.howto,x,y,w,'mut')+6
 end
 function CUSTOM.overlay(app,x,y,w,sec)
  local O=L.t.ovui; local o=sec.overlay
  local key=idOf(o,'Locked')
  local locked=app.cfg[key]
- if W.visible(y,28) then
-  local bw=(w-10)/2
-  if W.button(idOf('ov_center_',o),O.recenter,x,y,bw,28) then app.recenter(o) end
-  if W.button(idOf('ov_lock_',o),locked and O.unlock or O.lock,x+bw+10,y,bw,28,not locked) then app.set(key,not locked) end
+ local rh=buttonRow(x,y,w,2,O.recenter,longer(O.unlock,O.lock))
+ if W.visible(y,rh) then
+  if W.button(idOf('ov_center_',o),O.recenter,BX[1],BY[1],BW[1],28) then app.recenter(o) end
+  if W.button(idOf('ov_lock_',o),locked and O.unlock or O.lock,BX[2],BY[2],BW[2],28,not locked) then app.set(key,not locked) end
  end
- y=y+38
+ y=y+rh+10
  if not locked then y=y+W.message(O.howto,x,y,w,'ok')+6 end
  return y+4
 end
@@ -685,8 +726,13 @@ local function column(app,v,tab,x,top,w,bottom)
  end
  local role=Config.roles[tab]
  local roleOn=not role or app.cfg[role]==true
- W.label(tab=='overlays' and desktopName(app.desktop or 1) or L.t.nav[tab],x+10,top+10,c.soft)
  local count=fmt('sectionsOn',L.t.ui.sectionsOn,on,total)
+ -- Beta 2.3.2 : titre de la colonne avant le nombre de sections ; barre réduite où les deux ne tiennent pas : nombre
+ -- court (« 10/11 »).
+ local countRight=role and x+w-48 or x+w-10
+ local title=W.upper(tab=='overlays' and desktopName(app.desktop or 1) or L.t.nav[tab])
+ if W.width(title,11,'label')+8+W.width(count,11,'mono')>countRight-(x+10) then count=fmt('sectionsShort','%d/%d',on,total) end
+ W.cell(title,x+10,top+10,countRight-W.width(count,11,'mono')-8-(x+10),11,c.soft,'label')
  if role then
   W.right(count,x+w-48,top+10,11,c.label,'mono')
   local t=L.t.keys[role]
@@ -714,7 +760,11 @@ local function column(app,v,tab,x,top,w,bottom)
      -- Nom court dans la colonne quand le titre complet n'y tient pas.
      local short=L.t.sec[sec.id] and L.t.sec[sec.id][3]
      local name=short or secText(sec)
-     if W.nav(idOf('sec_',sec.id),name,x,y,w,cur==sec,not secOn or not roleOn,n>0 and str(idOf('secN_',sec.id),n) or '',nil,28) then v.section[tab]=sec.id end
+     -- Beta 2.3.2 : nom coupé par « … » (barre réduite) : le titre complet en infobulle.
+     local count=n>0 and str(idOf('secN_',sec.id),n) or ''
+     local room=w-56-(n>0 and W.width(count,11,'mono')+8 or 0)
+     local tip=W.width(name,12,'sb')>room and (secText(sec)) or nil
+     if W.nav(idOf('sec_',sec.id),name,x,y,w,cur==sec,not secOn or not roleOn,count,tip,28) then v.section[tab]=sec.id end
      if sec.master and W.switch(idOf('sec_sw_',sec.id),x+w-38,y+6,secOn) then app.set(sec.master,not secOn) end
     end
     if shown then y=y+28 end
@@ -857,6 +907,11 @@ function M.draw(v,app)
  if not v.fonts then v.fonts=true; if W.fontDir~=app.fontDir then W.setFonts(app.fontDir) end end
  app.view=v
  L.set(app.cfg.language)
+ -- Beta 2.3.2 : taille du texte choisie (seule échelle de la fenêtre ; la mise en page suit la largeur, src/kit.lua),
+ -- appliquée au relâcher du bouton : pendant le glisser de son curseur, la fenêtre garde son échelle (sinon le curseur
+ -- bougerait sous la souris).
+ if not (v.textScale and ui.mouseDown(0)) then v.textScale=app.cfg.windowScale or 1 end
+ W.textScale=v.textScale
  local f=W.begin('spe')
  local c=W.colors()
  local w,h=f.w,f.h
@@ -879,7 +934,13 @@ function M.draw(v,app)
  -- Beta 2.3.2 : 38 px par langue, 152 au plus (place de 4 langues) : avec 5 langues ou plus, les cases rétrécissent
  -- (codes de 2 lettres, toujours lisibles) et l'en-tête garde la même place pour les boutons de mise à jour.
  local lw=math.min(38*#langs,152)
- local edge=w-12-cross-44-lw-14-W.dotChipWidth(chip)-(app.radioMuted and W.dotChipWidth(L.t.ui.mutedChip)+8 or 0)
+ -- Beta 2.3.2 (en-tête compacté, fenêtre étroite) : puces de la liaison et de la radio coupée réduites à leur point (texte
+ -- en infobulle) quand la version ne tiendrait plus entre le nom et elles.
+ local versionW=W.width(tostring(app.version or '?'),11,'mono')+28
+ local compact=x+versionW>w-12-cross-44-lw-14-W.dotChipWidth(chip)-(app.radioMuted and W.dotChipWidth(L.t.ui.mutedChip)+8 or 0)-12
+ local chipW=compact and 22 or W.dotChipWidth(chip)
+ local muteW=app.radioMuted and (compact and 22 or W.dotChipWidth(L.t.ui.mutedChip))+8 or 0
+ local edge=w-12-cross-44-lw-14-chipW-muteW
  x=updateHeader(app,v,x,edge-12)
  x=packHeader(app,v,x,edge-12)
  local right=w-12
@@ -900,10 +961,12 @@ function M.draw(v,app)
  local picked=W.segment('lang',langs,right-lw,12,lw,24,sel)
  if picked and langs[picked]~=app.cfg.language then app.set('language',langs[picked]) end
  right=right-lw-14
- local cw=W.dotChipWidth(chip)
- local left=right-cw
- W.dotChip(chip,left,15,kind)
- if app.radioMuted then local mw=W.dotChipWidth(L.t.ui.mutedChip); left=left-mw-8; W.dotChip(L.t.ui.mutedChip,left,15,'r') end
+ local left=right-chipW
+ if compact then W.dotChip('',left,15,kind); W.help(chip,left,15,chipW,18,4) else W.dotChip(chip,left,15,kind) end
+ if app.radioMuted then
+  left=left-muteW
+  if compact then W.dotChip('',left,15,'r'); W.help(L.t.ui.mutedChip,left,15,22,18,4) else W.dotChip(L.t.ui.mutedChip,left,15,'r') end
+ end
  -- Bureau, puis le rôle de l'app : chacun seulement s'il tient avant la partie droite (fenêtre étroite).
  do
   local label=W.upper(desktopName(app.desktop or 1))
@@ -929,7 +992,8 @@ function M.draw(v,app)
   W.clip()
   W.scroll(v.scroll,key,x0,top,cw2+10,ch,bottom-t0+10)
  else
-  local navW=228
+  -- Beta 2.3.2 (paliers) : barre latérale pleine à partir de 900 px virtuels, réduite en dessous.
+  local navW=f.tier==3 and 228 or 180
   column(app,v,v.tab,12,top,navW,h-12)
   pane(app,v,v.tab,current(v,v.tab,app.has),12+navW+10,top,w-12-navW-10-12,h-12)
  end
