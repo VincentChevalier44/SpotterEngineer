@@ -24,7 +24,8 @@ sys.path.insert(0, str(APP / 'tools'))
 import run  # noqa: E402
 import apercu_ui as ap  # noqa: E402
 
-WIDTHS = [640, 760, 900, 1100, 1400, 1920]
+# 860 : taille par défaut de la fenêtre (manifest.ini, SIZE).
+WIDTHS = [640, 760, 860, 900, 1100, 1400, 1920]
 HEIGHTS = [520, 1000]
 TEXT_SCALES = [1, 1.25, 1.5]
 OVERLAY_SCALES = [0.65, 0.8, 1.0, 1.15, 1.37, 1.6]
@@ -192,6 +193,18 @@ def bench(langs_wanted=None, widths=WIDTHS, heights=HEIGHTS, scales=TEXT_SCALES,
                     ap.render(host.ops, 1920, 1080, out_dir / f"{lang}_overlays_{s}{'_cam' if cam is not None else ''}.png", bg=(70, 80, 70, 255))
             if cam is not None:
                 lua.execute("HOST.sim.focusedCar=nil; HOST.clock=HOST.clock+1/30; script.update(1/30)")
+        # Mode édition en jeu : bouton et panneau d'édition (fenêtres spe_edit, spe_editp) au-dessus des overlays.
+        if overlays:
+            app.toggleEditor()
+            for s_ in (0.8, 1.0, 1.37):
+                for o in ('spotter', 'engineer', 'strategy'):
+                    app.set(o + 'Scale', s_)
+                lua.execute("HOST.ops={}; HOST.windowIds={}; HOST.space=vec2(1920,1080); script.SPE__HUD()")
+                lua.execute("HOST.ops={}; HOST.windowIds={}; HOST.space=vec2(1920,1080); script.SPE__HUD()")
+                found += defects(host.ops, f'{lang} édition ×{s_}')
+                if png and lang in ('FR', 'DE') and s_ == 1.0:
+                    ap.render(host.ops, 1920, 1080, out_dir / f"{lang}_edition.png", bg=(70, 80, 70, 255))
+            app.toggleEditor()
         for o in ('spotter', 'engineer', 'strategy'):
             app.set(o + 'Scale', 1)
     # Commandes : même ensemble à toutes les largeurs (une commande perdue en fenêtre étroite est un défaut).

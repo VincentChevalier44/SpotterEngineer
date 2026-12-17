@@ -466,6 +466,39 @@ function M.planLines(app)
  local t=app.engineer.strategist
  return summaryLines(app,t,t.plan,L.t.ov,L.mark())
 end
+-- Beta 2.3.2 (responsive) : ligne du résumé trop longue pour la colonne (allemand, fenêtre étroite) : passe à la ligne
+-- aux séparateurs « · », puis aux mots ; jamais de police réduite ni de texte hors du cadre. Découpes mémorisées par
+-- taille et largeur en pixels (oubliées au-delà de 200 entrées).
+local sepCache,sepCount={},0
+local function sepLines(str,w,size,r)
+ local key=str..'\0'..W.px(size)..'\0'..math.floor(w*W.frame().s+0.5)..'\0'..tostring(r)
+ local hit=sepCache[key]
+ if hit then return hit end
+ local out={}
+ if W.width(str,size,r)<=w then out[1]=str else
+  local cur
+  for seg in (str..SEP):gmatch('(.-)'..SEP:gsub('%p','%%%0')) do
+   local cand=cur and cur..SEP..seg or seg
+   if W.width(cand,size,r)<=w then cur=cand else
+    if cur then out[#out+1]=cur end
+    cur=nil
+    local parts=W.lines(seg,w,size,r)
+    for i=1,#parts-1 do out[#out+1]=parts[i] end
+    cur=parts[#parts]
+   end
+  end
+  if cur then out[#out+1]=cur end
+ end
+ sepCount=sepCount+1; if sepCount>200 then sepCache={}; sepCount=1 end
+ sepCache[key]=out
+ return out
+end
+-- Lignes dessinées, pas de la première ligne puis 1,35 fois la taille par ligne ajoutée.
+local function planLine(str,x,y,w,size,col,r,pitch)
+ local list=sepLines(str,w,size,r)
+ for i,line in ipairs(list) do W.text(line,x,y+(i-1)*size*1.35,size,col,r) end
+ return y+pitch+(#list-1)*size*1.35
+end
 local function planSummary(app,x,y,w)
  local c=W.colors(); local t=app.engineer and app.engineer.strategist; local plan=t and t.plan
  local o=L.t.ov
@@ -475,10 +508,10 @@ local function planSummary(app,x,y,w)
   return y
  end
  local line1,line2,lineLoss,line3=summaryLines(app,t,plan,o,L.mark())
- W.text(line1,x,y,14,c.text,'cond'); y=y+24
- W.text(line2,x,y,12,c.muted,'mono'); y=y+20
- W.text(lineLoss,x,y,12,c.muted,'mono'); y=y+20
- if line3~='' then W.text(line3,x,y,12,c.muted,'mono'); y=y+20 end
+ y=planLine(line1,x,y,w,14,c.text,'cond',24)
+ y=planLine(line2,x,y,w,12,c.muted,'mono',20)
+ y=planLine(lineLoss,x,y,w,12,c.muted,'mono',20)
+ if line3~='' then y=planLine(line3,x,y,w,12,c.muted,'mono',20) end
  return y+10
 end
 local function radioLog(app,x,y,w)
@@ -992,8 +1025,9 @@ function M.draw(v,app)
   W.clip()
   W.scroll(v.scroll,key,x0,top,cw2+10,ch,bottom-t0+10)
  else
-  -- Beta 2.3.2 (paliers) : barre latérale pleine à partir de 900 px virtuels, réduite en dessous.
-  local navW=f.tier==3 and 228 or 180
+  -- Beta 2.3.2 (paliers) : barre latérale pleine à partir de 900 px virtuels, réduite en dessous (200 : les noms des
+  -- sections y gardent au moins la place de la 2.3.1 à 860 px, taille de la fenêtre par défaut).
+  local navW=f.tier==3 and 228 or 200
   column(app,v,v.tab,12,top,navW,h-12)
   pane(app,v,v.tab,current(v,v.tab,app.has),12+navW+10,top,w-12-navW-10-12,h-12)
  end
