@@ -260,7 +260,7 @@ function T.overlay_settings_apply()
  check(app.cfg.spotterBackground=='transparent' and app.cfg.strategyAccent==false,'transparent backgrounds without decorative band')
  app.set('spotterHeader',false); app.set('spotterContent',0.5); app.set('spotterScale',1.4)
  H.windowIds={}; script.SPE__HUD(); check(H.fonts==0,'fonts balanced with header off and content alpha')
- app.recenter('spotter'); check(app.cfg.spotterX==-1 and app.cfg.spotterScale==1,'recenter')
+ app.recenter('spotter'); check(app.cfg.spotterX==-1 and app.cfg.spotterScale==0.85,'recenter (size of a new install, 0.85)')
  app.lockAll(false); check(not app.allLocked(),'unlock all'); app.lockAll(true); check(app.allLocked(),'lock all')
 end
 -- Chaque onglet et chaque section de la fenêtre de réglages, en français puis en anglais, à la taille d'origine
@@ -304,7 +304,7 @@ function T.every_settings_page_draws()
  -- Réinitialiser une section, puis tout (deux clics) : valeurs par défaut, langue gardée.
  app.set('gapEvery',4); app.set('spotterScale',1.6)
  app.resetAll()
- check(app.cfg.gapEvery==2 and app.cfg.spotterScale==1 and app.cfg.language=='EN','reset all keeps the language')
+ check(app.cfg.gapEvery==2 and app.cfg.spotterScale==0.85 and app.cfg.language=='EN','reset all keeps the language')
  app.toggleMute(); check(app.radioMuted==true and app.voice.muted==true,'radio muted'); app.toggleMute(); check(not app.voice.muted,'radio back')
 end
 -- Beta 2.3.2 (méthode responsive commune v4, triple écran) : overlays par défaut sur le tiers central d'un écran plus
@@ -331,7 +331,7 @@ function T.overlays_triple_screen_default_place()
   if sp and st then
    check(sp.x==math.floor(zx+zw*0.015+0.5) and sp.x==math.floor(sp.x),name..': spotter at '..sp.x)
    check(st.x+st.w<=zx+zw and st.x>=zx+zw/2,name..': strategy on the right of the zone, '..st.x)
-   check(math.abs(sp.w-Overlays.design.spotter)<1e-9,name..': default size not from the screen ('..sp.w..')')
+   check(math.abs(sp.w-Overlays.design.spotter*0.85)<1e-9,name..': default size (0.85) not from the screen ('..sp.w..')')
   end
  end
  -- Position enregistrée par le joueur : jamais déplacée par le triple écran.
@@ -344,6 +344,8 @@ end
 function T.overlay_drag_resize_and_lock()
  race(true,30,false)
  local app=SPE_TEST.app
+ -- Taille 1 posée (défaut 0,85 depuis la méthode v5) : les valeurs attendues ci-dessous partent de 1.
+ app.set('spotterScale',1)
  app.set('spotterLocked',false)
  H.activeId='##spe_mv1_spotter'; H.delta=vec2(10,5); script.SPE__HUD()
  check(app.cfg.spotterX==math.floor(1920*0.015+10+0.5) and app.cfg.spotterY==math.floor(1080*0.26+5+0.5),'dragged: '..app.cfg.spotterX..','..app.cfg.spotterY)
@@ -1393,21 +1395,25 @@ end
 -- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : carte compacte de l'Accueil (Beta 2.2.3), à
 -- droite et visible sans défiler (fenêtre par défaut et la plus étroite) ; plus d'onglet ; Patreon par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette
 -- app sans lien ; trois tuiles, aucune app non publiée nommée ; logo dessiné ; liens https seulement (Port.openURL).
--- Beta 2.3.2 (fenêtres responsive et nettes, méthode commune des apps WHK Racing, v4 : 0,75 à 1,5, fenêtre de 480 px) : taille du texte choisie = seule
--- échelle de la fenêtre (jamais selon la largeur) ; plancher à 640 px virtuels par pas de 0,05 ; palier de mise en
--- page ; nouvelle taille appliquée au relâcher du bouton ; bornes et valeur par défaut.
+-- Beta 2.3.2 (fenêtres responsive et nettes, méthode commune des apps WHK Racing, v5 : fenêtre = zoom net) : taille du
+-- texte choisie u (0,5 à 1,5, défaut 0,85) ; une fenêtre plus étroite que la mise en page complète (860 × u) réduit tout
+-- en proportion, par pas de 0,05, jamais sous 0,5 ; plus large, la page s'élargit ; palier de mise en page ; nouvelle
+-- taille appliquée au relâcher du bouton ; bornes et valeur par défaut.
 function T.window_text_size()
  race(true,10,false)
  local app=SPE_TEST.app
  local W=require('src/kit'); local Config=require('src/config')
- check(app.cfg.windowScale==1 and Config.index.windowScale[3]==0.75 and Config.index.windowScale[4]==1.5,'text size 1 by default, 0.75 to 1.5')
+ check(app.cfg.windowScale==0.85 and Config.index.windowScale[3]==0.5 and Config.index.windowScale[4]==1.5,'text size 0.85 by default, 0.5 to 1.5')
  H.space=vec2(860,640); script.SPE__MAIN(); app.view.tab='home'
- for _,case in ipairs({{1920,1,1,3},{860,1,1,2},{900,1,1,3},{760,1,1,2},{640,1,1,1},{1100,1.5,1.5,1},{1350,1.5,1.5,3},{800,1.5,1.25,1},{640,1.5,1,1},{480,1,0.75,1},{560,1,0.85,1},{480,0.75,0.75,1},{640,0.75,0.75,2},{900,0.75,0.75,3},{480,1.5,0.75,1}}) do
+ -- {largeur, taille choisie, échelle attendue, palier attendu}
+ for _,case in ipairs({{731,0.85,0.85,2},{860,0.85,0.85,3},{1920,0.85,0.85,3},{860,1,1,2},{900,1,1,3},{1920,1,1,3},
+  {700,0.85,0.8,2},{600,0.85,0.65,3},{480,0.85,0.55,2},{430,0.85,0.5,2},{480,1,0.55,2},{480,0.5,0.5,3},{300,0.85,0.5,1},{860,0.5,0.5,3},
+  {1290,1.5,1.5,2},{1350,1.5,1.5,3},{1100,1.5,1.25,2},{640,1.5,0.7,3},{760,1,0.85,2}}) do
   app.set('windowScale',case[2]); H.space=vec2(case[1],640); script.SPE__MAIN()
   local f=W.frame()
   local name=case[1]..' px at '..case[2]..'x'
   check(math.abs(f.s-case[3])<1e-9,name..': scale '..f.s..' (expected '..case[3]..')')
-  check(f.tier==(case[1]/case[3]>=900 and 3 or case[1]/case[3]>=760 and 2 or 1) and f.tier==case[4],name..': tier '..tostring(f.tier))
+  check(f.tier==case[4],name..': tier '..tostring(f.tier)..' (expected '..case[4]..')')
   check(app.errors.count==0 and H.fonts==0 and H.clips==0,name..': drawn cleanly')
  end
  -- Curseur glissé : la fenêtre garde son échelle tant que le bouton est tenu, puis prend la nouvelle au relâcher.
@@ -1416,7 +1422,7 @@ function T.window_text_size()
  check(W.frame().s==1,'scale kept while the mouse button is held')
  H.mouseDown=false; script.SPE__MAIN()
  check(math.abs(W.frame().s-1.4)<1e-9,'new scale on release')
- app.set('windowScale',1); H.space=vec2(860,640); script.SPE__MAIN()
+ app.set('windowScale',0.85); H.space=vec2(860,640); script.SPE__MAIN()
 end
 function T.whk_section_links()
  H.extraFiles={[H.appsDir..'/SpotterEngineer/whk_logo.png']='png'}
@@ -1454,16 +1460,15 @@ function T.whk_section_links()
  app.set('language','EN'); H.texts={}; script.SPE__MAIN()
  check(texted('Enjoying our free apps?') and texted('SUPPORT WHK RACING ON PATREON') and texted('THIS APP'),'English content')
  app.set('language','FR')
- -- Beta 2.3.2 (paliers, jamais de zoom) : deux colonnes à partir de 760 px, Patreon visible sans défiler dans la plus
- -- petite hauteur (520) ; en dessous (640, largeur minimale), une colonne, la carte sous les réglages.
+ -- Beta 2.3.2 (méthode v5 : sous sa mise en page complète, la fenêtre se réduit en proportion) : la carte reste à droite
+ -- et Patreon visible sans défiler à toutes les tailles, jusqu'à la fenêtre minimale (480 × 390).
  H.space=vec2(760,520); H.texts={}; script.SPE__MAIN()
  -- Libellé du bouton Patreon sur une ou deux lignes selon la mesure (approchée dans l'hôte).
  local nx=at('WHK RACING'); local _,ny=at('SOUTENIR WHK'); local vx=at('TESTER LA VOIX')
  check(nx and vx and nx>400 and vx<100 and ny and ny+25<520,'760 px: card on the right, Patreon visible')
- H.space=vec2(640,2000); H.texts={}; script.SPE__MAIN()
- local cx,cy=at('WHK RACING'); local _,ty=at('TESTER LA VOIX')
- check(cx and cy and ty and cx<120 and cy>ty,'640 px: one column, card under the settings')
- H.space=vec2(640,520)
+ H.space=vec2(480,390); H.texts={}; script.SPE__MAIN()
+ local cx=at('WHK RACING'); local _,cy=at('SOUTENIR WHK'); local tx=at('TESTER LA VOIX')
+ check(cx and cy and tx and cx>tx+200 and cy+15<390,'480 x 390: card on the right, Patreon visible without scrolling')
  H.clickId='##spe_whk_patreon'; script.SPE__MAIN(); H.clickId=nil
  H.clickId='##spe_whk_app_AdvancedIA'; script.SPE__MAIN(); H.clickId=nil
  check(#opened==6 and opened[5]==UI.whkPatreon and opened[6]=='https://www.overtake.gg/downloads/88581/','narrow window: links open')

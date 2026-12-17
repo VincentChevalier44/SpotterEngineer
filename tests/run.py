@@ -250,10 +250,11 @@ def main():
                 failures += 1
                 print(f'FAIL {spec.stem}.{name}: {e}')
     # LOCK_RESPONSIVE_SPOTTERENGINEER_232 (méthode responsive commune des apps WHK Racing, AdvancedIA_garde/specs/
-    # METHODE_RESPONSIVE.md) : chaque page de 480 à 1920 px (méthode v4), texte 0,75 / 1 / 1,25 / 1,5, en français et en anglais, overlays à
-    # plusieurs échelles, mesurés avec les polices livrées (tools/banc_ui.py) : tailles et positions du texte entières,
-    # aucun texte coupé sur le côté, aucun chevauchement, mêmes commandes à toutes les largeurs, Accueil en une colonne
-    # sous 760 px virtuels. Sans PIL : contrôle sauté (signalé).
+    # METHODE_RESPONSIVE.md), réécrit pour la v5 avec l'accord du pilote (17/12/2026) : chaque page de 430 à 1920 px,
+    # texte 0,5 / 0,85 / 1 / 1,25 / 1,5, en français et en anglais, overlays à plusieurs échelles, mesurés avec les
+    # polices livrées (tools/banc_ui.py) : échelle de la fenêtre conforme à la formule v5 (fenêtre étroite = tout réduit
+    # en proportion, jamais sous 0,5), tailles et positions du texte entières, aucun texte coupé sur le côté, aucun
+    # chevauchement, mêmes commandes à toutes les largeurs, Accueil selon le palier. Sans PIL : contrôle sauté (signalé).
     checks += 1
     try:
         import importlib
@@ -264,7 +265,7 @@ def main():
             failures += 1
             print(f'FAIL LOCK_RESPONSIVE_SPOTTERENGINEER_232: {len(found)} defect(s), first: ' + ' | '.join(found[:5]))
         else:
-            print('PASS LOCK_RESPONSIVE_SPOTTERENGINEER_232 (every page 480–1920 px, text 0.75–1.5x, FR and EN, overlays 0.35–1.6x)')
+            print('PASS LOCK_RESPONSIVE_SPOTTERENGINEER_232 (method v5: every page 430–1920 px, text 0.5–1.5x, FR and EN, overlays 0.35–1.6x)')
     except ImportError as e:
         print(f'SKIP LOCK_RESPONSIVE_SPOTTERENGINEER_232 (no PIL: {e})')
     recording_list()

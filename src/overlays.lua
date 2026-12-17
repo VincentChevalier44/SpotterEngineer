@@ -802,7 +802,7 @@ for _,o in ipairs(Config.overlays) do sizes[o]={w=0,h=0} end
 function M.size(o,cfg)
  local sz=sizes[o]
  if sz and sz.w>0 then return sz.w,sz.h end
- local s=cfg and cfg[K[o].scale] or 1
+ local s=cfg and cfg[K[o].scale] or Config.index[K[o].scale][2]
  return (M.design[o] or 0)*s,64*s
 end
 -- Zones à éviter (blocs de SuperHUD, puis nos overlays placés) : liste et rectangles gardés d'une image à l'autre.

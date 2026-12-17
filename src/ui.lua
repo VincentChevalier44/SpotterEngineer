@@ -943,7 +943,7 @@ function M.draw(v,app)
  -- Beta 2.3.2 : taille du texte choisie (seule échelle de la fenêtre ; la mise en page suit la largeur, src/kit.lua),
  -- appliquée au relâcher du bouton : pendant le glisser de son curseur, la fenêtre garde son échelle (sinon le curseur
  -- bougerait sous la souris).
- if not (v.textScale and ui.mouseDown(0)) then v.textScale=app.cfg.windowScale or 1 end
+ if not (v.textScale and ui.mouseDown(0)) then v.textScale=app.cfg.windowScale or W.defaultScale end
  W.textScale=v.textScale
  local f=W.begin('spe')
  local c=W.colors()

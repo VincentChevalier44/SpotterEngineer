@@ -1,12 +1,13 @@
 -- Kit de dessin « Racing 26 » (repris d'AdvancedIA src/widgets.lua, même système que SetupLab et SuperHUD) : fond
 -- quasi noir, panneaux anthracite à coin coupé, accent d'action pervenche (couleur du casque de l'app) ; boutons en parallélogramme, interrupteurs, puces,
 -- segments, curseurs avec repère du défaut. Polices livrées (fonts/, OFL) : Barlow, Barlow Condensed, JetBrains Mono ;
--- sans elles, Segoe UI et Consolas. Beta 2.3.2 (fenêtres nettes, même méthode qu'AdvancedIA) : la fenêtre n'est plus
--- zoomée selon sa largeur ; tailles de police et points arrondis au pixel entier, mise en page par paliers (src/ui.lua).
+-- sans elles, Segoe UI et Consolas. Beta 2.3.2 (fenêtres nettes, même méthode qu'AdvancedIA, v5) : la fenêtre se
+-- réduit en proportion sous sa mise en page complète ; tailles de police et points arrondis au pixel entier, mise en
+-- page par paliers (src/ui.lua).
 local W={}
 local f={ox=0,oy=0,s=1,w=900,h=700,tip=nil,tipPriority=-1,fontDepth=0,clip=nil,id='spe'}
--- Largeur minimale de la fenêtre (manifest.ini, MIN_SIZE=640,520, commune aux apps WHK Racing) : la mise en page tient
--- à partir de là (paliers de src/ui.lua : 640, 760, 900 px virtuels).
+-- Largeur virtuelle minimale de la mise en page (paliers de src/ui.lua : 640, 760, 900 px virtuels) ; dernier recours
+-- seulement, sous la taille 0,5 (méthode v5 ; manifest.ini : MIN_SIZE=480,390, commune aux apps WHK Racing).
 W.minWidth=640
 local function hex(h,a)
  local r,g,b=h:match('^#(%x%x)(%x%x)(%x%x)$')
@@ -125,9 +126,12 @@ end
 local floor=math.floor
 function W.point(x,y) return vec(floor(f.ox+x*f.s+0.5),floor(f.oy+y*f.s+0.5)) end
 local point=W.point
--- Taille du texte choisie (réglage windowScale, 1 à 1,5) : seule échelle de la fenêtre (Beta 2.3.2 : plus de zoom selon
--- la largeur). Posée par src/ui.lua avant W.begin.
-W.textScale=1
+-- Taille du texte choisie (réglage windowScale, 0,5 à 1,5, défaut 0,85) : échelle de la fenêtre tant qu'elle est assez
+-- large pour la mise en page complète (W.designW virtuels) ; plus étroite, tout se réduit (méthode v5). Posée par
+-- src/ui.lua avant W.begin.
+W.designW=860
+W.defaultScale=0.85
+W.textScale=W.defaultScale
 -- Canevas : la fenêtre en unités de la taille du texte (largeur virtuelle f.w) ; la mise en page suit le palier f.tier.
 function W.begin(id)
  -- Restes d'une image interrompue : compteurs remis à zéro sans rien refermer (les piles de CSP sont celles de
@@ -135,10 +139,11 @@ function W.begin(id)
  f.fontDepth=0; f.fontRole=nil; f.fontName=nil; f.clip=nil
  local raw=ui.getCursor(); local space=ui.availableSpace()
  f.id=id; f.ox=raw.x; f.oy=raw.y
- -- Comme AdvancedIA (méthode commune v4, triple écran) : taille bornée à 0,75–1,5 ; sous 640 virtuels, réduite juste
- -- assez par pas de 0,05, jamais sous 0,5 (fenêtre de 480 px à taille 1 : 0,75).
- local s=W.textScale; if type(s)~='number' or s~=s then s=1 elseif s<0.75 then s=0.75 elseif s>1.5 then s=1.5 end
- if space.x<W.minWidth*s then s=math.max(0.5,floor(space.x/W.minWidth*20)/20) end
+ -- Comme AdvancedIA (méthode commune v5, fenêtre = zoom net) : taille choisie u bornée à 0,5–1,5 ; une fenêtre plus
+ -- étroite que la mise en page complète (W.designW × u) réduit tout en proportion, par pas de 0,05, jamais sous 0,5
+ -- (le 1e-6 garde 731 px à 0,85 : 731/860 × 20 donne 16,999…). Plus large : la page s'élargit, le texte garde sa taille.
+ local u=W.textScale; if type(u)~='number' or u~=u then u=W.defaultScale elseif u<0.5 then u=0.5 elseif u>1.5 then u=1.5 end
+ local s=math.max(0.5,math.min(u,floor(space.x/W.designW*20+1e-6)/20))
  f.s=s
  f.w=math.max(W.minWidth,space.x/s); f.h=math.max(260,space.y/s)
  -- Palier de mise en page : 3 (≥ 900), 2 (760 à 899), 1 (< 760).

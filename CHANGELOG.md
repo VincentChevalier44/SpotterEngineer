@@ -12,17 +12,12 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 
 ### Sharp, responsive settings window
 
-- Text stays sharp at every window size. The window is no longer zoomed with its width: fonts are drawn at whole pixel sizes and on whole pixels, in the settings window and in the overlays at any size.
-- New setting **Window text size** (0.75× to 1.50×, 1.00× by default, in **Radio & voice › Languages**). It is the only zoom of the settings window. The new size applies when you release the slider.
-- The layout follows the width of the window instead of shrinking:
-  - 900 px and wider: full layout.
-  - 760 to 899 px: narrower section column.
-  - Under 760 px: Home in one column, with the WHK Racing card under the settings.
-  - Buttons go one under the other when their labels would not fit side by side.
-  - The desktop tiles go two by two.
-  - The link chip in the header shows only its dot, with its text as a tooltip.
+- Text stays sharp at every window size: fonts are drawn at whole pixel sizes and on whole pixels, in the settings window and in the overlays at any size.
+- New setting **Window text size** (0.50× to 1.50×, 0.85× by default, in **Radio & voice › Languages**). The new size applies when you release the slider.
+- A narrower window shrinks everything in proportion (0.05 at a time, never under half size): the text stays sharp and the whole layout is kept. A wider window widens the columns; the text keeps its size.
 - Texts are never shrunk to fit any more: a long button label goes on two lines, a long choice goes under its label, and a section name cut by "…" shows its full title as a tooltip.
-- Smallest window: 480 × 390 px (was 560 × 420), the same for all the WHK Racing apps, so several windows fit side by side on triple screens. Under 640 px wide, the whole window steps down in size (0.05 at a time, never under half size) and stays sharp.
+- Smallest window: 480 × 390 px (was 560 × 420), the same for all the WHK Racing apps, so several windows fit side by side on triple screens.
+- New installs: the window opens at 731 × 544 px and the overlays at 85 % of their size. Sizes you already set are kept.
 - Triple screens: overlays at their default place go to the middle screen (any screen wider than 2.5 times its height); positions you saved never move.
 
 ### Strategy of the watched AI

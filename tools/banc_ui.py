@@ -6,10 +6,11 @@ Défauts relevés :
 - position de texte entre deux pixels ;
 - texte hors de la fenêtre, ou coupé par sa découpe sur le côté (colonne perdue) ;
 - deux textes qui se chevauchent ;
-- identifiants des commandes (##spe_…) différents d'une largeur à l'autre (contrôle de non-régression).
+- identifiants des commandes (##spe_…) différents d'une largeur à l'autre (contrôle de non-régression) ;
+- échelle de la fenêtre différente de la formule v5 (recalculée ici, scale_v5).
 Rien n'est écrit dans le dossier de l'app.
-Matrice de la méthode commune (AdvancedIA_garde/specs/METHODE_RESPONSIVE.md) : largeurs 640 à 1920, hauteurs 520 et 1000,
-taille du texte 1 / 1,25 / 1,5.
+Matrice de la méthode commune v5 (AdvancedIA_garde/specs/METHODE_RESPONSIVE.md) : largeurs 430 à 1920, hauteurs 390 à
+1000, taille du texte 0,5 / 0,85 / 1 / 1,25 / 1,5 ; plus petite taille réelle de police relevée.
 Usage : python tools/banc_ui.py [dossier de sortie] [--png] [--langues FR,EN,DE] [--largeurs 640,760,900] [--textes 1,1.5]
 Renvoie 1 s'il reste des défauts (utilisé par tests/run.py, sans --png)."""
 from pathlib import Path
@@ -24,12 +25,22 @@ sys.path.insert(0, str(APP / 'tools'))
 import run  # noqa: E402
 import apercu_ui as ap  # noqa: E402
 
-# Méthode commune v4 (triple écran) : fenêtre minimale 480 × 390 (MIN_SIZE), taille du texte 0,75 à 1,5, overlays
-# jusqu'à 0,35 (borne du réglage). 860 : taille par défaut de la fenêtre (manifest.ini, SIZE).
-WIDTHS = [480, 640, 760, 860, 900, 1100, 1400, 1920]
+# Méthode commune v5 (fenêtre = zoom net) : fenêtre minimale 480 × 390 (MIN_SIZE), taille du texte 0,5 à 1,5 (défaut
+# 0,85), overlays jusqu'à 0,35 (borne du réglage, défaut 0,85). 430 : mise en page complète à 0,5 (860 × 0,5) ; 731 :
+# taille par défaut de la fenêtre (manifest.ini, SIZE = 860 × 0,85).
+DESIGN_W = 860
+WIDTHS = [430, 480, 640, 731, 760, 860, 900, 1100, 1400, 1920]
 HEIGHTS = [390, 520, 1000]
-TEXT_SCALES = [0.75, 1, 1.25, 1.5]
-OVERLAY_SCALES = [0.35, 0.5, 0.65, 0.8, 1.0, 1.15, 1.37, 1.6]
+TEXT_SCALES = [0.5, 0.85, 1, 1.25, 1.5]
+OVERLAY_SCALES = [0.35, 0.5, 0.65, 0.85, 1.0, 1.15, 1.37, 1.6]
+# Plus petite taille réelle de police dessinée (px), par sorte de page : relevé du banc (méthode v5, point 5).
+smallest = {}
+
+
+def scale_v5(w, ts):
+    """Échelle de la fenêtre (méthode v5), recalculée ici indépendamment de src/kit.lua."""
+    import math
+    return max(0.5, min(ts, math.floor(w / DESIGN_W * 20 + 1e-6) / 20))
 
 
 def arg(name, default):
@@ -77,6 +88,9 @@ def defects(ops, tag):
         if op.str.endswith('…'):
             cuts.append(f'{tag}: coupé… « {s} »')
         texts.append((vis, s, op.size))
+        kind = 'overlay' if ' overlays ' in tag or ' édition ' in tag else 'fenêtre'
+        if kind not in smallest or op.size < smallest[kind][0]:
+            smallest[kind] = (op.size, tag, s)
     # Chevauchements : boîtes resserrées (hauteur des lettres, pas l'interligne), au moins 2 px de large en commun.
     tight = []
     for vis, s, size in texts:
@@ -103,13 +117,14 @@ def layout(ops, tag, w, ts):
             card = (op.x, op.y)
         if op.kind == 'text' and op.str.isupper() and voice is None and op.y > 300 and op.x < 40 * ts:
             voice = (op.x, op.y)
-    virtual = max(640, w / ts) if w >= 640 * ts else 640
+    s = scale_v5(w, ts)
+    virtual = max(640, w / s)
     two = virtual >= 760
     if card is None:
         return [f'{tag}: carte WHK Racing absente']
     if two and card[0] < w * 0.5:
         return [f'{tag}: Accueil en une colonne à {virtual:.0f} px virtuels (deux attendues)']
-    if not two and card[0] > 100 * ts:
+    if not two and card[0] > 100 * s:
         return [f'{tag}: Accueil en deux colonnes à {virtual:.0f} px virtuels (une attendue)']
     return []
 
@@ -166,6 +181,9 @@ def bench(langs_wanted=None, widths=WIDTHS, heights=HEIGHTS, scales=TEXT_SCALES,
                         page = f'{tab}' + (f'/{sid}' if sid else '')
                         tag = f'{lang} {page} {w}×{h}×{ts}'
                         found += defects(host.ops, tag)
+                        s_app = lua.eval("(require('src/kit')).frame().s")
+                        if abs(s_app - scale_v5(w, ts)) > 1e-9:
+                            found.append(f'{tag}: échelle {s_app} (v5 : {scale_v5(w, ts)})')
                         if tab == 'home':
                             found += layout(host.ops, tag, w, ts)
                         # Rails de défilement exclus : ils n'existent que quand le contenu dépasse.
@@ -176,7 +194,7 @@ def bench(langs_wanted=None, widths=WIDTHS, heights=HEIGHTS, scales=TEXT_SCALES,
                             ids_by_page.setdefault((lang, page), {})[(w, ts)] = set(hit)
                         if png and (lang in ('FR', 'DE')) and h == min(heights):
                             ap.render(host.ops, w, h, out_dir / f"{lang}_{page.replace('/', '_')}_{w}_{ts}.png")
-        app.set('windowScale', 1)
+        app.set('windowScale', 0.85)
         app.has.superhud = has['superhud']
         app.has.setuplab = has['setuplab']
         # Overlays à plusieurs échelles, voiture du joueur puis caméra sur une IA.
@@ -207,7 +225,7 @@ def bench(langs_wanted=None, widths=WIDTHS, heights=HEIGHTS, scales=TEXT_SCALES,
                     ap.render(host.ops, 1920, 1080, out_dir / f"{lang}_edition.png", bg=(70, 80, 70, 255))
             app.toggleEditor()
         for o in ('spotter', 'engineer', 'strategy'):
-            app.set(o + 'Scale', 1)
+            app.set(o + 'Scale', 0.85)
     # Commandes : même ensemble à toutes les largeurs (une commande perdue en fenêtre étroite est un défaut).
     for (lang, page), by_w in ids_by_page.items():
         for (w, ts), ids in by_w.items():
@@ -234,6 +252,8 @@ def main():
         for d in cut_list:
             print(d)
     print(f'{len(cut_list)} texte(s) coupé(s) par « … » (compté, pas un défaut)')
+    for kind, (size, tag, s) in sorted(smallest.items()):
+        print(f'plus petite police ({kind}) : {size:g} px, {tag} « {s} »')
     print(f'{len(uniq)} défaut(s)' + (f', images dans {out_dir}' if png else ''))
     return 1 if uniq else 0
 

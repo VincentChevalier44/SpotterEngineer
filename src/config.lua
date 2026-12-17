@@ -7,7 +7,7 @@ local M={}
 M.maxX,M.maxY=16000,9000
 M.schema={
  -- Général
- {'language','EN','code'},{'windowScale',1,0.75,1.5,0.05},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
+ {'language','EN','code'},{'windowScale',0.85,0.5,1.5,0.05},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
  -- Spotter
  {'spotterOn',true},{'spotterVolume',1.0,0,2,0.05},{'raceControl',true},{'sideBySide',true},{'flipSides',false},
  {'stillThere',true},{'gaps',true},{'gapEvery',2,1,5,1},{'gapDecimals',1,0,2,1},{'closingAlert',0.3,0.1,1.5,0.05},
@@ -41,7 +41,7 @@ M.overlays={'spotter','engineer','strategy'}
 M.screenDefault={x=1920,y=1080}
 M.overlayKeys={'Show','Locked','X','Y','Scale','Background','Opacity','Content','Accent','Header'}
 for _,o in ipairs(M.overlays) do
- local list={{o..'Show',true},{o..'Locked',true},{o..'X',-1,-1,M.maxX,1},{o..'Y',-1,-1,M.maxY,1},{o..'Scale',1,0.35,4,0.05},
+ local list={{o..'Show',true},{o..'Locked',true},{o..'X',-1,-1,M.maxX,1},{o..'Y',-1,-1,M.maxY,1},{o..'Scale',0.85,0.35,4,0.05},
   {o..'Background','solid',{'solid','ghost','transparent'}},{o..'Opacity',0.88,0,1,0.02},{o..'Content',1,0.3,1,0.05},
   {o..'Accent',false},{o..'Header',true}}
  for _,item in ipairs(list) do M.schema[#M.schema+1]=item end

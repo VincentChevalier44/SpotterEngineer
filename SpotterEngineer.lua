@@ -423,7 +423,7 @@ function app.languages()
  return out
 end
 -- Actions des overlays (fenêtre de réglages et raccourcis).
-function app.recenter(o) app.set(o..'X',-1); app.set(o..'Y',-1); app.set(o..'Scale',1) end
+function app.recenter(o) app.set(o..'X',-1); app.set(o..'Y',-1); app.set(o..'Scale',Config.index[o..'Scale'][2]) end
 function app.lockAll(locked) for _,o in ipairs(Config.overlays) do app.set(o..'Locked',locked) end end
 -- Édition en jeu (src/editor.lua) : ouverte ou fermée (fermée : tout verrouillé) ; état de la session, jamais enregistré.
 function app.toggleEditor() Editor.toggle(app) end
