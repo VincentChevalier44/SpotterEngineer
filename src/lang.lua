@@ -22,7 +22,7 @@ local T={
    duck={'Lower the car during the radio','Engine, transmission, tyres, wind: back to normal after the message'},
    duckLevel={'Car sound during the radio','85 % by default; lower: engine pulled back more'},
    -- Beta 2.3.2 : taille du texte de la fenêtre (comme AdvancedIA).
-   windowScale={'Window text size','1.00× by default, up to 1.50×; the layout follows the window width'},
+   windowScale={'Window text size','1.00× by default, from 0.75× to 1.50×; the layout follows the window width'},
    chirp={'Radio tone','Short opening tone before each message, and for messages without a voice clip'},spotterOn={'Spotter on','Traffic, position, race control'},spotterVolume={'Spotter volume','Relative to the master volume'},
    raceControl={'Flags and neutralisations','State decided by AdvancedIA'},sideBySide={'Side by side','Car left, right, three wide, clear'},
    flipSides={'Swap left and right','Only if sides are called the wrong way'},stillThere={'"Still there"','Reminder while the car stays alongside'},

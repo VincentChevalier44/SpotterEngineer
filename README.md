@@ -281,7 +281,7 @@ The window is organised like AdvancedIA's:
   - **760 to 899 px:** narrower section column.
   - **Under 760 px:** Home in one column, and buttons one under the other when needed.
 
-  The smallest window is 640 × 520 px. The text itself is set by **Window text size** (1.00× to 1.50×) in **Radio & voice › Languages**.
+  The smallest window is 480 × 390 px: under 640 px wide, the whole window steps down in size and stays sharp. The text itself is set by **Window text size** (0.75× to 1.50×, 1.00× by default) in **Radio & voice › Languages**.
 
 **Sections:**
 

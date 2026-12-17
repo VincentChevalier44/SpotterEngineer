@@ -1360,16 +1360,16 @@ end
 -- Section WHK Racing (standard des apps WHK Racing, 06/12/2026) : carte compacte de l'Accueil (Beta 2.2.3), à
 -- droite et visible sans défiler (fenêtre par défaut et la plus étroite) ; plus d'onglet ; Patreon par les deux boutons, page Overtake d'AdvancedIA et de SetupLab par leur tuile ; tuile de cette
 -- app sans lien ; trois tuiles, aucune app non publiée nommée ; logo dessiné ; liens https seulement (Port.openURL).
--- Beta 2.3.2 (fenêtres responsive et nettes, méthode commune des apps WHK Racing) : taille du texte choisie = seule
+-- Beta 2.3.2 (fenêtres responsive et nettes, méthode commune des apps WHK Racing, v4 : 0,75 à 1,5, fenêtre de 480 px) : taille du texte choisie = seule
 -- échelle de la fenêtre (jamais selon la largeur) ; plancher à 640 px virtuels par pas de 0,05 ; palier de mise en
 -- page ; nouvelle taille appliquée au relâcher du bouton ; bornes et valeur par défaut.
 function T.window_text_size()
  race(true,10,false)
  local app=SPE_TEST.app
  local W=require('src/kit'); local Config=require('src/config')
- check(app.cfg.windowScale==1 and Config.index.windowScale[3]==1 and Config.index.windowScale[4]==1.5,'text size 1 by default, 1 to 1.5')
+ check(app.cfg.windowScale==1 and Config.index.windowScale[3]==0.75 and Config.index.windowScale[4]==1.5,'text size 1 by default, 0.75 to 1.5')
  H.space=vec2(860,640); script.SPE__MAIN(); app.view.tab='home'
- for _,case in ipairs({{1920,1,1,3},{860,1,1,2},{900,1,1,3},{760,1,1,2},{640,1,1,1},{1100,1.5,1.5,1},{1350,1.5,1.5,3},{800,1.5,1.25,1},{640,1.5,1,1}}) do
+ for _,case in ipairs({{1920,1,1,3},{860,1,1,2},{900,1,1,3},{760,1,1,2},{640,1,1,1},{1100,1.5,1.5,1},{1350,1.5,1.5,3},{800,1.5,1.25,1},{640,1.5,1,1},{480,1,0.75,1},{560,1,0.85,1},{480,0.75,0.75,1},{640,0.75,0.75,2},{900,0.75,0.75,3},{480,1.5,0.75,1}}) do
   app.set('windowScale',case[2]); H.space=vec2(case[1],640); script.SPE__MAIN()
   local f=W.frame()
   local name=case[1]..' px at '..case[2]..'x'

@@ -24,11 +24,12 @@ sys.path.insert(0, str(APP / 'tools'))
 import run  # noqa: E402
 import apercu_ui as ap  # noqa: E402
 
-# 860 : taille par défaut de la fenêtre (manifest.ini, SIZE).
-WIDTHS = [640, 760, 860, 900, 1100, 1400, 1920]
-HEIGHTS = [520, 1000]
-TEXT_SCALES = [1, 1.25, 1.5]
-OVERLAY_SCALES = [0.65, 0.8, 1.0, 1.15, 1.37, 1.6]
+# Méthode commune v4 (triple écran) : fenêtre minimale 480 × 390 (MIN_SIZE), taille du texte 0,75 à 1,5, overlays
+# jusqu'à 0,35 (borne du réglage). 860 : taille par défaut de la fenêtre (manifest.ini, SIZE).
+WIDTHS = [480, 640, 760, 860, 900, 1100, 1400, 1920]
+HEIGHTS = [390, 520, 1000]
+TEXT_SCALES = [0.75, 1, 1.25, 1.5]
+OVERLAY_SCALES = [0.35, 0.5, 0.65, 0.8, 1.0, 1.15, 1.37, 1.6]
 
 
 def arg(name, default):

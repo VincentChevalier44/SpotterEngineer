@@ -135,11 +135,12 @@ function W.begin(id)
  f.fontDepth=0; f.fontRole=nil; f.fontName=nil; f.clip=nil
  local raw=ui.getCursor(); local space=ui.availableSpace()
  f.id=id; f.ox=raw.x; f.oy=raw.y
- -- Comme AdvancedIA (méthode commune) : taille bornée à 1–1,5 ; sous 640 virtuels, réduite juste assez par pas de 0,05.
- local s=W.textScale; if type(s)~='number' or s~=s or s<1 then s=1 elseif s>1.5 then s=1.5 end
+ -- Comme AdvancedIA (méthode commune v4, triple écran) : taille bornée à 0,75–1,5 ; sous 640 virtuels, réduite juste
+ -- assez par pas de 0,05, jamais sous 0,5 (fenêtre de 480 px à taille 1 : 0,75).
+ local s=W.textScale; if type(s)~='number' or s~=s then s=1 elseif s<0.75 then s=0.75 elseif s>1.5 then s=1.5 end
  if space.x<W.minWidth*s then s=math.max(0.5,floor(space.x/W.minWidth*20)/20) end
  f.s=s
- f.w=math.max(W.minWidth,space.x/s); f.h=math.max(400,space.y/s)
+ f.w=math.max(W.minWidth,space.x/s); f.h=math.max(260,space.y/s)
  -- Palier de mise en page : 3 (≥ 900), 2 (760 à 899), 1 (< 760).
  f.tier=f.w>=900 and 3 or f.w>=760 and 2 or 1
  f.tip=nil; f.tipPriority=-1; f.clip=nil

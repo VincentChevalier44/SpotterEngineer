@@ -13,7 +13,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 ### Sharp, responsive settings window
 
 - Text stays sharp at every window size. The window is no longer zoomed with its width: fonts are drawn at whole pixel sizes and on whole pixels, in the settings window and in the overlays at any size.
-- New setting **Window text size** (1.00× to 1.50×, in **Radio & voice › Languages**). It is the only zoom of the settings window. The new size applies when you release the slider.
+- New setting **Window text size** (0.75× to 1.50×, 1.00× by default, in **Radio & voice › Languages**). It is the only zoom of the settings window. The new size applies when you release the slider.
 - The layout follows the width of the window instead of shrinking:
   - 900 px and wider: full layout.
   - 760 to 899 px: narrower section column.
@@ -22,7 +22,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
   - The desktop tiles go two by two.
   - The link chip in the header shows only its dot, with its text as a tooltip.
 - Texts are never shrunk to fit any more: a long button label goes on two lines, a long choice goes under its label, and a section name cut by "…" shows its full title as a tooltip.
-- Smallest window: 640 × 520 px (was 560 × 420), the same for all the WHK Racing apps.
+- Smallest window: 480 × 390 px (was 560 × 420), the same for all the WHK Racing apps, so several windows fit side by side on triple screens. Under 640 px wide, the whole window steps down in size (0.05 at a time, never under half size) and stays sharp.
 
 ### Strategy of the watched AI
 
