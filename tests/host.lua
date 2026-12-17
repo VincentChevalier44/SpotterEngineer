@@ -116,7 +116,7 @@ H.appsDir='C:/AC/apps/lua'
 function ac.dirname() return H.appsDir..'/SpotterEngineer' end
 function ac.getFolder(id) if id==3 then return H.stateDir or 'C:/nostate' end return H.appsDir end
 function ac.log(...) H.logs[#H.logs+1]=table.concat({...},' ') end
-function ac.getUI() return {windowSize=vec2(1920,1080),currentDesktop=H.desktop or 0} end
+function ac.getUI() return {windowSize=H.screenSize or vec2(1920,1080),currentDesktop=H.desktop or 0} end
 -- Touches tenues : H.keys[code]=true.
 H.keys={}
 function ac.isKeyDown(k) return H.keys[k]==true end

@@ -776,15 +776,24 @@ local function content(v,app,o)
  -- Erreur gardée et relancée après la boucle (M.hud) : un overlay en erreur ne masque pas les autres.
  if not ok then v.err=v.err or h elseif not ok2 then v.err=v.err or err2 end
 end
--- Positions automatiques (réglage X ou Y à -1) : spotter et ingénieur à gauche l'un sous l'autre, stratégie à droite.
+-- Beta 2.3.2 (méthode responsive commune v4, triple écran, décision du pilote du 17/12/2026) : un écran plus large
+-- que 2,5 fois sa hauteur (5760 × 1080, 7680 × 1440) reçoit les overlays par défaut sur son tiers central (écran du
+-- milieu) ; un écran simple, même ultra-large (2560 × 1080, 3440 × 1440), garde toute sa largeur. Bord gauche, largeur.
+function M.zone(sw,sh)
+ if sw>2.5*sh then return sw/3,sw/3 end
+ return 0,sw
+end
+-- Positions automatiques (réglage X ou Y à -1) : spotter et ingénieur à gauche l'un sous l'autre, stratégie à droite,
+-- dans la zone de l'écran (M.zone). Les positions enregistrées par le joueur ne bougent jamais.
 local function defaultPos(o,sw,sh,w,v,cfg)
- if o=='spotter' then return sw*0.015,sh*0.26 end
+ local zx,zw=M.zone(sw,sh)
+ if o=='spotter' then return zx+zw*0.015,sh*0.26 end
  -- Sous le spotter seulement s'il est affiché sur ce bureau (relecture du 15/11/2026 : hauteur d'un autre bureau).
  if o=='engineer' then
-  if cfg and not cfg.spotterShow then return sw*0.015,sh*0.26 end
-  return sw*0.015,sh*0.26+(v.spotter.hp>0 and v.spotter.hp or 240)+12
+  if cfg and not cfg.spotterShow then return zx+zw*0.015,sh*0.26 end
+  return zx+zw*0.015,sh*0.26+(v.spotter.hp>0 and v.spotter.hp or 240)+12
  end
- return sw-w-sw*0.015,sh*0.26
+ return zx+zw-w-zw*0.015,sh*0.26
 end
 -- Taille à l'écran (px) de chaque overlay au dernier dessin, pour les bornes des curseurs X et Y de la fenêtre de
 -- réglages ; jamais dessiné : sa largeur à l'échelle réglée, sa hauteur de départ.

@@ -307,6 +307,39 @@ function T.every_settings_page_draws()
  check(app.cfg.gapEvery==2 and app.cfg.spotterScale==1 and app.cfg.language=='EN','reset all keeps the language')
  app.toggleMute(); check(app.radioMuted==true and app.voice.muted==true,'radio muted'); app.toggleMute(); check(not app.voice.muted,'radio back')
 end
+-- Beta 2.3.2 (méthode responsive commune v4, triple écran) : overlays par défaut sur le tiers central d'un écran plus
+-- large que 2,5 fois sa hauteur, toute la largeur d'un écran simple (même ultra-large) ; position enregistrée gardée ;
+-- taille par défaut jamais calculée d'après l'écran.
+function T.overlays_triple_screen_default_place()
+ race(true,10,false)
+ local app=SPE_TEST.app
+ local Overlays=require('src/overlays')
+ local function pos(id)
+  local p
+  local real=ui.transparentWindow
+  ui.transparentWindow=function(wid,ps,size,a,b,content) if wid:find(id,1,true) then p={x=ps.x,y=ps.y,w=size.x} end return real(wid,ps,size,a,b,content) end
+  script.SPE__HUD(); ui.transparentWindow=real
+  return p
+ end
+ for _,case in ipairs({{1920,1080,false},{2560,1080,false},{3440,1440,false},{5760,1080,true},{7680,1440,true}}) do
+  H.screenSize=vec2(case[1],case[2])
+  local name=case[1]..'x'..case[2]
+  local zx,zw=Overlays.zone(case[1],case[2])
+  check((zx>0)==case[3] and (not case[3] or zx==case[1]/3 and zw==case[1]/3),name..': zone '..zx..','..zw)
+  local sp,st=pos('spotter'),pos('strategy')
+  check(sp and st,name..': overlays drawn')
+  if sp and st then
+   check(sp.x==math.floor(zx+zw*0.015+0.5) and sp.x==math.floor(sp.x),name..': spotter at '..sp.x)
+   check(st.x+st.w<=zx+zw and st.x>=zx+zw/2,name..': strategy on the right of the zone, '..st.x)
+   check(math.abs(sp.w-Overlays.design.spotter)<1e-9,name..': default size not from the screen ('..sp.w..')')
+  end
+ end
+ -- Position enregistrée par le joueur : jamais déplacée par le triple écran.
+ app.set('spotterX',300); app.set('spotterY',200)
+ local sp=pos('spotter'); check(sp and sp.x==300 and sp.y==200,'saved position kept on a triple screen')
+ app.set('spotterX',-1); app.set('spotterY',-1)
+ H.screenSize=nil
+end
 -- Déverrouillé : glisser déplace, le coin agrandit, le clic droit verrouille (souris simulée).
 function T.overlay_drag_resize_and_lock()
  race(true,30,false)

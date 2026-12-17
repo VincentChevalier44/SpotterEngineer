@@ -23,6 +23,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
   - The link chip in the header shows only its dot, with its text as a tooltip.
 - Texts are never shrunk to fit any more: a long button label goes on two lines, a long choice goes under its label, and a section name cut by "…" shows its full title as a tooltip.
 - Smallest window: 480 × 390 px (was 560 × 420), the same for all the WHK Racing apps, so several windows fit side by side on triple screens. Under 640 px wide, the whole window steps down in size (0.05 at a time, never under half size) and stays sharp.
+- Triple screens: overlays at their default place go to the middle screen (any screen wider than 2.5 times its height); positions you saved never move.
 
 ### Strategy of the watched AI
 

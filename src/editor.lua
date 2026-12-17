@@ -33,7 +33,8 @@ local function place(st,app,sw,sh)
  local cfg=app.cfg
  local x=cfg.editorX>=0 and cfg.editorX or (sw-M.LW)/2
  local y=cfg.editorY>=0 and cfg.editorY or M.TOP
- st.x=U.clamp(x,0,math.max(0,sw-M.LW)); st.y=U.clamp(y,0,math.max(0,sh-M.LH))
+ -- Beta 2.3.2 (textes nets) : bouton au pixel entier (au centre d'un écran de largeur impaire, il tombait entre deux).
+ st.x=math.floor(U.clamp(x,0,math.max(0,sw-M.LW))+0.5); st.y=math.floor(U.clamp(y,0,math.max(0,sh-M.LH))+0.5)
 end
 -- Souris bougée depuis moins de SHOW s, ou sur le bouton. Sans position de la souris (CSP ancien) : toujours montré.
 -- steering : pilotage à la souris en cours (elle bouge sans cesse : le bouton resterait affiché et prendrait les clics) ;
