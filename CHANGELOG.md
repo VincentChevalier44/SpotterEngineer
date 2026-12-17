@@ -17,7 +17,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 - A narrower window shrinks everything in proportion (0.05 at a time, never under half size): the text stays sharp and the whole layout is kept. A wider window widens the columns; the text keeps its size.
 - Texts are never shrunk to fit any more: a long button label goes on two lines, a long choice goes under its label, and a section name cut by "…" shows its full title as a tooltip.
 - Smallest window: 480 × 390 px (was 560 × 420), the same for all the WHK Racing apps, so several windows fit side by side on triple screens.
-- New installs: the window opens at 731 × 544 px and the overlays at 85 % of their size. Sizes you already set are kept.
+- New installs: the window opens at 731 × 544 px and the overlays at 85 % of their size. Overlay sizes you already set are kept.
 - Triple screens: overlays at their default place go to the middle screen (any screen wider than 2.5 times its height); positions you saved never move.
 
 ### Strategy of the watched AI
