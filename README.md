@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/banner.jpg" width="100%" alt="SpotterEngineer — your crew, every lap. Spotter and race engineer for Assetto Corsa. Requires AdvancedIA."></p>
+<p align="center"><img src="docs/banner.jpg" width="100%" alt="SpotterEngineer — your eye in the sky, your race engineer. Real-time spotter calls, race strategy and fuel, traffic and gap alerts for Assetto Corsa. Requires AdvancedIA."></p>
 
 # SpotterEngineer
 
