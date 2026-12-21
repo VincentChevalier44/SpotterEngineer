@@ -7,6 +7,7 @@
 -- tests/run.py à partir de ce fichier. Sous-dossiers : nombres (num/), durées (sec/), positions (pos/) ; bornes et
 -- nombre de fichiers attendus définis ici seulement (C.maxNumber, C.maxTenths, C.maxPosition, C.fileCount).
 local C={}
+local Pack=require('src/langpack')
 -- Langues disponibles : l'anglais, puis chaque pack installé (C.install), dans l'ordre d'installation.
 C.languages={'EN'}
 -- Sous-dossiers des clips dans vox/<LANGUE> (lus par src/port.lua, générés par tools/generer_voix.py).
@@ -411,6 +412,8 @@ for k=1,#list do
  local r=list[k]
  local tone=r.tone or 'neutral'
  assert(C.tones[tone],'ton inconnu : '..tostring(tone))
+ -- shipped identifie les 34 enregistrements historiques conservés par le générateur.
+ -- Pour l'inventaire de cette version, utiliser C.eachFile et C.fileCount.
  C.clips[r[1]]={id=r[1],number=r[2],EN=r[3]..'.wav',textEN=r[4],shipped=r[2]<=34,tone=tone,of=r.of}
  C.order[k]=r[1]
  if r.of then
@@ -500,7 +503,7 @@ C.rules={EN={decimal='.',singular='one',second='second',seconds='seconds',positi
  hundred='count',num={},one={}}}
 C.ruleNames={'decimal','singular','second','seconds','position','positionSpoken','hundred'}
 -- Valeurs permises d'une règle à choix.
-local RULE_CHOICES={singular={one=true,lt2=true},hundred={count=true,plain=true,words=true}}
+local RULE_CHOICES={decimal={['.']=true,[',']=true},singular={one=true,lt2=true},hundred={count=true,plain=true,words=true}}
 -- Version du catalogue (ensemble des annonces), écrite dans meta.catalog des packs par tools/langpack.py : un pack fait
 -- pour une version plus ancienne reste utilisable (anglais pour les annonces qui lui manquent).
 C.catalogVersion=1
@@ -511,9 +514,6 @@ function C.rule(lang,name)
  return v
 end
 function C.has(lang) return C.rules[lang]~=nil end
--- Marques de format d'un texte (%s, %d, %.1f…), dans l'ordre : une valeur d'un pack ne passe à string.format que si
--- elle a exactement celles de l'anglais.
-local function marks(v) local out={} for m in tostring(v):gmatch('%%[-0-9.]*[sdf%%]') do out[#out+1]=m end return table.concat(out,' ') end
 -- Pack lu (src/langpack.lua, M.parse) installé pour sa langue : fichiers (file.<id>, défaut : nom anglais), textes
 -- (clip.<id>, défaut : anglais), précisions écrites (note.<id>), règles, voix. Remplace une installation précédente de
 -- la même langue. L'anglais n'est jamais remplacé.
@@ -528,14 +528,14 @@ function C.install(code,pack)
  end
  for id,n in pairs(C.notes) do
   local v=note[id]
-  n[code]=type(v)=='string' and marks(v)==marks(n.EN) and v or n.EN
+  n[code]=Pack.sameFormat(v,n.EN) and v or n.EN
  end
  local r={num={},one={}}
  for _,name in ipairs(C.ruleNames) do
   local v=rule[name]
   if type(v)=='string' and v~='' then
    if RULE_CHOICES[name] and not RULE_CHOICES[name][v] then v=nil end
-   if (name=='position' or name=='positionSpoken') and marks(v)~='%d' then v=nil end
+   if (name=='position' or name=='positionSpoken') and not Pack.sameFormat(v,C.rules.EN[name]) then v=nil end
    r[name]=v
   end
  end

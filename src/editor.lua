@@ -25,6 +25,7 @@ end
 local callable=require('src/port').callable
 -- Ouvrir ou fermer l'édition ; fermée, tous les overlays sont verrouillés.
 function M.toggle(app)
+ if app.desktopAvailable==false then return end
  app.editing=not app.editing
  if app.editing then app.editSel=app.editSel or Config.overlays[1] else app.lockAll(true) end
 end
@@ -94,8 +95,8 @@ local function sliderRow(app,id,label,key,x,y,w,text)
  local c=W.colors(); local s=Config.index[key]
  W.text(W.upper(label),x,y+2,11,c.label,'label')
  local sx=x+130; local sw=w-130-58
- local v=W.slider(id,sx,y,sw,app.cfg[key],s[3],s[4],s[5],nil,s[2])
- if v then app.set(key,v) end
+ local v,right=W.slider(id,sx,y,sw,app.cfg[key],s[3],s[4],s[5],nil,s[2])
+ if right then app.set(key,s[2]) elseif v then app.set(key,v) end
  W.right(text,x+w,y+1,12,c.text,'mono')
  return y+26
 end
@@ -117,7 +118,7 @@ local function panel(st,app)
   local clicked,hover=W.hit('ed_pick_'..o,x+44,y,iw-44,30)
   W.rect(x,y,iw,30,sel and c.select or hover and c.blockHover or c.block)
   if sel then W.rect(x,y,3,30,c.cyan) end
-  if W.switch('ed_show_'..o,x+10,y+7,shown,E.showTip) then app.set(o..'Show',not shown) end
+  W.settingSwitch('ed_show_'..o,x+10,y+7,app,o..'Show',E.showTip)
   W.text(W.upper(L.t.ovui.names[o]),x+52,y+7,13,shown and c.text or c.off,'cond')
   W.right(shown and percent(cfg[o..'Scale']) or W.upper(E.hidden),x+iw-10,y+8,11,sel and c.cyanText or c.label,'mono')
   W.help(E.pickTip,x+44,y,iw-44,30,3)
@@ -133,15 +134,16 @@ local function panel(st,app)
  local labels=backgrounds()
  W.text(W.upper(E.background),x,y+6,11,c.label,'label')
  local cur=1; for i,k in ipairs(labels.keys) do if cfg[o..'Background']==k then cur=i end end
- local picked=W.segment('ed_bg_'..o,labels,x+130,y,iw-130,24,cur)
- if picked and labels.keys[picked] then app.set(o..'Background',labels.keys[picked]) end
+ local picked,right=W.segment('ed_bg_'..o,labels,x+130,y,iw-130,24,cur)
+ if right then app.set(o..'Background',Config.index[o..'Background'][2])
+ elseif picked and labels.keys[picked] then app.set(o..'Background',labels.keys[picked]) end
  y=y+32
  y=sliderRow(app,'ed_op_'..o,E.opacity,o..'Opacity',x,y,iw,percent(cfg[o..'Opacity']))
  y=sliderRow(app,'ed_ct_'..o,E.content,o..'Content',x,y,iw,percent(cfg[o..'Content']))
  local half=iw/2
- if W.switch('ed_acc_'..o,x,y+2,cfg[o..'Accent']) then app.set(o..'Accent',not cfg[o..'Accent']) end
+ W.settingSwitch('ed_acc_'..o,x,y+2,app,o..'Accent')
  W.text(W.upper(E.accent),x+40,y+3,11,c.soft,'label')
- if W.switch('ed_head_'..o,x+half,y+2,cfg[o..'Header']) then app.set(o..'Header',not cfg[o..'Header']) end
+ W.settingSwitch('ed_head_'..o,x+half,y+2,app,o..'Header')
  W.text(W.upper(E.header),x+half+40,y+3,11,c.soft,'label')
  y=y+30
  if W.button('ed_center_'..o,E.recenter,x,y,iw,26) then app.recenter(o) end

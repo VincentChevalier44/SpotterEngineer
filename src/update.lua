@@ -141,20 +141,29 @@ function M.safeRel(rel)
  return true
 end
 -- Chemin d'une entrée du paquet, sous apps/lua/SpotterEngineer/ (une entrée de dossier finit par « / »).
-local function safe(name)
+-- Les langues installées séparément ont leur propre cycle de mise à jour.
+function M.appFile(rel)
+ if not M.safeRel(rel) then return false end
+ local low=lowerAscii(rel)
+ if low=='.files' or low=='.over' or low=='.checksums' or low=='lang' or starts(low,'lang/') then return false end
+ return not starts(low,'vox/') or low=='vox/en' or starts(low,'vox/en/') or low=='vox/voice_clips.md'
+end
+local function safe(name,appOnly)
  if not starts(name,M.prefix) then return false end
  local rest=name:sub(#M.prefix+1)
  if rest:sub(-1)=='/' then rest=rest:sub(1,-2) end
- return rest=='' or M.safeRel(rest)
+ if rest=='' then return true end
+ if appOnly then return M.appFile(rest) end
+ return M.safeRel(rest)
 end
 -- Contenu du paquet : chemins sûrs, jamais deux entrées de même nom à la casse près (un seul fichier sous Windows), avec
 -- les fichiers indispensables (dont le module de mise à jour lui-même : une version sans lui ne pourrait plus se mettre
 -- à jour).
-function M.content(entries)
+function M.content(entries,appOnly)
  if type(entries)~='table' or #entries==0 then return false end
  local seen,folded={},{}
  for _,name in ipairs(entries) do
-  if not safe(name) then return false end
+  if not safe(name,appOnly) then return false end
   local key=name:lower()
   if folded[key] then return false end
   folded[key]=true; seen[name]=true
@@ -168,26 +177,77 @@ function M.files(entries)
  for _,name in ipairs(entries) do if name:sub(-1)~='/' and #name>#M.prefix then out[#out+1]=name:sub(#M.prefix+1) end end
  return out
 end
--- Modules requis par le code du paquet (require('src/…') écrit en clair) : tous présents, sinon le paquet est refusé
--- (une version qui ne chargerait pas). read(entrée) rend le texte d'une entrée. Renvoie true, ou false et le module.
-function M.requires(entries,read)
- local seen={}
- for _,name in ipairs(entries) do seen[name]=true end
- for _,name in ipairs(entries) do
-  if name:sub(-4)=='.lua' then
-   local text=read(name)
-   if type(text)=='string' then
-    for _,pattern in ipairs({"require%(%s*'(src/[%w_/]+)'%s*%)",'require%(%s*"(src/[%w_/]+)"%s*%)'}) do
-     for target in text:gmatch(pattern) do if not seen[M.prefix..target..'.lua'] then return false,target end end
+-- Repérer les imports littéraux sans exécuter le paquet. Les exemples dans les
+-- commentaires, les chaînes et les chaînes longues ne sont pas des dépendances.
+function M.imports(text)
+ local out={}
+ if type(text)~='string' then return out end
+ local candidate=text:find('require',1,true)
+ local from,at,tail=1,1,''
+ while candidate do
+  local p=text:find("[\"'%[%-]",at)
+  if not p then break end
+  local ch=text:sub(p,p)
+  local comment=ch=='-' and text:sub(p,p+1)=='--'
+  local q=comment and p+2 or p
+  local level=text:match('^%[(=*)%[',q)
+  if not comment and not level and (ch=='-' or ch=='[') then at=p+1
+  else
+   local before=(tail..text:sub(math.max(from,p-100),p-1)):sub(-100)
+   local literal
+   if level then
+    local start=q+2+#level
+    local a,b=text:find(']'..level..']',start,true)
+    if not a then break end
+    if not comment then literal=text:sub(start,a-1) end
+    at=b+1
+   elseif comment then at=text:find('[\r\n]',q) or #text+1
+   else
+    at=p+1
+    while at<=#text do
+     local endAt=text:find('['..ch..'\\]',at)
+     if not endAt then at=#text+1; break end
+     if text:sub(endAt,endAt)==ch then literal=text:sub(p+1,endAt-1); at=endAt+1; break end
+     at=endAt+2
     end
    end
+   if literal and literal:match('^src[/.][%w%._/%-]+$') and
+     (before:match('%f[%w_]require%s*%(?%s*$') or before:match('%f[%w_]pcall%s*%(%s*require%s*,%s*$')) then
+    out[#out+1]=literal:gsub('%.','/')
+   end
+   tail=comment and before..' ' or ' '
+   from=at
+   -- La majorité des modules regroupent leurs imports en tête. Après une
+   -- chaîne, on peut ignorer le reste du code dès qu'il ne reste aucun require.
+   if not comment and at>candidate then candidate=text:find('require',at,true) end
   end
  end
- return true
+ return out
 end
--- Version écrite dans un manifeste (clé VERSION en début de ligne, jamais une autre clé qui finirait par VERSION).
--- Marque d'ordre UTF-8 en tête (manifeste réenregistré par un éditeur) ignorée ; les versions installées d'avant la
--- lisent comme une clé inconnue : tools/package.py refuse un manifeste qui en porte une.
+-- Chaque dépendance interne doit être présente dans le paquet. Les scripts
+-- sont ouverts par petits groupes pour ne pas bloquer une image de course.
+local function importCheck(entries,read)
+ local seen,scripts,at={},{},1
+ for _,name in ipairs(entries) do
+  seen[name]=true
+  if name:sub(-4)=='.lua' then scripts[#scripts+1]=name end
+ end
+ return function(limit)
+  local last=limit and math.min(#scripts,at+limit-1) or #scripts
+  while at<=last do
+   local name=scripts[at]
+   local text=read(name)
+   if type(text)~='string' then return false,name end
+   for _,target in ipairs(M.imports(text)) do
+    if not seen[M.prefix..target..'.lua'] then return false,target end
+   end
+   at=at+1
+  end
+  if at>#scripts then return true end
+ end
+end
+function M.requires(entries,read) return importCheck(entries,read)() end
+
 local function unmarked(text) return (text:gsub('^\239\187\191','')) end
 function M.manifestVersion(text)
  if type(text)~='string' then return nil end
@@ -238,6 +298,39 @@ function M.compatible(mine,theirs)
  if a<b then return false,'aaiNewer' end
  return true
 end
+-- Relecture du 21/12/2026 (REV-25) : version minimale d'AdvancedIA demandée par un manifeste (REQUIRES_ADVANCEDIA)
+-- comparée à AdvancedIA installé (port.companionVersion, facultatif : port d'une version d'avant). Un AdvancedIA 2.0.0
+-- passait pour un paquet qui demande la 2.0.2 dès que le pont était le même. Version requise ou installée illisible :
+-- pas de refus (le pont seul décide, comme avant). Renvoie true, ou false et le détail.
+local function minimumOk(port,manifest)
+ if not has(port,'companionVersion') then return true end
+ local need=M.manifestKey(manifest,'REQUIRES_ADVANCEDIA')
+ local okRead,have=pcall(port.companionVersion)
+ if not need or not okRead or type(have)~='string' then return true end
+ if M.newer(need,have) then
+  return false,'AdvancedIA '..tostring(M.label(need) or need)..' requis, '..have..' installe'
+ end
+ return true
+end
+-- Source gardée (next : paquet extrait ; backup ou current : version précédente) comparée à AdvancedIA installé, juste
+-- avant de la copier, reprise au lancement comprise (AdvancedIA a pu changer de pont pendant l'attente ou avant la
+-- relance) : pont, puis version minimale. Une sauvegarde ne garde que les fichiers qu'une copie a remplacés : sans pont
+-- gardé, c'est celui de l'app ; un pont gardé mais illisible est refusé. Port sans ces fonctions : accepté, comme
+-- avant. Renvoie true, ou false, la raison (M.compatible) et le détail.
+local function sourceFits(port,source)
+ if not has(port,'sourceText') or not has(port,'companionLayout') then return true end
+ local layout=port.sourceText(source,M.companion.layout)
+ if layout==nil and source~='next' then
+  if has(port,'sourceListed') and port.sourceListed(source,M.companion.layout) then return false,'layout' end
+  if not has(port,'appText') then return true end
+  layout=port.appText(M.companion.layout)
+ end
+ local ok,why=M.compatible(layout,port.companionLayout())
+ if not ok then return false,why end
+ local fine,detail=minimumOk(port,port.sourceText(source,'manifest.ini'))
+ if not fine then return false,'aaiOld',detail end
+ return true
+end
 
 function M.new(installed)
  return {phase='idle',installed=installed,error='',status=0,detail='',release=nil,previous=nil,updated=nil,serial=0,
@@ -270,6 +363,7 @@ local failures={network='echec reseau',rate='GitHub refuse temporairement (limit
  layout='refusee : fichier du pont illisible'}
 -- kept : la version installée n'a pas changé (dit au journal) ; detail : erreur de CSP ou fichier en cause.
 local function fail(u,code,status,detail,kept)
+ if u.discard then pcall(u.discard); u.discard=nil end
  u.phase='failed'; u.error=code; u.status=status or 0; u.detail=detail or ''; u.serial=u.serial+1; u.refused=nil
  local text='mise a jour: '..failures[code]..((status or 0)>0 and ' (statut '..status..')' or '')..((detail or '')~='' and ' : '..detail or '')
  event(u,code=='driving' and 'INFO' or 'WARN',text..(kept and ', version actuelle conservee' or ''))
@@ -372,7 +466,20 @@ function M.recover(port)
  local source=targets[kind]
  -- Retour arrière automatique copié depuis current/ (promotion refusée, voir bootCheck) : repris de même.
  if kind=='rollback' and not (port.sourceVersion(source)==to and port.sourceComplete(source) and overOk(port,source,from)) and unpromoted(port,from,to) then source='current' end
- if port.sourceVersion(source)==to and port.sourceComplete(source) and (kind~='rollback' or overOk(port,source,from)) then
+ -- Relecture du 21/12/2026 (REV-25) : version visée refusée par AdvancedIA installé (pont passé de v2 à v3 avant la
+ -- relance, ou AdvancedIA plus ancien que la version requise) : la version de départ est remise en place, si elle est
+ -- complète ; sinon la copie est finie quand même (une version entière qui dit son incompatibilité vaut mieux que deux
+ -- versions mêlées). Contrôle sans conclusion (pont illisible, AdvancedIA absent) : copie finie, comme avant.
+ local usable=port.sourceVersion(source)==to and port.sourceComplete(source)
+  and (kind~='rollback' or overOk(port,source,from))
+ if usable and source~='current' then
+  local fit,why,detail=sourceFits(port,source)
+  local back=port.sourceVersion('current')==from and port.sourceComplete('current')
+  if not fit and (why=='aaiOld' or why=='aaiNewer') and back then
+   usable=false; result.refused=why; result.detail=detail
+  end
+ end
+ if usable then
   local ok,failed=port.place(source)
   if ok then
    port.promote(kind)
@@ -399,7 +506,8 @@ end
 -- Texte du journal (de session et de CSP) d'une reprise faite au chargement.
 local recoverTexts={
  finished=function(r) return 'INFO','mise a jour: copie reprise au lancement, '..(r.kind=='update' and 'installation' or 'retour arriere')..' termine ('..r.from..' -> '..r.to..')' end,
- restored=function(r) return 'WARN','mise a jour: copie interrompue ('..r.from..' -> '..r.to..'), '..r.from..' remise en place au lancement' end,
+ restored=function(r) return 'WARN','mise a jour: copie interrompue ('..r.from..' -> '..r.to..'), '..r.from..' remise en place au lancement'
+  ..(r.refused and ' (AdvancedIA installe incompatible avec la '..r.to..' : '..(failures[r.refused] or r.refused)..(r.detail and ', '..r.detail or '')..')' or '') end,
  autorollback=function(r) return 'WARN','mise a jour: la '..r.from..' n a pas demarre deux fois de suite, '..r.to..' remise en place automatiquement' end,
  bootfailed=function(r) return 'ERROR','mise a jour: la '..r.from..' n a pas demarre deux fois de suite et la version precedente est incomplete : reinstallez l app' end,
  cleared=function(r) return 'WARN','mise a jour: repere d une copie interrompue leve sans rien copier ('..(r.installed and 'version installee '..r.installed or 'repere illisible')..')' end,
@@ -492,7 +600,7 @@ function M.check(u,port,now)
  port.get(M.api,M.headers,function(err,status,body)
   if not live(u,gen) or u.phase~='checking' then return end
   if err or not status then fail(u,'network',0,err); return end
-  if status==404 then u.phase='none'; u.serial=u.serial+1; event(u,'INFO','mise a jour: aucune version publiee sur GitHub'); return end
+  if status==404 then u.release=nil; u.phase='none'; u.serial=u.serial+1; event(u,'INFO','mise a jour: aucune version publiee sur GitHub'); return end
   if status==403 or status==429 then fail(u,'rate',status); return end
   if status~=200 then fail(u,'network',status); return end
   local r=M.release(port.json(body))
@@ -505,6 +613,7 @@ end
 -- Annulation tant que rien n'est copié dans le dossier de l'app : les réponses suivantes sont ignorées (jeton u.gen).
 function M.cancel(u)
  if not M.cancelable[u.phase] then return false end
+ if u.discard then pcall(u.discard); u.discard=nil end
  u.gen=u.gen+1; u.phase='available'; u.serial=u.serial+1; event(u,'INFO','mise a jour: annulee avant toute copie')
  return true
 end
@@ -521,13 +630,18 @@ local function place(u,port,kind,to,now)
  if not saved then fail(u,'write',0,'sauvegarde : '..tostring(missing),true); return end
  u.phase='placing'
  local mark=kind..' '..from..' -> '..to
- if not port.mark(mark) then fail(u,'write',0,'repere',true); return end
+ local marked,armed=port.mark(mark,kind=='update' and to or nil,from)
+ if not marked then fail(u,'write',0,'repere',true); return end
  -- Beta 2.3.1 : fichiers à écrire relevés par la copie des fichiers remplacés (même image) ; port d'avant : tous relus.
  local ok,failed,stats=port.place(targets[kind],type(kept)=='table' and type(kept.changed)=='table' and kept.changed or nil)
  if not ok then
   u.phase='restoring'
   local back,failed2=port.place('current')
-  if back and port.clearMarker() then fail(u,'write',0,failed,true); return end
+  if back and port.clearMarker() then
+   if armed==true then port.bootClear() end
+   fail(u,'write',0,failed,true)
+   return
+  end
   u.phase='broken'; u.brokenFile=port.markerFile(); u.serial=u.serial+1
   event(u,'ERROR','mise a jour: copie de '..tostring(failed)..' impossible, puis remise en place impossible ('..tostring(failed2 or 'repere')..') : relancez le jeu')
   return
@@ -539,7 +653,10 @@ local function place(u,port,kind,to,now)
  -- disque, seule juge de la reprise) : après un cache de CSP périmé, « Beta 1.44 -> Beta 1.45 » et non
  -- « Beta 1.45 -> Beta 1.45 ».
  if not port.report(kind..' '..(kind=='update' and u.installed or from)..' -> '..to) then event(u,'WARN','mise a jour: compte rendu non ecrit') end
- if kind=='update' then port.bootSet(to,from,0) else port.bootClear() end
+ if kind=='update' then
+  -- Un ancien port ne renvoie pas le deuxième résultat de mark.
+  if armed~=true and not port.bootSet(to,from,0) then event(u,'WARN','mise a jour: surveillance du redemarrage non enregistree') end
+ else port.bootClear() end
  u.phase='restarting'; u.after=kind; u.target=to; u.restartAt=now; u.serial=u.serial+1
  event(u,'INFO',string.format('mise a jour: %s%s (%d fichiers compares, %d copies en %.0f ms ; %d fichiers gardes en %.0f ms), radio arretee, son de la voiture rendu et redemarrage de l app',
   to,kind=='update' and ' installee' or ' retablie',stats and stats.compared or 0,stats and stats.copied or 0,stats and stats.ms or 0,kept and kept.saved or 0,kept and kept.ms or 0))
@@ -547,10 +664,17 @@ local function place(u,port,kind,to,now)
 end
 -- Pont d'un paquet (texte de son src/bridge_layout.lua, manifeste lu par manifest()) comparé à celui d'AdvancedIA
 -- installé : jamais un spotter muet après une mise à jour. Refus : version d'AdvancedIA requise gardée (r.needs).
+-- Relecture du 21/12/2026 (REV-25) : version minimale d'AdvancedIA du manifeste contrôlée aussi (refus « aaiOld »,
+-- détail au journal).
 local function fits(r,port,layout,manifest)
  local ok,why=M.compatible(layout,port.companionLayout())
+ local detail
+ if ok then
+  local fine,text=minimumOk(port,manifest())
+  if not fine then ok,why,detail=false,'aaiOld',text end
+ end
  if not ok then r.needs=M.manifestKey(manifest(),'REQUIRES_ADVANCEDIA') end
- return ok,why
+ return ok,why,detail
 end
 -- Paquet extrait (next) contrôlé de même à l'image de la copie : AdvancedIA a pu se mettre à jour depuis l'extraction
 -- (paquet gardé pour un nouveau clic).
@@ -571,13 +695,15 @@ function M.install(u,port,stopped)
  r.staged=false
  u.phase='downloading'
  event(u,'INFO','mise a jour: telechargement de la '..r.version)
+ local zipAsked=false
  port.get(r.sha.url,nil,function(err,status,text)
-  if not live(u,gen) then return end
+  if not live(u,gen) or u.phase~='downloading' or zipAsked then return end
   if err or status~=200 then fail(u,'network',status~=200 and status or 0,err,true); return end
   local expected=M.digest(text,r.zip.name)
   if not expected then fail(u,'format',0,'fichier d empreinte illisible',true); return end
+  zipAsked=true
   port.get(r.zip.url,nil,function(err2,status2,data)
-   if not live(u,gen) then return end
+   if not live(u,gen) or u.phase~='downloading' then return end
    if err2 or status2~=200 or type(data)~='string' then fail(u,'network',status2~=200 and status2 or 0,err2,true); return end
    u.phase='verifying'
    if #data~=r.zip.size then fail(u,'integrity',0,'taille '..#data..' octets au lieu de '..r.zip.size,true); return end
@@ -586,27 +712,30 @@ function M.install(u,port,stopped)
     if not live(u,gen) then return end
     if port.sha256(data)~=expected then fail(u,'integrity',0,'empreinte SHA-256 differente',true); return end
     later(port,function()
-     if not live(u,gen) then return end
+     if not live(u,gen) or u.phase~='verifying' then return end
      local entries=port.entries(data)
-     if not M.content(entries) or M.manifestVersion(port.entry(data,M.prefix..'manifest.ini'))~=r.version then fail(u,'content',0,nil,true); return end
-     later(port,function()
-      if not live(u,gen) then return end
-      local loads,module=M.requires(entries,function(name) return port.entry(data,name) end)
+     if not M.content(entries,true) or M.manifestVersion(port.entry(data,M.prefix..'manifest.ini'))~=r.version then fail(u,'content',0,nil,true); return end
+     local check=importCheck(entries,function(name) return port.entry(data,name) end)
+     local function verifyScripts()
+      if not live(u,gen) or u.phase~='verifying' then return end
+      local loads,module=check(has(port,'defer') and 2 or nil)
+      if loads==nil then later(port,verifyScripts); return end
       if not loads then fail(u,'content',0,'module absent : '..module,true); return end
       later(port,function()
-       if not live(u,gen) then return end
-       local ok,why=fits(r,port,port.entry(data,M.prefix..M.companion.layout),function() return port.entry(data,M.prefix..'manifest.ini') end)
-       if not ok then fail(u,why,0,nil,true); return end
-       u.phase='staging'
-       port.stage(data,M.files(entries),function(err3)
-        if not live(u,gen) then return end
+       if not live(u,gen) or u.phase~='verifying' then return end
+       local ok,why,detail=fits(r,port,port.entry(data,M.prefix..M.companion.layout),function() return port.entry(data,M.prefix..'manifest.ini') end)
+       if not ok then fail(u,why,0,detail,true); return end
+       u.phase='staging'; u.discard=port.discard
+       port.stage(data,M.files(entries),function(err3,verified)
+        if not live(u,gen) or u.phase~='staging' then return end
         if err3 then fail(u,'write',0,'extraction : '..tostring(err3),true); return end
-        if port.sourceVersion('next')~=r.version or not port.sourceComplete('next') or not port.sourceHas('next',M.required) then fail(u,'content',0,'paquet extrait incomplet',true); return end
-        u.phase='ready'; r.staged=true; u.serial=u.serial+1
+        if port.sourceVersion('next')~=r.version or (verified~=true and not port.sourceComplete('next')) or not port.sourceHas('next',M.required) then fail(u,'content',0,'paquet extrait incomplet',true); return end
+        u.discard=nil; u.phase='ready'; r.staged=true; u.serial=u.serial+1
         event(u,'INFO','mise a jour: '..r.version..' prete, empreinte et contenu verifies ; copie a l arret')
        end)
       end)
-     end)
+     end
+     later(port,verifyScripts)
     end)
    end)
   end)
@@ -615,6 +744,8 @@ function M.install(u,port,stopped)
 end
 -- Retour à la version précédente (« backup », seulement complète) : copie à l'image suivante si le pilote est toujours
 -- à l'arrêt (hors du dessin de la fenêtre).
+-- Même contrôle que la reprise (sourceFits) : pont, puis version minimale du manifeste gardé.
+local function rollbackFits(port) return sourceFits(port,'backup') end
 function M.rollback(u,port,stopped)
  if M.busy(u) or not u.previous then return false end
  if not stopped then fail(u,'driving'); u.refused='rollback'; return false end
@@ -622,11 +753,9 @@ function M.rollback(u,port,stopped)
  -- La version précédente peut attendre un autre pont qu'AdvancedIA installé : même contrôle qu'à l'installation. La
  -- sauvegarde ne garde que les fichiers que la mise à jour a remplacés : sans pont gardé, c'est celui de l'app ; un pont
  -- gardé mais illisible est refusé (jamais jugé sur celui de l'app).
- local layout=port.sourceText('backup',M.companion.layout)
- if layout==nil and not (has(port,'sourceListed') and port.sourceListed('backup',M.companion.layout)) then layout=port.appText(M.companion.layout) end
- local ok,why=M.compatible(layout,port.companionLayout())
+ local ok,why,detail=rollbackFits(port)
  -- Refus d'un retour arrière : jamais publié comme une mise à jour incompatible (M.status).
- if not ok then fail(u,why,0,nil,true); u.refused='rollback'; return false end
+ if not ok then fail(u,why,0,detail,true); u.refused='rollback'; return false end
  u.phase='rollbackReady'; u.serial=u.serial+1
  event(u,'INFO','mise a jour: retour a la '..u.previous..' demande')
  return true
@@ -639,22 +768,29 @@ function M.tick(u,port,stopped,now)
  if stopped=='still' then u.stillSince=u.stillSince or now else u.stillSince=nil end
  if u.restartPending then u.restartPending=false; u.restartAt=now; port.restart(); return end
  -- Paquet extrait comparé au paquet par petites tranches (port.step) : jamais une longue image en piste.
+ if (u.phase=='downloading' or u.phase=='verifying' or u.phase=='staging') and now-u.startedAt>M.downloadTimeout then
+  u.gen=u.gen+1; fail(u,'network',0,'telechargement non termine en '..M.downloadTimeout..' s',true)
+ end
  if u.phase=='staging' and has(port,'step') then port.step() end
  -- Vérification du paquet téléchargé : une étape par image (port.defer).
  if has(port,'runDeferred') then port.runDeferred() end
  local phase=u.phase
  if phase=='ready' then
   if settled(u,stopped,now) and u.release then
-   local ok,why=stagedFits(u,port)
-   if ok then place(u,port,'update',u.release.version,now) else fail(u,why,0,nil,true) end
+   if port.sourceVersion('next')~=u.release.version then
+    u.release.staged=false; fail(u,'content',0,'version extraite differente',true); return
+   end
+   local ok,why,detail=stagedFits(u,port)
+   if ok then place(u,port,'update',u.release.version,now) else fail(u,why,0,detail,true) end
   end
  elseif phase=='rollbackReady' then
-  if settled(u,stopped,now) and u.previous then place(u,port,'rollback',u.previous,now)
+  if settled(u,stopped,now) and u.previous then
+   if previous(u,port)~=u.previous then fail(u,'write',0,'version precedente incomplete',true); return end
+   local ok,why,detail=rollbackFits(port)
+   if ok then place(u,port,'rollback',u.previous,now) else fail(u,why,0,detail,true); u.refused='rollback' end
   elseif not stopped then u.phase='idle'; u.serial=u.serial+1; event(u,'INFO','mise a jour: retour arriere annule (pilote reparti)') end
  elseif phase=='checking' and now-u.askedAt>M.checkTimeout then
   u.gen=u.gen+1; fail(u,'network',0,'pas de reponse de GitHub en '..M.checkTimeout..' s')
- elseif (phase=='downloading' or phase=='verifying' or phase=='staging') and now-u.startedAt>M.downloadTimeout then
-  u.gen=u.gen+1; fail(u,'network',0,'telechargement non termine en '..M.downloadTimeout..' s',true)
  elseif phase=='restarting' and not u.restartLate and u.restartAt and now-u.restartAt>M.restartWait then
   u.restartLate=true; u.serial=u.serial+1; event(u,'WARN','mise a jour: l app n a pas redemarre, relancez la session pour finir')
  end

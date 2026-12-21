@@ -16,12 +16,16 @@ M.MAX=1000
 -- garde sa place, les overlays ne sautent pas à chaque apparition.
 M.KEEP=120
 local function int(v) local n=tonumber(v); if not n or n~=n or n==math.huge or n==-math.huge then return nil end return math.floor(n+0.5) end
+local function field(v)
+ if not v or not v:match('^%d+$') then return nil end
+ return int(v)
+end
 function M.parse(text)
  if type(text)~='string' or #text>M.MAX then return nil end
  local raw={}
  for k,v in text:gmatch('([%w]+)=([^;]*)') do raw[k]=v end
  if raw.v~='1' then return nil end
- local out={desk=int(raw.desk),sw=int(raw.sw),sh=int(raw.sh),radar=raw.radar=='1',stamp=int(raw.stamp),rects={}}
+ local out={desk=field(raw.desk),sw=field(raw.sw),sh=field(raw.sh),radar=raw.radar=='1',stamp=field(raw.stamp),rects={}}
  if out.desk and (out.desk<1 or out.desk>4) then out.desk=nil end
  if out.sw and out.sw<=0 then out.sw=nil end
  if out.sh and out.sh<=0 then out.sh=nil end
@@ -54,8 +58,13 @@ function M.get(s,now)
  if now-s.changedAt>M.STALE or now<s.changedAt then return nil end
  return s.value
 end
--- Alertes sonores du radar de SuperHUD actives.
-function M.radar(s,now) local v=M.get(s,now); return v~=nil and v.radar==true end
+-- Ne déléguer les alertes qu'après réception d'un état complet du bureau actif.
+-- Ses dimensions peuvent changer entre deux lectures (résolution ou écran différent).
+function M.radar(s,now,desk,sw,sh)
+ local v=M.get(s,now)
+ if not v or not v.radar or not v.desk or not v.sw or not v.sh or not v.stamp or v.stamp<0 then return false end
+ return (desk==nil or desk==v.desk) and (sw==nil or int(sw)==v.sw) and (sh==nil or int(sh)==v.sh)
+end
 -- Blocs de SuperHUD à éviter sur le bureau desk (écran sw x sh) : ceux affichés maintenant et ceux vus depuis moins de
 -- M.KEEP s sur ce bureau, ramenés à notre écran si SuperHUD en donne une autre taille.
 local EMPTY={}

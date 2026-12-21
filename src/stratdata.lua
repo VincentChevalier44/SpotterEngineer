@@ -31,33 +31,44 @@ local function trend(d)
 end
 -- s : {now, laps (tours finis), lapTime (dernier tour, s), fuel (L), kmF, kmR (km virtuels moyens par essieu),
 --      pit (voie des stands), road, ambient (°C), neutral (VSC/SC/FCY, drapeau rouge), valid (tour en cours valide),
---      compound (indice du composé monté, Beta 2.2.0 : rythme appris par composé)}
+--      compound (indice du composé monté, Beta 2.2.0 : rythme appris par composé),
+--      joined (premier relevé pris en route, historique du train inconnu : voir src/strategist.lua)}
 -- Renvoie vrai quand un tour vient de finir.
 function M.update(d,s)
  if s.now-d.tempAt>=15 then d.tempAt=s.now; U.push(d.temps,{s.now,s.road+0.5*(s.ambient or s.road)}); d.roadTrend=trend(d) end
  -- Pneus changés : km virtuels revenus vers zéro. Dans la voie des stands aussi (revue du 16/11/2026, usure faible :
  -- moins de 0,3 km virtuel par relais, l'arrêt passait inaperçu et l'âge des pneus continuait) : km virtuels revenus
  -- sous la moitié, ou composé changé (aucune usure : les km ne bougent pas).
- local changed=d.lastKmF and s.kmF<d.lastKmF-0.3
- if not changed and s.pit and d.lastKmF then
-  changed=(d.lastKmF>=0.02 and s.kmF<d.lastKmF*0.5) or (s.compound~=nil and d.lastCompound~=nil and s.compound~=d.lastCompound)
+ local wheels=s.wheelsValid~=false and U.finite(s.kmF) and U.finite(s.kmR) and s.kmF>=0 and s.kmR>=0
+ if wheels then
+  local changed=d.lastKmF and s.kmF<d.lastKmF-0.3 or d.lastKmR and s.kmR<d.lastKmR-0.3
+  if not changed and s.pit then
+   changed=d.lastKmF and d.lastKmF>=0.02 and s.kmF<d.lastKmF*0.5
+    or d.lastKmR and d.lastKmR>=0.02 and s.kmR<d.lastKmR*0.5
+    or s.compound~=nil and d.lastCompound~=nil and s.compound~=d.lastCompound
+  end
+  if changed then d.tyreAge=0; d.outLap=true; if d.start then d.start.kmF=s.kmF; d.start.kmR=s.kmR end end
+  d.lastKmF=s.kmF; d.lastKmR=s.kmR; d.lastCompound=s.compound
  end
- if changed then d.tyreAge=0; d.outLap=true; if d.start then d.start.kmF=s.kmF; d.start.kmR=s.kmR end end
- d.lastKmF=s.kmF; d.lastCompound=s.compound
  if s.pit then d.lapPit=true end
  if s.neutral then d.lapNeutral=true end
- if s.valid==false then d.lapInvalid=true end
+ if s.valid==false or not wheels then d.lapInvalid=true end
  -- Départ d'un tour pris en cours de route (premier passage) : ce tour n'est pas mesuré (start.line=false).
  if d.lap<0 or not d.start then
-  d.lap=s.laps; d.start={fuel=s.fuel,kmF=s.kmF,kmR=s.kmR,at=s.now,line=false}
+  d.lap=s.laps; d.start={fuel=s.fuel,kmF=s.kmF,kmR=s.kmR,at=s.now,line=false,joined=s.joined==true}
   return false
  end
  if s.laps==d.lap then return false end
  -- Tours sautés (app coupée, liaison perdue) ou tours revenus en arrière : rien d'enregistré, nouveau départ.
  if s.laps~=d.lap+1 or not d.start.line then
   local line=s.laps==d.lap+1
-  d.lap=s.laps; d.start={fuel=s.fuel,kmF=s.kmF,kmR=s.kmR,at=s.now,line=line}
-  d.lapPit=false; d.lapNeutral=false; d.lapInvalid=false; d.outLap=false
+  -- Relecture du 21/12/2026 (REV-13) : le premier passage sur la ligne n'est pas mesuré, mais le train a bien roulé ce
+  -- tour (quatre tours depuis la grille donnaient un âge de 3). Relevé pris en route (s.joined), tours sautés ou
+  -- revenus en arrière, roues illisibles : âge inchangé, comme avant (historique inconnu, un changement de pneus a pu
+  -- passer inaperçu).
+  if line and wheels and not d.start.joined then d.tyreAge=d.tyreAge+1 end
+  d.lap=s.laps; d.start={fuel=s.fuel,kmF=s.kmF,kmR=s.kmR,at=s.now,line=line,joined=not line}
+  d.lapPit=s.pit; d.lapNeutral=s.neutral; d.lapInvalid=not wheels; d.outLap=false
   return false
  end
  -- Tour terminé.
@@ -68,7 +79,6 @@ function M.update(d,s)
  d.records[#d.records+1]=rec; if #d.records>200 then table.remove(d.records,1) end
  -- Tours mesurés (audit du 14/12/2026) : ni arrêt ni neutralisation (consommation mesurée) ; le plan n'est prêt sur
  -- trois tours vus que s'ils ont mesuré quelque chose (jamais sur trois tours derrière la voiture de sécurité).
- if not rec.pit and not rec.neutral then d.measured=(d.measured or 0)+1 end
  local okTime=U.finite(rec.time) and rec.time>10
  -- Premier tour de course (départ arrêté ; tours du départ d'AdvancedIA ôtés : s.lap0) jamais propre ; tour invalide
  -- jamais meilleur tour.
@@ -76,13 +86,18 @@ function M.update(d,s)
  if normal and (d.best==nil or rec.time<d.best) then d.best=rec.time end
  rec.clean=normal and d.best~=nil and rec.time<=d.best*1.04
  -- Consommation : tours sans arrêt ni neutralisation (un plein à l'arrêt fausserait la différence).
- if not rec.pit and not rec.neutral and rec.fuelUsed>0 and rec.fuelUsed<50 then d.fuelPerLap=U.ewma(d.fuelPerLap,rec.fuelUsed,0.35) end
+ if not rec.pit and not rec.neutral and rec.fuelUsed>0 and rec.fuelUsed<50 then
+  d.fuelPerLap=U.ewma(d.fuelPerLap,rec.fuelUsed,0.35)
+  d.measured=(d.measured or 0)+1
+ end
  -- Usure par tour : tours propres, km virtuels positifs.
- if rec.clean and rec.kmF>=0 and rec.kmF<20 then d.kmF=U.ewma(d.kmF,rec.kmF,0.35); d.kmR=U.ewma(d.kmR,rec.kmR,0.35) end
+ if rec.clean and rec.kmF>=0 and rec.kmF<20 and rec.kmR>=0 and rec.kmR<20 then
+  d.kmF=U.ewma(d.kmF,rec.kmF,0.35); d.kmR=U.ewma(d.kmR,rec.kmR,0.35)
+ end
  if rec.clean then d.clean[#d.clean+1]=rec; if #d.clean>30 then table.remove(d.clean,1) end end
  d.tyreAge=d.tyreAge+1
  d.lap=s.laps; d.start={fuel=s.fuel,kmF=s.kmF,kmR=s.kmR,at=s.now,line=true}
- d.lapPit=false; d.lapNeutral=false; d.lapInvalid=false; d.outLap=false
+ d.lapPit=s.pit; d.lapNeutral=s.neutral; d.lapInvalid=not wheels; d.outLap=false
  return true
 end
 -- Pneus sans usure (multiplicateur d'usure d'AC à 0) : les km virtuels mesurés sur les tours propres restent à zéro.
@@ -117,10 +132,18 @@ function M.fit(d,curves,fuelK,priorGripK,priorDeg,cur,compounds)
  -- Plusieurs composés roulés : pente mesurée à l'intérieur de chaque composé (écarts à sa moyenne), leurs rythmes de
  -- base différents ne la faussent pas ; un seul composé : la régression d'avant.
  local groups={}
- for k=1,#xs do local g=groups[cs[k]]; if not g then g={sx=0,sy=0,n=0}; groups[cs[k]]=g end; g.sx=g.sx+xs[k]; g.sy=g.sy+ys[k]; g.n=g.n+1 end
+ for k=1,#xs do
+  local g=groups[cs[k]]
+  if not g then g={sx=0,sy=0,n=0,min=xs[k],max=xs[k]}; groups[cs[k]]=g end
+  g.sx=g.sx+xs[k]; g.sy=g.sy+ys[k]; g.n=g.n+1
+  g.min=math.min(g.min,xs[k]); g.max=math.max(g.max,xs[k])
+ end
  local count=0; for _ in pairs(groups) do count=count+1 end
  if count>1 then
   local num,den=0,0
+  -- Une différence de niveau entre deux composés n'est pas une variation d'usure mesurée.
+  spread=0
+  for _,g in pairs(groups) do spread=math.max(spread,g.max-g.min) end
   for k=1,#xs do
    local g=groups[cs[k]]
    local dx=xs[k]-g.sx/g.n
@@ -187,7 +210,7 @@ M.ENTRY_KMH=20
 -- slowFrom, slowTo (audit du 14/12/2026) : dernière neutralisation (ou drapeau rouge) vue, de son début à sa dernière
 -- image. Si elle chevauche le tronçon de référence (passage précédent, roulé au ralenti : perte trop faible, 14 s au lieu
 -- de 22) ou la traversée de la voie, l'arrêt est rendu mais sa mesure n'entre pas dans la médiane.
-function M.observePit(d,i,inLane,kmh,now,spline,capture,slowFrom,slowTo)
+function M.observePit(d,i,inLane,kmh,now,spline,capture,slowFrom,slowTo,slowHistory)
  local p=d.pits[i]
  if not p then p={inLane=inLane,enterAt=0,enterSpline=0,stillFor=0,last=now}; d.pits[i]=p end
  local dt=math.max(0,math.min(1,now-p.last)); p.last=now
@@ -201,6 +224,13 @@ function M.observePit(d,i,inLane,kmh,now,spline,capture,slowFrom,slowTo)
   local laneTime=now-p.enterAt
   local track,refAt=M.trackSegment(p.snap,p.points,p.enterSpline,spline)
   local slowed=slowFrom~=nil and slowTo~=nil and (refAt~=nil and slowTo>=refAt and slowFrom<=refAt+track or slowTo>=p.enterAt and slowFrom<=now)
+  if not slowed and refAt and slowHistory then
+   for k=#slowHistory,1,-1 do
+    local range=slowHistory[k]
+    if range[2]<refAt then break end
+    if range[1]<=refAt+track or range[2]>=p.enterAt and range[1]<=now then slowed=true; break end
+   end
+  end
   p.snap=nil
   -- Passage complet avec arrêt (immobile 1 s au moins), durée plausible.
   if track and p.stillFor>=1 and laneTime>p.stillFor and laneTime<240 then

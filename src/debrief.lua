@@ -31,7 +31,7 @@ function M.step(st,F,t,d)
  for i=0,F.count-1 do
   local c=F.cars[i]
   -- Voiture de sécurité (c.sc, src/position.lua) : jamais un dépassement, comme au récapitulatif d'AdvancedIA.
-  local tc=i~=F.player and c and c.valid and not c.pitlane and not c.retired and not c.sc and t.cars[i]
+  local tc=i~=F.player and c and c.valid and not c.pitlane and not c.retired and not c.outOfRace and not c.sc and t.cars[i]
   if tc and tc.seen and tc.progress then
    local d=mine.progress-tc.progress
    local now=d>h and 1 or d<-h and -1 or nil
@@ -58,7 +58,7 @@ function M.best(F)
  if mine<=0 then return 0,false end
  for i=0,F.count-1 do
   local c=F.cars[i]
-  if i~=F.player and c and c.valid and (tonumber(c.bestMs) or 0)>0 and c.bestMs<mine then return mine/1000,false end
+  if i~=F.player and c and c.valid and not c.sc and (tonumber(c.bestMs) or 0)>0 and c.bestMs<mine then return mine/1000,false end
  end
  return mine/1000,true
 end

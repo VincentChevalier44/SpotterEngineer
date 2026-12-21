@@ -32,12 +32,14 @@ local function name(v) return type(v)=='string' and v~='' and v~='-' and v or ni
 function M.parse(text)
  if type(text)~='string' or #text>M.MAX then return nil end
  local raw={}
- for k,v in text:gmatch('([%w]+)=([^;]*)') do raw[k]=v end
+ for k,v in (';'..text):gmatch(';([%w]+)=([^;]*)') do raw[k]=v end
  if raw.v~='1' or not KIND[raw.kind] or not TUNE[raw.tune] then return nil end
  local out={kind=raw.kind,tune=raw.tune,ver=name(raw.ver),compound=name(raw.compound),pitc=name(raw.pitc),
   fuel=num(raw.fuel,true),fpl=num(raw.fpl,true),stint=int(raw.stint,true),stops=int(raw.stops,true),readyN=int(raw.readyN,true),
   tlap=int(raw.tlap,true),tdl=num(raw.tdl),tv=VERDICT[raw.tv] and raw.tv or nil,tch=M.groups[raw.tch] and raw.tch or nil,
   tid=int(raw.tid,true),sess=int(raw.sess)}
+ -- Un indice de séance présent mais illisible ne doit pas se transformer en ancien format sans sess.
+ if raw.sess~=nil and (not out.sess or tonumber(raw.sess)~=out.sess) then return nil end
  if raw.phot then
   local p={}
   for x in raw.phot:gmatch('[^,]+') do p[#p+1]=num(x,true) or false end
@@ -59,15 +61,20 @@ function M.feed(s,text,now,session)
  local v=M.parse(text)
  -- Texte illisible (contrat : inconnu) : plus de valeur acceptée ; compteurs gardés (s.last), comparés au prochain
  -- texte lisible.
- if not v then s.value=nil; s.live=false; return end
+ if not v then s.value=nil; s.live=false; s.tidUp=false; s.readyUp=false; return end
+ if v.sess~=nil and v.sess~=session then
+  -- La publication d'une autre séance n'est pas la référence des compteurs de celle-ci.
+  s.value=nil; s.live=false; s.tidUp=false; s.readyUp=false; s.last=nil
+  return
+ end
  local prev=s.last
  s.last=v
  -- Hausse des compteurs vue dans la séance (jamais sur le texte trouvé au départ) : gardée jusqu'à M.take.
- if not first and prev then
+ if not first and prev and prev.sess==v.sess then
   if v.tid and prev.tid and v.tid>prev.tid then s.tidUp=true end
   if v.readyN and prev.readyN and v.readyN>prev.readyN then s.readyUp=true end
  end
- if v.sess~=nil then s.live=v.sess==session elseif not first then s.live=true end
+ s.live=v.sess~=nil or not first and prev~=nil and prev.sess==nil
  if s.live then s.value=v; s.at=now else s.value=nil end
 end
 -- À chaque image : relecture toutes les EVERY s (read(key) -> texte).

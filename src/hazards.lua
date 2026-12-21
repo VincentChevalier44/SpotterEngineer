@@ -9,6 +9,7 @@
 local U=require('src/util')
 local Link=require('src/link')
 local Say=require('src/say')
+local Voice=require('src/voice')
 local M={}
 local say=Say.as('spotter')
 -- LEAD : temps d'arrivée sur le danger auquel il est annoncé (s) ; NEAR : distance où il l'est de toute façon (m, celle de
@@ -24,6 +25,9 @@ M.AGAIN=45
 M.OTHER=10
 M.SIDE=0.3
 M.OFF=1.05
+-- Un ordre bref passe avant la description lorsque la phrase complète pourrait
+-- encore être en cours à l'arrivée sur l'obstacle.
+M.BRIEF=6
 -- Accrochage : contact entre deux voitures devant (à moins de TANGLE.range m), dont l'une a perdu TANGLE.loss km/h au
 -- moins TANGLE.wait s plus tard (frottement sans conséquence : rien) ; une annonce au plus toutes les TANGLE.again s.
 -- Perte jugée EN PLUS de la décélération d'avant le contact (1.3.1, comme le contact du joueur : un frottement au
@@ -39,21 +43,23 @@ function M.kind(c,lc,d)
  local grid=d and (d.red or d.standing=='grid' or d.standing=='lights' or d.standing=='form' or d.standing=='roll')
  if lc and lc.wrong then return 'wrongWay',1 end
  if lc and lc.incident and lc.spin then return 'spinAhead',1 end
- if lc and lc.incident and lc.onTrack and lc.still>1 or not grid and c.kmh<12 then return 'stoppedAhead',1 end
+ if lc and lc.incident and lc.onTrack and (lc.still or 0)>1 or not grid and c.kmh<12 then return 'stoppedAhead',1 end
  return nil
 end
 -- Côté de la voiture et conseil (parties), vu du joueur : hors piste, à gauche (passe à droite), à droite (passe à
 -- gauche), en pleine trajectoire ; inconnu (pas de piste de CSP) : rien.
 -- onTrack d'AdvancedIA n'est écrit que pendant un incident (faux hors incident, 1.3.1 : une voiture arrêtée en pleine
 -- piste était dite « hors de la piste » avant qu'AdvancedIA voie l'incident) : lu seulement avec incident.
+local OFF={'offTrack'}
+local LEFT,RIGHT,MIDDLE,UNKNOWN={'onLeft','passRight'},{'onRight','passLeft'},{'onMiddle'},{}
 function M.where(ctx,c,lc)
- if lc and lc.incident and lc.onTrack==false then return {'offTrack'},true end
+ if lc and lc.incident and lc.onTrack==false then return OFF,true end
  local lat=ctx.trackLateral and ctx.trackLateral(c.x,c.y or 0,c.z)
- if not lat then return {},false end
- if math.abs(lat)>M.OFF then return {'offTrack'},true end
- if lat<-M.SIDE then return {'onLeft','passRight'},false end
- if lat>M.SIDE then return {'onRight','passLeft'},false end
- return {'onMiddle'},false
+ if not U.finite(lat) then return UNKNOWN,false end
+ if math.abs(lat)>M.OFF then return OFF,true end
+ if lat<-M.SIDE then return LEFT,false end
+ if lat>M.SIDE then return RIGHT,false end
+ return MIDDLE,false
 end
 -- Décélération d'une voiture avant un contact (km/h par s), sur son relevé d'avant.
 local function rate(h,j,kmh,now)
@@ -63,7 +69,7 @@ end
 -- Voiture déjà annoncée comme danger il y a moins de QUIET s, ou voiture de la zone jaune en cours.
 local function quiet(h,i,now,d)
  local s=h.said[i]
- return s and now-s.at<M.QUIET and now>=s.at or d and d.zone and d.zoneCar==i
+ return h.target and h.target.i==i or s and now-s.at<M.QUIET and now>=s.at or d and d.zone and d.zoneCar==i
 end
 -- Accrochages : collisions entre deux voitures (c.hit : indice + 1 de l'autre voiture), jugées TANGLE.wait s plus tard.
 local function tangles(h,ctx,me,length)
@@ -92,49 +98,102 @@ local function tangles(h,ctx,me,length)
    local lost=math.max(p.ka-(a and a.kmh or p.ka)-p.ra*dt,p.kb-(b and b.kmh or p.kb)-p.rb*dt)
    local d=ctx.link.d
    if quiet(h,p.a,now,d) or quiet(h,p.b,now,d) then lost=0 end
-   local ahead=a and U.ahead(me,a,length,F.open) or -1
-   if lost>=G.loss and ahead>20 and now-h.tangleAt>G.again then
-    h.tangleAt=now
-    say(ctx,'tangle',2,{'tangleAhead'},{ttl=4,tone='urgent'})
+   local ahead=a and a.valid and not a.pitlane and U.ahead(me,a,length,F.open) or -1
+   if lost>=G.loss and ahead>20 and ahead<G.range and now-h.tangleAt>G.again
+    and say(ctx,'tangle',2,{'tangleAhead'},{ttl=4,tone='urgent'}) then
+    h.tangleAt=now; h.tangleCar=p.a
     if ctx.journal then ctx.journal(string.format('accrochage devant : %s et %s (perte %.0f km/h, à %.0f m)',a.name or '?',b and b.name or '?',lost,ahead)) end
    end
   end
  end
 end
+local HAZARD={hazard=true}
+local TANGLE={tangle=true}
+function M.stop(h,ctx)
+ if h.target then Voice.cancel(ctx.voice,HAZARD); h.target=nil end
+ if h.tangleCar then Voice.cancel(ctx.voice,TANGLE); h.tangleCar=nil end
+ if #h.pending>0 then U.wipe(h.pending) end
+end
+local function confirm(h,target,now)
+ if target.call.delivered and not target.counted then
+  target.counted=true
+  h.said[target.i]={kind=target.kind,at=now}
+ end
+end
 -- Chaque image (spotter actif, réglage Dangers devant). Anticipation coupée : danger annoncé au dernier moment
 -- (règle de la 1.2.0 : de FROM à NEAR m), et sans les accrochages.
-function M.step(h,ctx)
+function M.step(h,ctx,prox)
  local F=ctx.F; local me=F.cars[F.player]; local d=ctx.link.d
  local early=ctx.cfg.anticipation
  local lead=early and M.LEAD or 0; local near=M.NEAR
- if not me or not me.valid or me.pitlane or me.kmh<40 or not F.started then return end
+ if not me or not me.valid or me.pitlane or me.finished or me.kmh<40 or not F.started then M.stop(h,ctx); return end
  local length=math.max(MIN_TRACK,F.trackLength or 0)
+ local target=h.target
+ if target then
+  confirm(h,target,ctx.now)
+  if target.call.dropped or Voice.find(ctx.voice,'hazard')~=target.call then h.target=nil; target=nil end
+ end
+ if h.tangleCar then
+  local c=F.cars[h.tangleCar]
+  local dist=c and c.valid and not c.pitlane and U.ahead(me,c,length,F.open) or -1
+  if not early or dist<=0 or dist>M.TANGLE.range then Voice.cancel(ctx.voice,TANGLE); h.tangleCar=nil
+  elseif not Voice.find(ctx.voice,'tangle') then h.tangleCar=nil end
+ end
+ -- Une seule cible à la fois, choisie avant de parler. La clé partagée ne doit
+ -- jamais laisser le dernier indice écraser un danger plus proche sur la piste.
+ local index,kind,prio,eta,ahead,where
+ local other=math.huge
  for i=0,F.count-1 do
   local c=F.cars[i]
-  if i~=F.player and c.valid and not c.pitlane then
+  if i~=F.player and c and c.valid and not c.pitlane then
    -- Piste point à point (F.open) : jamais repliée (une voiture au départ n'est pas « devant » celle qui arrive).
-   local ahead=U.ahead(me,c,length,F.open)
-   if ahead>M.FROM and ahead<M.RANGE then
+   local dist=U.ahead(me,c,length,F.open)
+   local active=target and target.i==i
+   if dist>(active and 0 or M.FROM) and dist<M.RANGE then
     local lc=Link.car(ctx.link,i)
     -- Voiture de sécurité d'AdvancedIA : jamais un danger (elle roule lentement devant la file par nature).
-    local kind,prio=nil,nil
-    if not (lc and lc.safety) then kind,prio=M.kind(c,lc,d) end
-    if kind then
-     local closing=(kind=='wrongWay' and me.kmh+c.kmh or me.kmh-c.kmh)/3.6
-     local eta=ahead/math.max(3,closing)
+    local k,p
+    if not (lc and lc.safety) then k,p=M.kind(c,lc,d) end
+    if k then
+     local closing=(k=='wrongWay' and me.kmh+c.kmh or me.kmh-c.kmh)/3.6
+     local delay=dist/math.max(3,closing)
      local last=h.said[i]
-     if (eta<=lead or ahead<=near) and not (last and ctx.now>=last.at and ctx.now-last.at<(last.kind==kind and M.AGAIN or M.OTHER)) then
-      local where,off=M.where(ctx,c,lc)
-      local parts={kind}
-      for k=1,#where do parts[#parts+1]=where[k] end
-      -- Hors de la piste : moins urgent (la trajectoire est libre).
-      if off and prio==1 then prio=2 end
-      if say(ctx,'hazard',prio,parts,{ttl=3,tone='urgent'}) then
-       h.said[i]={kind=kind,at=ctx.now}
-       if ctx.journal then ctx.journal(string.format('danger devant : %s %s, à %.0f m (%.1f s), %.0f km/h',c.name or '?',kind,ahead,eta,c.kmh)) end
-      end
+     local recent=last and ctx.now>=last.at and ctx.now-last.at<(last.kind==k and M.AGAIN or M.OTHER)
+     if (delay<=lead or dist<=near) and (active or not recent) then
+      local w,off=M.where(ctx,c,lc)
+      if off then p=2 end
+      if not index or p<prio or p==prio and (delay<eta or delay==eta and dist<ahead) then
+       if prio==1 then other=math.min(other,ahead) end
+       index,kind,prio,eta,ahead,where=i,k,p,delay,dist,w
+      elseif p==1 then other=math.min(other,dist) end
+     elseif recent and not (lc and lc.incident and lc.onTrack==false) then
+      other=math.min(other,dist)
      end
     end
+   end
+  end
+ end
+ -- Pas d'ordre vers une portière occupée, un second obstacle ou une voiture
+ -- à contresens dont la trajectoire reste imprévisible.
+ local order=where and where[2]
+ if order and (other<=ahead+30 or kind=='wrongWay' or prox and
+    (where==LEFT and (prox.rawRight or prox.right) or where==RIGHT and (prox.rawLeft or prox.left))) then order=nil end
+ local brief=order and eta<=M.BRIEF
+ if target and (target.i~=index or target.kind~=kind or target.where~=where or target.order and not order
+   or not target.brief and brief and not target.call.voiced) then
+  Voice.cancel(ctx.voice,HAZARD)
+  confirm(h,target,ctx.now)
+  h.target=nil
+ end
+ if index and not h.target then
+  local parts={kind}
+  if brief then parts={order,kind,where[1]}
+  elseif where[1] then parts[2]=where[1]; parts[3]=order end
+  if say(ctx,'hazard',prio,parts,{ttl=math.min(3,eta),tone='urgent',once=brief or false}) then
+   h.target={i=index,kind=kind,where=where,order=order,brief=brief,call=Voice.find(ctx.voice,'hazard')}
+   if ctx.journal then
+    local c=F.cars[index]
+    ctx.journal(string.format('danger devant : %s %s, à %.0f m (%.1f s), %.0f km/h',c.name or '?',kind,ahead,eta,c.kmh))
    end
   end
  end

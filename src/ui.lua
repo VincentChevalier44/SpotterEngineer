@@ -96,7 +96,7 @@ local function valueText(key,v)
  elseif type(v)=='number' and key:match('Scale$') then m.s=U.fixed(v,2,L.mark())..'×'
  elseif type(v)=='number' then
   local step=s[5] or 1
-  local dec=step>=1 and 0 or step>=0.1 and 1 or step>=0.01 and 2 or 3
+  local dec=step>=1 and 0 or step*10==math.floor(step*10) and 1 or step*100==math.floor(step*100) and 2 or 3
   m.s=U.fixed(v,dec,L.mark())
  else m.s=tostring(v) end
  return m.s
@@ -139,10 +139,10 @@ local function row(app,key,x,y,w)
    W.cell(label[1],x+2,y+8,side and w*0.45 or w-4,12,c.body)
    local sel=1
    for i,choice in ipairs(s[3]) do if choice==v then sel=i end end
-   local picked
-   if side then picked=W.segment(rowId(key),labels,x+w*0.5,y+5,w*0.5-2,22,sel,label[2])
-   else picked=W.segment(rowId(key),labels,x+2,y+29,w-4,22,sel,label[2]) end
-   if picked and s[3][picked]~=v then app.set(key,s[3][picked]) end
+   local picked,right
+   if side then picked,right=W.segment(rowId(key),labels,x+w*0.5,y+5,w*0.5-2,22,sel,label[2])
+   else picked,right=W.segment(rowId(key),labels,x+2,y+29,w-4,22,sel,label[2]) end
+   if right then app.set(key,s[2]) elseif picked and s[3][picked]~=v then app.set(key,s[3][picked]) end
    W.rect(x,y+h-1,w,1,c.ruleSoft)
   end
   return h
@@ -159,7 +159,7 @@ local function row(app,key,x,y,w)
    local sc=app.screen and app.screen()
    local full=sc and math.floor(axis=='X' and sc.x or sc.y) or Config.screenDefault[axis=='X' and 'x' or 'y']
    local ow,oh
-   if owner=='editor' then ow,oh=Editor.LW,Editor.LH else ow,oh=Overlays.size(owner,cfg) end
+   if owner=='editor' then ow,oh=Editor.LW,Editor.LH else ow,oh=Overlays.size(owner,cfg,app.desktop) end
    hi=math.max(0,math.floor(full-(axis=='X' and ow or oh)))
   end
   local nv,right=W.slider(rowId(key),x+2,y+24,w-4,math.min(v,hi),lo,hi,s[5],label[2]~='' and label[2] or nil,s[2])
@@ -184,8 +184,8 @@ local function linkPanel(app,x,y,w)
 end
 local function tile(app,id,key,title,desc,x,y,w)
  local on=app.cfg[key]
- local clicked=W.tile(idOf('tile_',id),title,on and 'ON' or 'OFF',on and 'g' or 'n',desc,x,y,w,70,on)
- if clicked then app.set(key,not on) end
+ local clicked,right=W.tile(idOf('tile_',id),title,on and 'ON' or 'OFF',on and 'g' or 'n',desc,x,y,w,70,on)
+ if right then app.set(key,Config.index[key][2]) elseif clicked then app.set(key,not on) end
 end
 -- Clips manquants (avertissement) et essai de la voix : page Accueil et page Radio et voix.
 local function missingClips(app,x,y,w)
@@ -197,14 +197,23 @@ local function missingClips(app,x,y,w)
  end
  return y
 end
+local function testTip(app,role)
+ local cfg=app.cfg
+ if not cfg.enabled then return L.t.keys.enabled[2] end
+ if app.radioMuted then return L.t.ui.mutedChip end
+ if not cfg[role..'On'] then return fmt(idOf('testOff_',role),L.t.ui.roleOff,L.t.nav[role]) end
+ if cfg.volume==0 then return L.t.keys.volume[1]..' · 0 %' end
+ if cfg[role..'Volume']==0 then return L.t.keys[role..'Volume'][1]..' · 0 %' end
+end
 local function voiceTest(app,x,y,prefix)
  if W.visible(y,26) then
   W.label(L.t.home.test,x,y+6)
   local lw=W.labelWidth(L.t.home.test)+14
   -- Beta 2.3.2 : boutons à la largeur de leur libellé (jamais coupé ni réduit).
   local w1=math.max(120,W.buttonWidth(L.t.home.testSpotter,26)); local w2=math.max(120,W.buttonWidth(L.t.home.testEngineer,26))
-  if W.button(idOf(prefix,'test_spotter'),L.t.home.testSpotter,x+lw,y,w1,26) then app.test('spotter') end
-  if W.button(idOf(prefix,'test_engineer'),L.t.home.testEngineer,x+lw+w1+10,y,w2,26) then app.test('engineer') end
+  local sp,en=testTip(app,'spotter'),testTip(app,'engineer')
+  if W.button(idOf(prefix,'test_spotter'),L.t.home.testSpotter,x+lw,y,w1,26,false,sp,sp and 'disabled') then app.test('spotter') end
+  if W.button(idOf(prefix,'test_engineer'),L.t.home.testEngineer,x+lw+w1+10,y,w2,26,false,en,en and 'disabled') then app.test('engineer') end
  end
 end
 -- Mise à jour depuis GitHub (src/update.lua), en tête de l'onglet Diagnostic (comme AdvancedIA ; l'en-tête porte le
@@ -249,7 +258,10 @@ local function updateBlock(app,x,y,w)
  local Update=require('src/update')
  local view=Update.view(u,app.updateStopped)
  -- Heure de la dernière vérification, refaite à chaque nouvelle vérification (relecture du 15/11/2026).
- if view=='uptodate' and (not app.updateClock or app.updateClockSerial~=u.serial) then app.updateClock=os.date('%H:%M'); app.updateClockSerial=u.serial end
+ if view=='uptodate' and (not app.updateClock or app.updateClockSerial~=u.serial or app.updateCheckedWall~=u.checkedWall) then
+  app.updateClock=u.checkedWall and os.date('%H:%M',u.checkedWall) or L.t.ov.none
+  app.updateClockSerial=u.serial; app.updateCheckedWall=u.checkedWall
+ end
  local kind=UPDATE_KINDS[view] or (view:sub(1,3)=='err' and 'er') or 'mut'
  y=y+W.message(updateText(app,u,view),x,y,w,kind)+6
  local r=u.release
@@ -397,8 +409,9 @@ end
 -- Bureaux d'applications AC (comme SuperHUD) : bureau courant, overlays affichés sur chacun, copie, vidage.
 local function desktopPanel(app,x,y,w)
  local c=W.colors(); local O=L.t.ovui
- local d=app.desktop or 1
- if not app.desktopAvailable then y=y+W.message(O.desktopNone,x,y,w,'wn')+6 end
+ local unavailable=app.desktopAvailable==false
+ local d=unavailable and 0 or app.desktop or 1
+ if unavailable then y=y+W.message(O.desktopNone,x,y,w,'wn')+6 end
  local counts=app.desktopCounts and app.desktopCounts() or {}
  -- Beta 2.3.2 : quatre tuiles sur une ligne quand chacune garde 130 px, sinon deux par deux.
  local per=(w-10*(Config.desktopCount-1))/Config.desktopCount>=130 and Config.desktopCount or 2
@@ -414,8 +427,9 @@ local function desktopPanel(app,x,y,w)
  end
  y=y+math.ceil(Config.desktopCount/per)*56
  local rh=buttonRow(x,y,w,2,O.copyAll,O.clearDesk)
- if W.button('desk_copy',O.copyAll,BX[1],BY[1],BW[1],28) then app.copyDesktopToAll() end
- if W.button('desk_clear',O.clearDesk,BX[2],BY[2],BW[2],28) then app.clearDesktop() end
+ local style=unavailable and 'disabled' or nil
+ if W.button('desk_copy',O.copyAll,BX[1],BY[1],BW[1],28,false,nil,style) then app.copyDesktopToAll() end
+ if W.button('desk_clear',O.clearDesk,BX[2],BY[2],BW[2],28,false,nil,style) then app.clearDesktop() end
  return y+rh+10
 end
 -- Résumé du plan (page Stratégie), avec les valeurs et les mots de l'overlay Stratégie : perte au tour sur des pneus
@@ -431,11 +445,13 @@ local function summaryLines(app,t,plan,o,mark)
  local w1,w2=plan.window and plan.window[1] or false,plan.window and plan.window[2] or false
  -- Arrêt engagé : tour du « box » dit à la radio, comme l'overlay Stratégie (jamais l'optimum recalculé à côté).
  local opt=t.boxLap or plan.optimal or false
+ local stops=math.max(t.boxLap and 1 or 0,plan.stops or 0)
  local a,b,l,d=round(plan.degNow or 0,2),round(plan.degAtStop or 0,2),round(t.loss or 0,1),fs and round(fs.delta,1) or false
- if m.lang~=L.stamp or m.opt~=opt or m.w1~=w1 or m.w2~=w2 or m.stops~=plan.stops then
-  m.lang=L.stamp; m.opt=opt; m.w1=w1; m.w2=w2; m.stops=plan.stops; m.a=nil
+ if m.lang~=L.stamp or m.opt~=opt or m.w1~=w1 or m.w2~=w2 or m.stops~=stops then
+  m.lang=L.stamp; m.opt=opt; m.w1=w1; m.w2=w2; m.stops=stops; m.a=nil
   if opt and w1 then
-   m.line1=string.format('%s %s'..SEP..'%s T%d'..SEP..'%s %d',o.window,U.lapRange(w1,w2),o.optimal,opt,o.stops,plan.stops)
+   m.line1=string.format('%s %s'..SEP..'%s T%d'..SEP..'%s %d',o.window,U.lapRange(w1,w2),o.optimal,opt,o.stops,stops)
+  elseif opt then m.line1=string.format('%s T%d'..SEP..'%s %d',o.nextStop,opt,o.stops,stops)
   else m.line1=o.noStop end
  end
  if m.a~=a or m.b~=b or m.l~=l or m.d~=d or m.lang2~=L.stamp then
@@ -464,6 +480,8 @@ end
 -- Lignes du résumé (tests : mêmes valeurs que l'overlay Stratégie).
 function M.planLines(app)
  local t=app.engineer.strategist
+ local off=Overlays.planUnavailable(app,t)
+ if off or not t.plan or not t.plan.ok then return off or L.t.ov.none,'','','' end
  return summaryLines(app,t,t.plan,L.t.ov,L.mark())
 end
 -- Beta 2.3.2 (responsive) : ligne du résumé trop longue pour la colonne (allemand, fenêtre étroite) : passe à la ligne
@@ -502,6 +520,8 @@ end
 local function planSummary(app,x,y,w)
  local c=W.colors(); local t=app.engineer and app.engineer.strategist; local plan=t and t.plan
  local o=L.t.ov
+ local off=Overlays.planUnavailable(app,t)
+ if off then return y+W.message(off,x,y,w,'mut')+10 end
  if t then W.label(plan and plan.mandatoryLost and o.reasons.mandatory or t.status=='measured' and o.measured or o.estimated,x,y+2); y=y+22 end
  if not plan or not plan.ok then
   y=y+W.message(plan and (o.reasons[plan.reason] or plan.reason) or o.waitingLink,x,y,w,'mut')+10
@@ -522,12 +542,17 @@ local function radioLog(app,x,y,w)
   local e=log[k]
   local role=L.t.roles[e.role] or ''
   local col=e.role=='engineer' and c.warn or e.role=='race' and c.label or c.cyanText
-  if W.visible(y,18) then
-   W.text(role,x,y,11,col,'label')
-   W.cell(e.text,x+92,y,w-110,12,e.spoken and c.text or c.muted)
-   if e.spoken then W.circle(x+w-6,y+7,3,c.ok) end
+  local lines=W.lines(e.text,w-110,12)
+  for i,line in ipairs(lines) do
+   if W.visible(y,18) then
+    if i==1 then
+     W.text(role,x,y,11,col,'label')
+     if e.spoken then W.circle(x+w-6,y+7,3,c.ok) end
+    end
+    W.cell(line,x+92,y,w-110,12,e.spoken and c.text or c.muted)
+   end
+   y=y+18
   end
-  y=y+18
  end
  return y+10
 end
@@ -607,12 +632,22 @@ end
 -- version, actions (choisir, installer, mettre à jour, retirer, annuler) ; liste demandée à GitHub, lien vers le dépôt.
 -- Bouton d'une ligne de langue, placé à gauche de right : abscisse et largeur (aucune fermeture par image).
 local function packButton(label,right) local bw=math.max(90,W.buttonWidth(label,26)); return right-bw,bw end
+local function packBusy(app) return app.packs.recoveryError~=nil or Packs.busy(app.packs) or not app.packPort or not app.packPort.ready end
+local function languageLocked(m,code)
+ local job=m and m.job
+ return job and job.code==code and (job.phase=='placing' or job.phase=='removing' or job.phase=='removeReady')
+end
 local function packRow(app,x,y,w,code)
  local m=app.packs; local P=L.t.packs; local c=W.colors()
  local inst=m.installed[code]; local r=m.remote and m.remote[code]
  local view=code~='EN' and Packs.view(m,code) or nil
- local using=app.cfg.language==code
- W.text(Packs.name(m,code),x+2,y+4,13,using and c.cyanText or c.text,'body')
+ -- Lors d'une reprise incomplète le choix enregistré est conservé pour le
+ -- prochain démarrage. La puce indique la langue réellement chargée.
+ local using=(m.recoveryError and L.lang or app.cfg.language)==code
+ local name=Packs.name(m,code)
+ local sx=x+math.min(w*0.3,110)
+ W.cell(name,x+2,y+4,sx-x-10,13,using and c.cyanText or c.text,'body')
+ if W.width(name,13,'body')>sx-x-10 then W.help(name,x,y,sx-x,35,3) end
  W.text(code,x+2,y+20,10,c.label,'mono')
  local state
  if code=='EN' then state=P.builtIn
@@ -629,10 +664,11 @@ local function packRow(app,x,y,w,code)
  local stateCol=view=='failed' and c.dangerText or view=='update' and c.cyanText or c.muted
  -- Beta 2.3.2 : boutons à la largeur de leur libellé (au moins 90), de droite à gauche ; état jusqu'aux boutons, sur deux
  -- lignes s'il le faut (jamais réduit).
- local busy=Packs.busy(m)
+ local busy=packBusy(app)
  local right=x+w
  local left=x+w
- if (view=='downloading' or view=='verifying' or view=='ready' or view=='removeReady') and not Packs.progress(m,code) then
+ local phase=m.job and m.job.code==code and m.job.phase
+ if phase=='downloading' or phase=='verifying' or phase=='staging' or phase=='ready' or phase=='removeReady' then
   local bx,bw=packButton(P.cancel,right); right=bx-10; left=bx
   if W.button('pack_cancel_'..code,P.cancel,bx,y+4,bw,26) then app.packAct('cancel',code) end
  elseif view=='install' or view=='update' or view=='failed' and r then
@@ -650,20 +686,30 @@ local function packRow(app,x,y,w,code)
  end
  if (code=='EN' or inst) and not using then
   local bx,bw=packButton(P.use,right); right=bx-10; left=bx
-  if W.button('pack_use_'..code,P.use,bx,y+4,bw,26) then app.set('language',code) end
+  if W.button('pack_use_'..code,P.use,bx,y+4,bw,26,false,nil,languageLocked(m,code) and 'disabled') then app.set('language',code) end
  elseif using then local cw=W.chipWidth(P.inUse); W.chip(P.inUse,right+10-cw,y+9,'c'); left=math.min(left,right+10-cw) end
- local sx=x+math.min(w*0.3,110); local sw=math.max(40,left-8-sx)
+ local sw=math.max(40,left-8-sx)
  local lines=W.lines(state,sw,11,'body')
  if #lines<=1 then W.cell(state,sx,y+11,sw,11,stateCol,'body')
  else W.cell(lines[1],sx,y+4,sw,11,stateCol,'body'); W.cell(#lines>2 and lines[2]..' '..lines[3] or lines[2],sx,y+19,sw,11,stateCol,'body') end
  W.rect(x,y+35,w,1,c.ruleSoft)
  return y+36
 end
+-- Garder l'explication en haut du volet, avant le curseur de taille de texte,
+-- pour qu'elle reste visible dès le clic sur l'alerte dans une fenêtre basse.
+local function packRecovery(app,x,y,w)
+ local err=L.packRecovery()
+ y=y+W.message(err.message,x,y,w,'er')+6
+ if app.cfg.language~=L.lang and L.lang=='EN' then
+  y=y+W.message(string.format(err.fallback,Packs.name(app.packs,app.cfg.language)),x,y,w,'wn')+6
+ end
+ return y
+end
 function CUSTOM.languages(app,x,y,w)
  local m=app.packs; local P=L.t.packs
  if not m then return y end
  y=y+6
- if app.cfg.language~='EN' and not m.installed[app.cfg.language] then
+ if not m.recoveryError and app.cfg.language~='EN' and not m.installed[app.cfg.language] then
   y=y+W.message(string.format(P.missing,Packs.name(m,app.cfg.language)),x,y,w,'wn')+6
  end
  local codes={'EN'}
@@ -673,7 +719,7 @@ function CUSTOM.languages(app,x,y,w)
  for code in pairs(m.orphans) do add(code) end
  if m.remote then for code in pairs(m.remote) do add(code) end end
  add(app.cfg.language)
- table.sort(codes,function(a,b) if a=='EN' or b=='EN' then return a=='EN' end return a<b end)
+ table.sort(codes,function(a,b) if a=='EN' or b=='EN' then return a=='EN' and b~='EN' end return a<b end)
  for _,code in ipairs(codes) do
   if W.visible(y,36) then y=packRow(app,x,y,w,code) else y=y+36 end
  end
@@ -683,7 +729,7 @@ function CUSTOM.languages(app,x,y,w)
  elseif not m.remote then y=y+W.message(P.none,x,y,w,'mut')+6 end
  if W.visible(y,28) then
   buttonRow(x,y,w,2,P.check,P.page)
-  if W.button('pack_check',P.check,BX[1],BY[1],BW[1],28,false,nil,(m.phase=='checking' or not app.packPort.ready) and 'disabled' or nil) and m.phase~='checking' then app.packAct('check') end
+  if W.button('pack_check',P.check,BX[1],BY[1],BW[1],28,false,nil,(m.phase=='checking' or not app.packPort or not app.packPort.ready) and 'disabled' or nil) then app.packAct('check') end
   if W.button('pack_page',P.page,BX[2],BY[2],BW[2],28) then app.packAct('page') end
  end
  y=y+buttonRow(x,y,w,2,P.check,P.page)+10
@@ -695,7 +741,7 @@ function CUSTOM.editor(app,x,y,w)
  y=y+10
  if W.visible(y,28) then
   buttonRow(x,y,w,2,longer(O.closeEditor,O.openEditor),O.editorHome)
-  if W.button('ed_toggle',app.editing and O.closeEditor or O.openEditor,BX[1],BY[1],BW[1],28,app.editing) then app.toggleEditor() end
+  if W.button('ed_toggle',app.editing and O.closeEditor or O.openEditor,BX[1],BY[1],BW[1],28,app.editing,nil,app.desktopAvailable==false and 'disabled') then app.toggleEditor() end
   if W.button('ed_home',O.editorHome,BX[2],BY[2],BW[2],28,false,nil,(cfg.editorX<0 and cfg.editorY<0) and 'disabled' or nil) then app.set('editorX',-1); app.set('editorY',-1) end
  end
  y=y+buttonRow(x,y,w,2,longer(O.closeEditor,O.openEditor),O.editorHome)+10
@@ -769,7 +815,7 @@ local function column(app,v,tab,x,top,w,bottom)
  if role then
   W.right(count,x+w-48,top+10,11,c.label,'mono')
   local t=L.t.keys[role]
-  if W.switch(idOf('role_',tab),x+w-38,top+8,roleOn,t and fmt(idOf('roleTip_',tab),'%s · %s',t[1],t[2])) then app.set(role,not roleOn) end
+  W.settingSwitch(idOf('role_',tab),x+w-38,top+8,app,role,t and fmt(idOf('roleTip_',tab),'%s · %s',t[1],t[2]))
  else W.right(count,x+w-10,top+10,11,c.label,'mono') end
  W.rect(x,top+29,w,1,c.ruleHead)
  local listTop=top+30; local height=bottom-listTop-4
@@ -798,7 +844,7 @@ local function column(app,v,tab,x,top,w,bottom)
      local room=w-56-(n>0 and W.width(count,11,'mono')+8 or 0)
      local tip=W.width(name,12,'sb')>room and (secText(sec)) or nil
      if W.nav(idOf('sec_',sec.id),name,x,y,w,cur==sec,not secOn or not roleOn,count,tip,28) then v.section[tab]=sec.id end
-     if sec.master and W.switch(idOf('sec_sw_',sec.id),x+w-38,y+6,secOn) then app.set(sec.master,not secOn) end
+     if sec.master then W.settingSwitch(idOf('sec_sw_',sec.id),x+w-38,y+6,app,sec.master) end
     end
     if shown then y=y+28 end
    end
@@ -842,24 +888,29 @@ local function pane(app,v,tab,sec,x,top,w,bottom)
  cx=cx+W.chip(state,cx,top+14,stateKind)+10
  if sec.master then
   local t=labelOf(sec.master)
-  if W.switch(idOf('pane_sw_',sec.id),cx,top+15,on,t[2]~='' and t[2] or t[1]) then app.set(sec.master,not on) end
+  W.settingSwitch(idOf('pane_sw_',sec.id),cx,top+15,app,sec.master,t[2]~='' and t[2] or t[1])
  end
+ -- Le titre reste fixe. La description et les avertissements défilent avec les contrôles,
+ -- même dans une fenêtre basse au zoom maximal.
  local y=top+44
+ local height=bottom-8-y
+ local key=idOf('pane_',sec.id)
+ local offset=W.scroll(v.scroll,key,ix,y,iw+8,height,v.heights[key] or 0)
+ W.clip(ix,y,iw+8,height)
+ y=y-offset
+ local from=y
+ if sec.custom=='languages' and app.packs and app.packs.recoveryError then y=packRecovery(app,ix,y,iw-6) end
  local dh=W.paragraph(desc,ix,y,iw,12,c.label)
  if n>0 then dh=dh+W.paragraph(fmt('modified',n==1 and L.t.ui.modifiedOne or L.t.ui.modifiedMany,n),ix,y+dh,iw,12,c.cyanText) end
  y=y+dh+8
  if not roleOn then y=y+W.message(fmt('roleOff',L.t.ui.roleOff,L.t.nav[tab]),ix,y,iw,'wn')+6
  elseif not on then y=y+W.message(sec.overlay and L.t.ui.overlayOff or tab=='overlays' and L.t.ui.overlaysOff or L.t.ui.sectionOff,ix,y,iw,'wn')+6 end
  W.rect(ix,y,iw,1,c.ruleHead); y=y+8
- local height=bottom-8-y
- local key=idOf('pane_',sec.id)
- local offset=W.scroll(v.scroll,key,ix,y,iw+8,height,v.heights[key] or 0)
- W.clip(ix,y,iw+8,height)
- local cy=y-offset; local from=cy
+ local cy=y
  local custom=sec.custom and CUSTOM[sec.custom]
  if custom and BEFORE[sec.custom] then cy=custom(app,ix,cy,iw-6,sec) end
  local listFrom=cy
- for _,k in ipairs(sec.keys) do cy=cy+row(app,k,ix,cy,iw-6) end
+ for _,k in ipairs(sec.keys) do if Config.keyShown(k,app.has) then cy=cy+row(app,k,ix,cy,iw-6) end end
  local listEnd=cy
  if custom and not BEFORE[sec.custom] then cy=custom(app,ix,cy,iw-6,sec) end
  if #sec.keys==0 and not custom then cy=cy+W.message(L.t.ui.noOther,ix,cy,iw-6,'mut')+6 end
@@ -869,11 +920,19 @@ local function pane(app,v,tab,sec,x,top,w,bottom)
  v.heights[key]=cy-from+12
 end
 -- En-tête : version (pastille), en bleu avec un petit bouton « Mettre à jour · x » quand une version plus récente est
--- publiée (comme AdvancedIA) : actif à l'arrêt, grisé en roulant ; refusée (AdvancedIA à mettre à jour d'abord) :
+-- publiée (comme AdvancedIA) : téléchargement partout, installation à l'arrêt. Version refusée :
 -- bouton d'alerte, un clic ouvre l'onglet Diagnostic (de même après un échec : réseau, empreinte, écriture) ; pendant
 -- l'installation, l'étape en cours. limit : bord gauche de la partie droite (le bouton s'y arrête, son texte réduit).
 -- Renvoie la suite.
 local AAI_VIEWS={aaiOld=true,aaiNewer=true,aaiMissing=true}
+local function statusChip(str,x,limit)
+ if W.chipWidth(str)<=limit-x then return x+W.chip(str,x,15,'c')+12 end
+ if limit>x then
+  W.cell(W.upper(str),x,17,limit-x,11,W.colors().cyanText,'cond')
+  W.help(str,x,15,limit-x,18,4)
+ end
+ return limit+12
+end
 local function updateHeader(app,v,x,limit)
  local c=W.colors(); local U2=L.t.upd
  local u,port=app.updater,app.updatePort
@@ -906,7 +965,7 @@ local function updateHeader(app,v,x,limit)
   return x+bw+12
  end
  local busy=view and U2.busy[view]
- if busy and not Update.reported(u) then return x+W.chip(busy,x,15,'c')+12 end
+ if busy and not Update.reported(u) then return statusChip(busy,x,limit) end
  return x+4
 end
 -- Beta 2.3.0 : pack de la langue choisie à installer ou à mettre à jour (src/packs.lua) : bouton « Installer Italiano » /
@@ -915,25 +974,34 @@ end
 local function packHeader(app,v,x,limit)
  local m=app.packs
  local lang=app.cfg.language
- if not m or lang=='EN' or limit-x<60 then return x end
+ if not m or limit-x<60 then return x end
+ if m.recoveryError then
+  local err=L.packRecovery()
+  local bw=math.min(limit-x,W.buttonWidth(err.title,24,'warn'))
+  if W.button('pack_header',err.title,x,12,bw,24,false,err.message,'danger','warn') then
+   v.tab='radio'; v.section.radio='languages'; v.scroll.pane_languages=0
+  end
+  return x+bw+12
+ end
+ if lang=='EN' then return x end
  local P=L.t.packs
  local view,r=Packs.view(m,lang)
  local name=Packs.name(m,lang)
  if view=='install' or view=='update' then
   local label=string.format(view=='install' and P.headerInstall or P.headerUpdate,name)
   local bw=math.max(60,math.min(limit-x,220,W.width(W.upper(label),12,'display')+26))
-  if W.button('pack_header',label,x,12,bw,24,true,string.format(P.headerTip,name,r.version),'primary') then app.packAct('install',lang) end
+  if W.button('pack_header',label,x,12,bw,24,true,string.format(P.headerTip,name,r.version),packBusy(app) and 'disabled' or 'primary') then app.packAct('install',lang) end
   return x+bw+12
  end
  if view=='failed' then
   local job=m.job
   local label=string.format(P.headerUpdate,name)
   local bw=math.max(60,math.min(limit-x,220,W.width(W.upper(label),12,'display')+26+16))
-  if W.button('pack_header',label,x,12,bw,24,false,P.failed[job.error] or P.failed.net,'danger','warn') then v.tab='radio' end
+  if W.button('pack_header',label,x,12,bw,24,false,P.failed[job.error] or P.failed.net,'danger','warn') then v.tab='radio'; v.section.radio='languages' end
   return x+bw+12
  end
  local busy=view and P[view]
- if busy then return x+W.chip(name..' · '..busy,x,15,'c')+12 end
+ if busy then return statusChip(name..' · '..busy,x,limit) end
  return x
 end
 function M.draw(v,app)
@@ -970,11 +1038,15 @@ function M.draw(v,app)
  -- Beta 2.3.2 (en-tête compacté, fenêtre étroite) : puces de la liaison et de la radio coupée réduites à leur point (texte
  -- en infobulle) quand la version ne tiendrait plus entre le nom et elles.
  local versionW=W.width(tostring(app.version or '?'),11,'mono')+28
+ -- Réserver aussi le bouton d'action avant de décider s'il faut compacter la partie droite.
+ if app.updater and app.updatePort and app.updatePort.ready and app.updater.release then versionW=versionW+72 end
+ local recoveryW=app.packs and app.packs.recoveryError and W.buttonWidth(L.packRecovery().title,24,'warn')+12 or 0
+ versionW=versionW+recoveryW
  local compact=x+versionW>w-12-cross-44-lw-14-W.dotChipWidth(chip)-(app.radioMuted and W.dotChipWidth(L.t.ui.mutedChip)+8 or 0)-12
  local chipW=compact and 22 or W.dotChipWidth(chip)
  local muteW=app.radioMuted and (compact and 22 or W.dotChipWidth(L.t.ui.mutedChip))+8 or 0
  local edge=w-12-cross-44-lw-14-chipW-muteW
- x=updateHeader(app,v,x,edge-12)
+ x=updateHeader(app,v,x,edge-12-recoveryW)
  x=packHeader(app,v,x,edge-12)
  local right=w-12
  if app.gameWindow then
@@ -987,12 +1059,13 @@ function M.draw(v,app)
   if clicked and app.closeGameWindow then app.closeGameWindow() end
   right=right-cross
  end
- if W.switch('master',right-30,16,app.cfg.enabled,L.t.keys.enabled[2]) then app.set('enabled',not app.cfg.enabled) end
+ W.settingSwitch('master',right-30,16,app,'enabled',L.t.keys.enabled[2])
  right=right-44
  local sel=1
  for i,code in ipairs(langs) do if code==app.cfg.language then sel=i end end
- local picked=W.segment('lang',langs,right-lw,12,lw,24,sel)
- if picked and langs[picked]~=app.cfg.language then app.set('language',langs[picked]) end
+ local picked,reset=W.segment('lang',langs,right-lw,12,lw,24,sel)
+ if reset then app.set('language',Config.index.language[2])
+ elseif picked and langs[picked]~=app.cfg.language and not languageLocked(app.packs,langs[picked]) then app.set('language',langs[picked]) end
  right=right-lw-14
  local left=right-chipW
  if compact then W.dotChip('',left,15,kind); W.help(chip,left,15,chipW,18,4) else W.dotChip(chip,left,15,kind) end
@@ -1001,7 +1074,7 @@ function M.draw(v,app)
   if compact then W.dotChip('',left,15,'r'); W.help(L.t.ui.mutedChip,left,15,22,18,4) else W.dotChip(L.t.ui.mutedChip,left,15,'r') end
  end
  -- Bureau, puis le rôle de l'app : chacun seulement s'il tient avant la partie droite (fenêtre étroite).
- do
+ if app.desktopAvailable~=false then
   local label=W.upper(desktopName(app.desktop or 1))
   local lw=W.width(label,12,'cond')+6
   if x+lw+Config.desktopCount*11<left-16 then

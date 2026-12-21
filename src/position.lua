@@ -17,6 +17,7 @@ function M.withoutSafetyCar(F,link)
   local c=F.cars[i]
   local lc=c.valid and Link.car(link,i) or nil
   c.sc=(lc and lc.safety) and true or false
+  c.outOfRace=lc and (lc.retired or lc.flagDq or lc.sanctionDq) or false
   if c.sc then n=n+1; scPos[n]=tonumber(c.position) or 0; c.position=0 end
  end
  if n==0 then return end
@@ -45,7 +46,7 @@ function M.startStep(st,F,d,now)
  if not st.done then
   if d and M.START_PHASE[d.standing] then st.at=now end
   local lead=0
-  for i=0,F.count-1 do local c=F.cars[i]; if c.valid and (c.laps or 0)>lead then lead=c.laps end end
+  for i=0,F.count-1 do local c=F.cars[i]; if c.valid and not c.sc and (c.laps or 0)>lead then lead=c.laps end end
   if st.lead and lead>st.lead then
    if st.at and now-st.at<M.START_LINE and now>=st.at then st.base=st.base+(lead-st.lead) else st.done=true end
   end
@@ -75,7 +76,7 @@ function M.neighbours(F,me)
  local ahead,behind=nil,nil
  for i=0,F.count-1 do
   local c=F.cars[i]
-  if c.valid then
+  if c.valid and not c.sc and not c.retired and not c.outOfRace then
    if c.position==pos+1 then behind=behind or i elseif pos>1 and c.position==pos-1 then ahead=ahead or i end
   end
  end
@@ -118,7 +119,7 @@ function M.overtook(F,me,ahead,pitted)
  if pos<=0 then return false end
  for i in pairs(ahead) do
   local c=F.cars[i]
-  if c and c.valid and c.position>pos and not pitted[i] and not c.retired then return true end
+  if c and c.valid and c.position>pos and not pitted[i] and not c.retired and not c.outOfRace and not c.pitlane then return true end
  end
  return false
 end
@@ -128,7 +129,7 @@ function M.passedBy(F,me,ahead,pitted)
  local pos=tonumber(me.position) or 0
  for i=0,F.count-1 do
   local c=F.cars[i]
-  if i~=F.player and c.valid and c.position>0 and c.position<pos and not ahead[i] and not pitted[i] and not c.retired and not c.pitlane then return true end
+  if i~=F.player and c.valid and c.position>0 and c.position<pos and not ahead[i] and not pitted[i] and not c.retired and not c.outOfRace and not c.pitlane then return true end
  end
  return false
 end
@@ -141,7 +142,8 @@ function M.lastLapAdvice(ctx)
  local ga=ahead and Timing.gap(ctx.timing,ahead,F.player,ctx.now,true) or nil
  local gb=behind and Timing.gap(ctx.timing,F.player,behind,ctx.now,true) or nil
  local close=gb and gb<M.GAP.lastDefend
- local reach=ga and ga<M.GAP.lastReach
+ local t=ctx.strategist and ctx.strategist() or ctx.engineer and ctx.engineer.strategist
+ local reach=ga and ga<M.GAP.lastReach and not require('src/strategist').saving(t)
  if close and (not reach or gb<=ga) then return 'lastDefend' end
  if reach then return 'lastReach' end
  return 'lastSafe'

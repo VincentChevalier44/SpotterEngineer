@@ -2,7 +2,21 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
-## Beta 2.3.2 — 14 December 2026
+## Beta 2.3.2 — 21 December 2026
+
+### Review of 20 and 21 December
+
+- Corrected alert order, stale messages, interrupted sessions, overlapping cars at different heights and a number of replay and spectator transitions.
+- Updated fuel, tyre, mandatory stop and neutralisation decisions. A changed regulatory window can invalidate an earlier pit order.
+- Fixed layout, language, desktop and settings issues. Protected pack changes and app updates against interrupted copies, late replies and incomplete data.
+- Radio: a word or number that fails to play stops the sentence instead of skipping it. The message stays written on the radio, marked incomplete, and never counts as heard.
+- Weather: a tyre crossover forecast that comes back after more than 30 s without data is confirmed again for 60 s before it is announced.
+- Tyres: a compound named "All Terrain" is no longer taken for a rain tyre. Rain, Wet, Full Wet and Intermediate keep their type.
+- Strategy: the first lap from the grid or out of the pits now counts in the tyre age (four laps gave an age of three). When the app starts with the car already running, the age is counted as before.
+- Language packs: a single personal recording with a numbered name no longer offers the language for removal. An interrupted removal is restored even without the download API.
+- Updates: the minimum AdvancedIA version in the manifest is checked as well as the bridge, before every copy. An interrupted update is not finished on restart if AdvancedIA changed its bridge in between: the previous version is put back.
+- Voice: support for optional expressive race recordings in `sounds/race/<language>/<role>/` (not included with the app). The **Expressive race voices** switch in **Radio & voice** only appears when at least one recording is installed. The voice test buttons are labelled and give way to alerts.
+- Offline regression tests in `tests/` (`python tests/run_local.py`, LuaJIT).
 
 ### German
 

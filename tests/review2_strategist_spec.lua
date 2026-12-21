@@ -229,8 +229,11 @@ function T.stop_lap_helper()
 end
 -- 7. Pneus changés à faible usure (moins de 0,3 km virtuel au relais) : vus dans la voie des stands (km revenus, ou
 -- composé changé sans usure) ; hors de la voie, comme avant.
+-- joined : l'app démarre voiture déjà en route (premier tour jamais compté) ; depuis la grille, voir
+-- tests du 21 décembre 2026 (le premier tour compte).
 local function sample(laps,km,pit,compound,now)
- return {now=now,laps=laps,lapTime=100,fuel=50,kmF=km,kmR=km,pit=pit,road=30,ambient=22,neutral=false,valid=true,compound=compound}
+ return {now=now,laps=laps,lapTime=100,fuel=50,kmF=km,kmR=km,pit=pit,road=30,ambient=22,neutral=false,valid=true,compound=compound,
+  joined=true}
 end
 function T.tyre_change_seen_with_low_wear()
  local d=SD.new()

@@ -18,7 +18,6 @@ local SuperHUD=require('src/superhud')
 local Focus=require('src/focus')
 local Layout=require('src/bridge_layout')
 local Link=require('src/link')
-local Plan=require('src/plan_layout')
 local M={}
 M.design={spotter=340,engineer=340,strategy=380}
 M.handle=18
@@ -38,17 +37,22 @@ local function background(a)
  if not b then local p=W.colors().panel; b=rgbm(p.r,p.g,p.b,k/100); backs[k]=b end
  return b
 end
--- Données à montrer : AdvancedIA connecté, ou en rediffusion (il se suspend alors mais publie encore son dernier état ;
--- réglage « Masquer en rediffusion » coupé : overlays affichés avec ces données ; relecture du 15/11/2026).
+-- En rediffusion, garder les fenêtres demandées et les mesures de la voiture. L'état de course
+-- publié par AdvancedIA est alors celui de la dernière image du direct.
 local function live(app)
+ if app.F and app.F.valid==false then return false end
  local s=app.link.state
  return s=='connected' or s=='suspended' and app.link.reason=='replay' and app.link.d~=nil and not app.cfg.hideReplay
 end
 M.live=live
+local function currentFrame(app)
+ local F=app.F
+ return app.active~=false and F.valid~=false and not F.paused and not F.replay and not F.online
+end
 -- Couleur de la bande décorative : état décidé par AdvancedIA (drapeau du joueur), pervenche de l'app sinon.
 local function accent(app)
  local c=W.colors(); local d=app.link.d
- if not d or not live(app) then return c.marker end
+ if not d or not live(app) or not currentFrame(app) then return c.marker end
  if d.red then return c.flagRed end
  if d.neutral or d.zone or d.yellow then return c.flagYellow end
  local k=d.panelKind
@@ -132,18 +136,46 @@ local ENGINEER_ROLES={engineer=true}
 -- Hauteur d'une ligne de la radio (taille du texte × 1,45) : la même pour le dessin et pour la place réservée.
 local RADIO_ROW=1.45
 local function radioHeight(lines,size) return math.ceil(lines*size*RADIO_ROW) end
+local function spotterHeight(t0,lines)
+ return t0+4+62+40+12+radioHeight(lines,12)
+end
+-- Un texte sans voix est le seul support de la consigne. Il prend plusieurs lignes sur le HUD.
+-- Pour la dernière alerte urgente, garder sa fin même si une seule ligne a été demandée.
+local function recent(app,e,now)
+ return not app.F.replay and not (app.spectator and app.spectator.holding)
+  and (not e.serial or e.serial>(app.voice.logStartSerial or 0)) and now>=e.at and now-e.at<=app.cfg.radioSeconds
+end
+local function radioLines(app,w,roles)
+ local lines=app.cfg.radioLines
+ local log=app.voice.log; local now=app.radioNow or app.real
+ for k=#log,1,-1 do
+  local e=log[k]
+  if not recent(app,e,now) then break end
+  if roles[e.role] then
+   if not e.spoken and (e.prio or 3)<=2 then lines=math.max(lines,math.min(8,#W.lines(e.text,w-64,12))) end
+   break
+  end
+ end
+ return lines
+end
 -- Messages récents de la radio pour un ou deux rôles (âge sur l'horloge de la radio : figé en pause).
 local function radio(app,x,y,w,roles,lines,size)
  local c=W.colors(); local log=app.voice.log; local now=app.radioNow or app.real
  local shown=0
  for k=#log,1,-1 do
   local e=log[k]
-  if now-e.at>app.cfg.radioSeconds then break end
+  if not recent(app,e,now) then break end
   if roles[e.role] then
    local col=e.role=='engineer' and c.warn or e.role=='race' and c.label or c.cyanText
    W.text(L.t.roles[e.role] or '',x,y+2,9,col,'label')
-   W.cell(e.text,x+64,y,w-64,size,e.spoken and c.text or c.soft)
-   y=y+size*RADIO_ROW; shown=shown+1
+   local list=not e.spoken and W.lines(e.text,w-64,size) or nil
+   local n=list and math.min(#list,lines-shown) or 1
+   for i=1,n do
+    local str=list and list[i] or e.text
+    if list and i==n and n<#list then str=str..'…' end
+    W.cell(str,x+64,y,w-64,size,e.spoken and c.text or c.soft)
+    y=y+size*RADIO_ROW; shown=shown+1
+   end
    if shown>=lines then break end
   end
  end
@@ -158,6 +190,22 @@ local function waiting(app,o,f,title)
  return h
 end
 local function idle(app) return not app.cfg.enabled or not live(app) end
+local function playerModel(app,t)
+ local sp=app.spectator
+ return app.cfg.engineerOn~=false and t and not t.suspended and currentFrame(app)
+  and not (sp and (sp.holding or (sp.index or -1)>=0))
+end
+-- Les réglages et l'overlay utilisent le même critère de disponibilité du plan joueur.
+function M.planUnavailable(app,t)
+ local ov=L.t.ov; local F=app.F
+ local me=F.cars and F.cars[F.player]
+ if not F.isRace then return ov.noRace end
+ if not app.cfg.strategyOn or app.cfg.engineerOn==false then return ov.stratOff end
+ if me and me.finished then return ov.raceDone end
+ if not app.cfg.enabled or app.link and not Link.connected(app.link) then return ov.waitingLink end
+ if not playerModel(app,t) or not me or not me.valid then return ov.none end
+ if t.boxLap and t.boxLap<=math.max(me.laps,t.plan and t.plan.done or 0) then return ov.none end
+end
 M.draw={}
 -- Morceaux du dessin, fonctions de module (aucune fermeture créée à chaque image).
 local function sideBar(c,y,on,x,label,left)
@@ -199,25 +247,32 @@ function M.draw.spotter(app,f,o)
  -- Radio de la voiture regardée en cours (src/spectator.lua) : ses côtés et ses écarts, jamais ceux du joueur figés
  -- (relecture du 15/11/2026).
  local sp=app.spectator; local watching=sp and (sp.index or -1)>=0 and sp.s
- local ref=watching and sp.index or F.player
+ local waitingCar=sp and (sp.holding or watching and sp.index~=F.focus)
+ local ref=waitingCar and F.focus or watching and sp.index or F.player
  local me=F.cars[ref]
- local lines=app.cfg.radioLines
+ local lines=radioLines(app,f.w-24,SPOTTER_ROLES)
  local t0=top(app,o)
  -- Lignes de radio : 12 × 1,45 px chacune (fonction radio), jamais coupées en bas.
- local h=t0+4+58+46+radioHeight(lines,12)+10
- local d=app.link.d
- local state=d and d.neutral and (d.neutralMode=='sc' and 'SC' or d.neutralMode=='vsc' and 'VSC' or d.neutralMode=='fcy' and 'FCY' or ov.neutral) or (d and d.panelTitle or '')
+ local h=spotterHeight(t0,lines)
+ local d=currentFrame(app) and app.link.d
+ local state=F.replay and L.t.reason.replay or d and d.neutral and (d.neutralMode=='sc' and 'SC' or d.neutralMode=='vsc' and 'VSC' or d.neutralMode=='fcy' and 'FCY' or ov.neutral) or (d and d.panelTitle or '')
  frameBox(app,o,f,h,watching and me and me.name or L.t.roles.spotter,state,watching and ov.camera or nil)
  -- Côte à côte : voiture au centre, côtés allumés quand une voiture est à côté.
- local p=watching and sp.s.prox or app.spotter.prox
+ local source=watching and sp.s or app.spotter
+ local p=not waitingCar and currentFrame(app) and me and me.valid and source and source.proxAvailable and source.prox
+ local left=p and (p.left or p.rawLeft)
+ local right=p and (p.right or p.rawRight)
  local cx=f.w*0.5; local y=t0+4
  W.rect(cx-9,y+4,18,40,c.text,3)
- sideBar(c,y,p.left,cx-96,ov.left,true); sideBar(c,y,p.right,cx+26,ov.right,false)
- if not p.left and not p.right then local tw=W.width(ov.clear,10,'label'); W.text(ov.clear,cx-tw/2,y+50,10,c.group,'label') end
+ sideBar(c,y,left,cx-96,ov.left,true); sideBar(c,y,right,cx+26,ov.right,false)
+ if not left and not right then
+  local status=p and ov.clear or ov.none
+  local tw=W.width(status,10,'label'); W.text(status,cx-tw/2,y+50,10,c.group,'label')
+ end
  y=y+62
  -- Écarts (en direct) avec les voisins au classement.
  local ahead,behind=nil,nil
- if me then ahead,behind=Position.neighbours(F,me) end
+ if me and me.valid and currentFrame(app) and not waitingCar then ahead,behind=Position.neighbours(F,me) end
  if F.isRace then y=gapRow(app,f,c,ov,y,ov.ahead,ahead,true,ref); y=gapRow(app,f,c,ov,y,ov.behind,behind,false,ref) else y=y+40 end
  y=y+6
  W.rect(12,y,f.w-24,1,c.rule); y=y+6
@@ -238,7 +293,7 @@ local function tyreColor(t,cfg)
  local cold,hot=cfg.tyreCold or 15,cfg.tyreHot or 12
  local surface=((t.inner or core)+(t.mid or core)+(t.outer or core))/3
  local over=math.max(core-opt-hot,surface-opt-hot*1.6)
- if core<opt-cold then return c.flagBlue elseif over>hot then return c.danger elseif over>0 then return c.warn end
+ if over>hot then return c.danger elseif over>0 then return c.warn elseif core<opt-cold then return c.flagBlue end
  return c.ok
 end
 -- Vie d'un pneu (comme SuperHUD : 1 - usure d'AC), en %, ou nil.
@@ -274,9 +329,16 @@ function M.draw.engineer(app,f,o)
  local ov=L.t.ov; local c=W.colors()
  if idle(app) then return waiting(app,o,f,L.t.roles.engineer) end
  local F=app.F; local t=app.engineer.strategist; local plan=t.plan
- local sub=Focus.subject(app.focus,F)
+ local sub=Focus.subject(app.focus,F,app.cfg.followCamera)
  local car=sub.car; local data=sub.data; local own=sub.own
- local lines=app.cfg.radioLines
+ if not car or not car.valid then
+  local t0=top(app,o)
+  frameBox(app,o,f,t0+28,L.t.roles.engineer,'')
+  W.text(ov.none,12,t0+2,12,c.muted)
+  return t0+28
+ end
+ local model=own and playerModel(app,t)
+ local lines=radioLines(app,f.w-24,ENGINEER_ROLES)
  local t0=top(app,o)
  local y=t0+2; local mark=L.mark()
  -- Dégâts : une ligne seulement s'il y en a (avant, arrière, gauche, droite).
@@ -285,14 +347,20 @@ function M.draw.engineer(app,f,o)
  local h=M.engineerHeight(t0,lines,sub.partial,damaged)
  frameBox(app,o,f,h,own and L.t.roles.engineer or (car and car.name or ''),car and text('eLap','%s %d',ov.lap,car.laps+1) or '',not own and ov.camera or nil)
  if sub.partial then
-  W.text(ov.partial,12,y+2,12,c.muted); y=y+E_PARTIAL
+  -- Les capteurs de roues peuvent manquer même en solo. Garder la lecture du réservoir.
+  if data and data.wheelsValid==false and (own or (data.fuel or 0)>0) then
+   W.text(ov.fuel,12,y+2,10,c.label,'label')
+   W.text(text('eFuel','%s L',num('eFuel',data.fuel,1,mark)),86,y,14,c.text,'mono')
+   W.cell(text('eNoWheels','%s %s  ·  %s %s',ov.tyres,ov.none,ov.brakes,ov.none),170,y+2,f.w-182,10,c.muted,'label')
+  else W.text(ov.partial,12,y+2,12,c.muted) end
+  y=y+E_PARTIAL
  else
   -- Carburant : le calcul de la radio pour la vôtre (Engineer.fuelStatus : marge déduite, jusqu'au « box » engagé ou à
   -- l'arrêt du plan prêt, sinon à l'arrivée) ; pour une autre voiture, sa consommation mesurée tour après tour.
   W.text(ov.fuel,12,y+2,10,c.label,'label')
   W.text(text('eFuel','%s L',num('eFuel',data.fuel,1,mark)),86,y,14,c.text,'mono')
   if own then
-   local fs=Engineer.fuelStatus(app.engineer,F,app.cfg)
+   local fs=model and Engineer.fuelStatus(app.engineer,F,app.cfg)
    if fs then
     W.right(text('eLaps',ov.fuelLaps,num('eLaps',fs.laps,1,mark)),f.w-14,y,13,c.text,'mono')
     W.text(text('eFpl','%s L%s',num('eFpl',fs.fpl,2,mark),ov.perLap),86,y+20,11,c.muted,'mono')
@@ -311,7 +379,7 @@ function M.draw.engineer(app,f,o)
   y=y+E_FUEL
   -- Pneus : AVG AVD / ARG ARD ; cœur, vie, surface intérieur · milieu · extérieur (ou le défaut), km virtuels.
   W.text(ov.tyres,12,y+2,10,c.label,'label')
-  if own then W.text(text('eAge',ov.ageShort,t.data.tyreAge or 0),12,y+18,9,c.muted,'mono')
+  if own then W.text(model and text('eAge',ov.ageShort,t.data.tyreAge or 0) or ov.none,12,y+18,9,c.muted,'mono')
   else W.text(text('eAge',ov.ageShort,sub.stint),12,y+18,9,c.muted,'mono') end
   local bw=(f.w-100)/2
   for k=1,4 do
@@ -324,7 +392,7 @@ function M.draw.engineer(app,f,o)
    local lv=life(tt)
    if lv then W.right(text(LIFE[k],'%d %%',math.floor(lv+0.5)),bx+bw-6,by+5,11,lv<35 and c.danger or lv<60 and c.warn or c.ok,'mono') end
    local warm
-   if own then warm=(app.engineer.grainWarm and app.engineer.grainWarm[k] or 0)>=Engineer.GRAIN_WARM
+   if model then warm=(app.engineer.grainWarm and app.engineer.grainWarm[k] or 0)>=Engineer.GRAIN_WARM
    else warm=(tt.core or 0)>=(tt.opt or 80)-(app.cfg.tyreCold or 15) end
    local dtext,dcol=defect(tt,ov,c,warm)
    -- Surface serrée (« 110·112·108 ») et km sans décimale dès 100 km : au pire (trois températures à trois chiffres,
@@ -338,8 +406,9 @@ function M.draw.engineer(app,f,o)
   y=y+E_TYRES
   local b=data.brakes
   W.text(ov.brakes,12,y+2,10,c.label,'label')
-  if b[1]>0 or b[3]>0 then
-   W.text(text('eBrakes','%d° %d°  ·  %d° %d°',math.floor(b[1]),math.floor(b[2]),math.floor(b[3]),math.floor(b[4])),86,y,12,math.max(b[1],b[2],b[3],b[4])>app.cfg.brakeHot and c.warn or c.text,'mono')
+  local hottest=math.max(b[1],b[2],b[3],b[4])
+  if hottest>0 then
+   W.text(text('eBrakes','%d° %d°  ·  %d° %d°',math.floor(b[1]),math.floor(b[2]),math.floor(b[3]),math.floor(b[4])),86,y,12,hottest>app.cfg.brakeHot and c.warn or c.text,'mono')
   else W.text(ov.none,86,y,12,c.group,'mono') end
   y=y+E_BRAKES
   if damaged then
@@ -351,14 +420,14 @@ function M.draw.engineer(app,f,o)
  -- Rythme : dernier tour (rouge s'il n'était pas normal, pour la vôtre), écart à la cible du modèle (la vôtre) ;
  -- moyenne des trois derniers tours de course et meilleur tour.
  local last=car and car.lastMs/1000 or 0
- local normal=own and car and Engineer.normalLap(t,car)
+ local normal=model and car and Engineer.normalLap(t,car)
  W.text(ov.last,12,y+2,10,c.label,'label')
- W.text(lapText('eLast',last,mark),86,y,13,(own and last>0 and not normal) and c.danger or c.text,'mono')
+ W.text(lapText('eLast',last,mark),86,y,13,(model and last>0 and not normal) and c.danger or c.text,'mono')
  if own and t.targetPrev and last>0 and normal then
   local dl=last-t.targetPrev
   W.text(num('eDelta',dl,1,mark,true),158,y+1,12,dl<=0.05 and c.ok or dl<0.5 and c.warn or c.danger,'mono')
  end
- if own and plan and plan.ok and plan.target then
+ if model and app.cfg.strategyOn and plan and plan.ok and plan.target then
   W.text(ov.target,214,y+2,10,c.label,'label')
   W.right(lapText('eTarget',plan.target,mark),f.w-14,y,13,t.ready and c.cyanText or c.muted,'mono')
  end
@@ -439,13 +508,25 @@ local function aiPlan(app,f,o,sub,lc,pc)
  -- Prochain arrêt : tour, tours restants, « obligatoire » s'il sert la règle.
  local lap=car and car.laps+1 or 0
  local stop=pc.stopLap or -1
+ local made=math.max(0,lc.stops or 0)
+ local remaining=(pc.totalStops or -1)>=0 and math.max(0,pc.totalStops-made) or nil
+ local owed=math.max(0,pc.mandatoryOwed or 0)
+ -- Le pont des arrêts faits et celui du plan se mettent à jour séparément. Ne pas annoncer
+ -- un arrêt restant sur la seule foi de l'ancien tour obligatoire déjà acquitté.
+ if stop<0 and remaining==1 and pc.mandatoryOwed==0 and (pc.mandatoryLap or -1)>0 then remaining=0 end
+ if remaining and remaining<owed then remaining=owed end
  if stop>0 then
   W.text(ov.nextStop,12,y+6,11,c.label,'label')
   W.text(text('pNext','T%d',stop),86,y-2,24,c.cyan,'display')
   if (pc.mandatoryOwed or 0)>0 and stop==pc.mandatoryLap then W.text(ov.mandTag,150,y+6,10,c.warn,'label') end
   local laps=car and stop-lap or nil
   if laps and laps>=0 then W.right(text('pIn',ov.inLaps,laps),f.w-14,y+5,11,c.muted,'mono') end
- else W.text(ov.noStopAI,12,y+2,16,c.ok,'cond') end
+ elseif remaining==0 and owed==0 and not lc.called and not lc.boxed then
+  W.text(ov.noStopAI,12,y+2,16,c.ok,'cond')
+ else
+  W.text(ov.nextStop,12,y+6,11,c.label,'label')
+  W.text(ov.none,86,y,16,c.muted,'cond')
+ end
  y=y+30
  if total then
   local from,to=pc.windowFromLap or -1,pc.windowToLap or -1
@@ -454,8 +535,7 @@ local function aiPlan(app,f,o,sub,lc,pc)
  end
  -- Arrêts faits et prévus jusqu'à l'arrivée (obligatoire compris) ; cause et limite du prochain.
  W.text(ov.stops,12,y+2,10,c.label,'label')
- local made=math.max(0,lc.stops or 0)
- if (pc.totalStops or -1)>=0 then W.text(text('pStops',ov.stopsFmt,made,math.max(0,pc.totalStops-made)),110,y,13,c.text,'mono')
+ if remaining then W.text(text('pStops',ov.stopsFmt,made,remaining),110,y,13,c.text,'mono')
  else W.text(text('pStops1',ov.stopsMade,made),110,y,13,c.text,'mono') end
  y=y+20
  if (pc.mandatoryOwed or -1)>=0 then
@@ -515,7 +595,7 @@ end
 local function otherStrategy(app,f,o,sub)
  local ov=L.t.ov; local c=W.colors()
  local t0=top(app,o); local car=sub.car
- local lc=Link.car(app.link,sub.index)
+ local lc=currentFrame(app) and Link.car(app.link,sub.index)
  local pc=lc and not lc.retired and Link.plan(app.link,sub.index)
  if pc then return aiPlan(app,f,o,sub,lc,pc) end
  local h=otherHeight(t0,lc)
@@ -543,9 +623,11 @@ local function otherStrategy(app,f,o,sub)
  else W.text(text('oStops1',ov.stopsMade,math.max(0,lc.stops or 0)),110,y,13,c.text,'mono') end
  y=y+20
  W.text(ov.nextStop,12,y+2,10,c.label,'label')
- if lc.planned and lc.nextStopLap>0 then
-  W.text(text('oNext','T%d',lc.nextStopLap),110,y-2,20,c.cyan,'display')
-  local laps=car and lc.nextStopLap-(car.laps+1) or nil
+ -- Le pont v2 compte en tours bouclés. Plan.v1 donne directement le numéro de tour.
+ if lc.planned and (lc.nextStopLap or -1)>=0 and (lc.plannedStops or -1)~=0 then
+  local nextLap=math.max(lc.nextStopLap+1,car and car.laps+1 or 1)
+  W.text(text('oNext','T%d',nextLap),110,y-2,20,c.cyan,'display')
+  local laps=car and nextLap-(car.laps+1) or nil
   if laps and laps>=0 then W.right(text('oIn',ov.inLaps,laps),f.w-14,y,11,c.muted,'mono') end
  else W.text(ov.none,110,y,13,c.group,'mono') end
  y=y+24
@@ -593,18 +675,27 @@ end
 function M.draw.strategy(app,f,o)
  local ov=L.t.ov; local c=W.colors()
  if idle(app) then return waiting(app,o,f,L.t.home.strategy) end
- local sub=Focus.subject(app.focus,app.F)
+ local sub=Focus.subject(app.focus,app.F,app.cfg.followCamera)
  if not sub.own then return otherStrategy(app,f,o,sub) end
  local F=app.F; local t=app.engineer.strategist; local plan=t.plan
  local status=t.status=='measured' and ov.measured or ov.estimated
  -- Arrêt obligatoire devenu impossible : le plan suit le carburant et les pneus, l'en-tête le dit.
  if plan and plan.mandatoryLost then status=ov.reasons.mandatory end
  local t0=top(app,o)
- if not F.isRace then local h=t0+28; frameBox(app,o,f,h,L.t.home.strategy,''); W.text(ov.noRace,12,t0+2,12,c.muted); return h end
  local me=F.cars[F.player]
  -- Stratégie coupée (jamais « apprentissage » sans fin) ; course finie (jamais un plan périmé).
- local off=not app.cfg.strategyOn and ov.stratOff or me and me.finished and ov.raceDone or nil
- if off then local h=t0+28; frameBox(app,o,f,h,L.t.home.strategy,''); W.text(off,12,t0+2,13,c.muted); return h end
+ local off=M.planUnavailable(app,t)
+ if off then
+  local h=t0+28
+  frameBox(app,o,f,h,L.t.home.strategy,'')
+  -- En édition, présenter le cas sans arrêt sans afficher de consigne, ni la fenêtre d'un ancien plan.
+  -- La mention reste dans le corps du panneau, même quand son en-tête est masqué.
+  if app.editing and off==ov.none then
+   local sample=plan and plan.ok and plan.stops==0 and not plan.optimal and ov.noStopAI or ov.none
+   W.cell(text('sPreview','%s · %s',ov.preview,sample),12,t0+2,f.w-24,13,c.muted)
+  else W.text(off,12,t0+2,13,c.muted) end
+  return h
+ end
  if not plan or not plan.ok then
   local h=t0+28
   frameBox(app,o,f,h,L.t.home.strategy,status)
@@ -622,16 +713,16 @@ function M.draw.strategy(app,f,o)
  local L0=t.boxLap or plan.optimal
  local banner,bannerCol=nil,nil
  if d and d.pitsClosed and L0 then banner,bannerCol=ov.pitsClosed,c.warn
- elseif t.ready and (t.neutralBox or t.boxLap and t.boxLap==lap) then banner,bannerCol=ov.boxThis,c.danger
+ elseif t.ready and t.boxLap==lap and not me.pitlane then banner,bannerCol=ov.boxThis,c.danger
  elseif t.ready and t.boxLap and t.boxLap==lap+1 then banner,bannerCol=ov.boxNext,c.warn end
  if banner then
   W.rect(10,y-2,f.w-20,30,c.block)
   local tw=W.width(banner,22,'display')
   W.text(banner,(f.w-tw)/2,y,22,bannerCol,'display')
- elseif L0 and plan.window then
+ elseif L0 then
   -- plan.window : un « box » engagé peut rester alors que le plan refait ne prévoit plus d'arrêt (ni fenêtre).
   W.text(ov.window,12,y+6,11,c.label,'label')
-  W.text(range('sWindow',plan.window[1],plan.window[2]),86,y,22,c.text,'display')
+  W.text(plan.window and range('sWindow',plan.window[1],plan.window[2]) or ov.none,86,y,22,c.text,'display')
   W.text(ov.optimal,230,y+6,11,c.label,'label')
   -- Tour d'arrêt grisé tant que le plan n'est pas prêt (estimations des premiers tours, jamais annoncé).
   W.right(text('sOptimal','T%d',L0),f.w-14,y-2,26,t.ready and c.cyan or c.muted,'display')
@@ -640,7 +731,8 @@ function M.draw.strategy(app,f,o)
  timeline(c,ov,f,y,plan,L0,lap)
  y=y+26
  local mark=L.mark()
- W.text(text('sStops','%s %d  ·  %s %d/%d  ·  %s',ov.stops,plan.stops,ov.lap,plan.done+1,plan.total,text('sAge',ov.stintAge,t.data.tyreAge)),12,y,11,c.muted,'mono')
+ local stops=math.max(t.boxLap and 1 or 0,plan.stops or 0)
+ W.text(text('sStops','%s %d  ·  %s %d/%d  ·  %s',ov.stops,stops,ov.lap,lap,plan.total,text('sAge',ov.stintAge,t.data.tyreAge)),12,y,11,c.muted,'mono')
  y=y+18
  if plan.compounds then
   local line,adv=tyreLine(t,plan)
@@ -700,7 +792,7 @@ function M.draw.strategy(app,f,o)
    if cost then
     local rel=U.clamp((cost-plan.cost)/span,0,1)
     local bh=6+rel*40
-    local inWindow=plan.done+n>=plan.window[1] and plan.done+n<=plan.window[2]
+    local inWindow=plan.window and plan.done+n>=plan.window[1] and plan.done+n<=plan.window[2]
     local col=n==n0 and c.cyan or inWindow and c.cyanActive or c.rule
     W.rect(bx+1,y+46-bh,bwid-2,bh,col)
    end
@@ -783,27 +875,65 @@ function M.zone(sw,sh)
  if sw>2.5*sh then return sw/3,sw/3 end
  return 0,sw
 end
--- Positions automatiques (réglage X ou Y à -1) : spotter et ingénieur à gauche l'un sous l'autre, stratégie à droite,
--- dans la zone de l'écran (M.zone). Les positions enregistrées par le joueur ne bougent jamais.
-local function defaultPos(o,sw,sh,w,v,cfg)
- local zx,zw=M.zone(sw,sh)
- if o=='spotter' then return zx+zw*0.015,sh*0.26 end
- -- Sous le spotter seulement s'il est affiché sur ce bureau (relecture du 15/11/2026 : hauteur d'un autre bureau).
- if o=='engineer' then
-  if cfg and not cfg.spotterShow then return zx+zw*0.015,sh*0.26 end
-  return zx+zw*0.015,sh*0.26+(v.spotter.hp>0 and v.spotter.hp or 240)+12
- end
- return zx+zw-w-zw*0.015,sh*0.26
-end
--- Taille à l'écran (px) de chaque overlay au dernier dessin, pour les bornes des curseurs X et Y de la fenêtre de
--- réglages ; jamais dessiné : sa largeur à l'échelle réglée, sa hauteur de départ.
+-- Hauteur de contenu par bureau, en unités de dessin. Une autre échelle s'applique immédiatement,
+-- même quand l'overlay est caché et que la fenêtre de réglages est la seule à le mesurer.
 local sizes={}
-for _,o in ipairs(Config.overlays) do sizes[o]={w=0,h=0} end
-function M.size(o,cfg)
- local sz=sizes[o]
- if sz and sz.w>0 then return sz.w,sz.h end
- local s=cfg and cfg[K[o].scale] or Config.index[K[o].scale][2]
- return (M.design[o] or 0)*s,64*s
+for d=1,Config.desktopCount do
+ local page={}; sizes[d]=page
+ for _,o in ipairs(Config.overlays) do page[o]={} end
+end
+local function designHeight(o,cfg,sz)
+ local header=cfg[K[o].header]~=false
+ local lines=cfg.radioLines or Config.index.radioLines[2]
+ if sz.h and sz.header==header and sz.lines==lines then return sz.h end
+ local t0=header and 38 or 10
+ if o=='spotter' then return spotterHeight(t0,lines) end
+ if o=='engineer' then return M.engineerHeight(t0,lines,false,false) end
+ return 64
+end
+local defaults=Config.defaults()
+function M.size(o,cfg,desktop)
+ cfg=cfg or defaults
+ local scale=cfg[K[o].scale] or Config.index[K[o].scale][2]
+ local sz=(sizes[desktop] or sizes[1])[o]
+ return M.design[o]*scale,designHeight(o,cfg,sz)*scale
+end
+-- Positions automatiques : déplacer ensemble les deux panneaux de gauche si celui du bas
+-- dépasserait de l'écran. Les coordonnées enregistrées par l'utilisateur restent prioritaires.
+local function defaultPos(o,sw,sh,w,h,v,cfg,desk,stack,avoid)
+ local zx,zw=M.zone(sw,sh)
+ local x,y=zx+zw*0.015,sh*0.26
+ local right=zx+zw-w-zw*0.015
+ if o=='spotter' then
+  if stack then
+   local ew,eh=M.size('engineer',cfg,desk)
+   local total=h+12+eh
+   -- Sur un écran bas et étroit les trois colonnes peuvent aussi se recouvrir.
+   -- Dans ce cas seul, essayer le spotter au-dessus de la stratégie à droite.
+   if total>sh and cfg.strategyShow and cfg.strategyX<0 and cfg.strategyY<0 then
+    local tw,th=M.size('strategy',cfg,desk)
+    if w+ew+tw+24>zw*0.97 and math.max(w,tw)+12+ew<=zw*0.97 and h+12+th<=sh then
+     v.stackRight=true; x=right; ew=tw; total=h+12+th
+    end
+   end
+   if total<=sh then
+    y=math.min(y,sh-total)
+    if avoid then
+     local width=math.max(w,ew)
+     local _,freeY=SuperHUD.avoid(v.stackRight and x+w-width or x,y,width,total,avoid,sh)
+     y=freeY
+    end
+   end
+  end
+  return x,y
+ end
+ if o=='engineer' then
+  if not cfg.spotterShow or v.stackRight then return x,y end
+  local sp=v.spotter
+  if stack and sp.hp+12+h>sh and sp.wp+12+w+zw*0.03<=zw then return x+sp.wp+12,y end
+  return x,(stack and sp.y or y)+(sp.hp>0 and sp.hp or 240)+12
+ end
+ return right,v.stackRight and v.spotter.y+v.spotter.hp+12 or y
 end
 -- Zones à éviter (blocs de SuperHUD, puis nos overlays placés) : liste et rectangles gardés d'une image à l'autre.
 local avoidList,placed={},{}
@@ -812,10 +942,15 @@ for _,o in ipairs(Config.overlays) do placed[o]={x=0,y=0,w=0,h=0} end
 -- (Ctrl+Alt+J), rediffusion, voie des stands (réglages), AdvancedIA pas connecté ; toujours visibles déverrouillés.
 function M.hud(v,app)
  if not (type(ui.transparentWindow)=='function' or type(ui.transparentWindow)=='cdata') then return end
- v.err=nil
+ v.err=nil; v.stackRight=false
  local cfg=app.cfg; local F=app.F; local me=F.cars and F.cars[F.player]
  local hidden=not cfg.enabled or not cfg.overlaysOn or cfg.hideReplay and F.replay or cfg.hidePits and me and me.valid and me.pitlane
  local connected=live(app)
+ local desk=app.desktop or 1
+ local page=sizes[desk] or sizes[1]
+ local stack=cfg.spotterShow and cfg.engineerShow and cfg.spotterY<0 and cfg.engineerY<0
+  and cfg.spotterX<0 and cfg.engineerX<0
+  and (not hidden and connected or app.editing or not cfg.spotterLocked and not cfg.engineerLocked)
  local screen=app.screen and app.screen() or nil
  local sw=screen and screen.x or Config.screenDefault.x; local sh=screen and screen.y or Config.screenDefault.y
  -- Beta 2.0.0 : blocs de SuperHUD sur ce bureau (installé, réglage, clé vivante), puis nos overlays déjà placés : une
@@ -829,8 +964,11 @@ function M.hud(v,app)
   local st=v[o]; local k=K[o]
   local unlocked=app.editing or not cfg[k.locked]
   if cfg[k.show] and (unlocked or not hidden and connected) then
+   if st.desktop~=desk then st.desktop=desk; st.drag=nil end
+   local sz=page[o]
+   st.h=designHeight(o,cfg,sz)
    local s=cfg[k.scale]; local w=M.design[o]*s; local h=math.max(30,st.h)*s
-   local dx,dy=defaultPos(o,sw,sh,w,v,cfg)
+   local dx,dy=defaultPos(o,sw,sh,w,h,v,cfg,desk,stack,avoid)
    local x=cfg[k.x]>=0 and cfg[k.x] or dx
    local y=cfg[k.y]>=0 and cfg[k.y] or dy
    x=U.clamp(x,0,math.max(0,sw-w)); y=U.clamp(y,0,math.max(0,sh-h))
@@ -844,10 +982,10 @@ function M.hud(v,app)
     avoid[#avoid+1]=r
    end
    st.x,st.y,st.wp,st.hp=x,y,w,h
-   local sz=sizes[o]; sz.w=w; sz.h=h
    if st.pos then st.pos.x=x; st.pos.y=y; st.size.x=w; st.size.y=h else st.pos=vec2(x,y); st.size=vec2(w,h) end
    if not st.draw then st.draw=function() content(v,app,o) end end
-   ui.transparentWindow(windowId(o,app.desktop or 1),st.pos,st.size,true,unlocked or not cfg.clickThrough,st.draw)
+   ui.transparentWindow(windowId(o,desk),st.pos,st.size,true,unlocked or not cfg.clickThrough,st.draw)
+   sz.h,sz.header,sz.lines=st.h,cfg[k.header],cfg.radioLines
   end
  end
  if v.err then local e=v.err; v.err=nil; error(e,0) end

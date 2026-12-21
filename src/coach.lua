@@ -14,9 +14,11 @@ local function segmentOf(spline) return math.floor((spline%1)*M.segments) end
 function M.update(c,spline,kmh,brake,now,length)
  local seg=segmentOf(spline)
  if seg~=c.seg then
-  if c.seg>=0 and (seg==(c.seg+1)%M.segments) then
+  if c.seg>=0 and c.complete and now>c.segAt and (seg==(c.seg+1)%M.segments) then
    c.lap[c.seg]={time=now-c.segAt,minKmh=c.minKmh,brakeAt=c.brakeAt}
   end
+  -- Le premier secteur d'un chargement en cours de tour ou d'une téléportation est incomplet.
+  c.complete=c.seg>=0 and seg==(c.seg+1)%M.segments
   c.seg=seg; c.segAt=now; c.minKmh=kmh; c.brakeAt=-1; c.braking=brake>0.3
  else
   if kmh<c.minKmh then c.minKmh=kmh end
@@ -45,7 +47,11 @@ function M.lap(c,clean,threshold)
    local r=c.ref[k]
    if r then
     local sum,n=0,0
-    for h=1,#c.history do local s=c.history[h][k]; if s then sum=sum+(s.time-r.time); n=n+1 end end
+    for h=1,#c.history do
+     local s=c.history[h][k]
+     if not s or s.time-r.time<=threshold then break end
+     sum=sum+(s.time-r.time); n=n+1
+    end
     if n==#c.history and sum/n>worst then worst=sum/n; ws=k end
    end
   end

@@ -19,7 +19,7 @@ local GAP,PACE=Position.GAP,Position.PACE
 local POSITION_TTL,POSITION_COOLDOWN=15,40
 function M.new()
  return {strategist=Strategist.new(),coach=Coach.new(),sectorOf={},lap=-1,coldFor=0,hotFor=0,warm=false,brakeHotFor=0,bias=0,
-  biasFor=0,trans=0,rain=0,rainSaid={},crossSaid={},crossDir=nil,crossSince=nil,gripAt=0,windSeg={},fuelOkSaid=false,inPitLap=false,lastLapPit=false,stintTyresOk=false,
+  biasFor=0,trans=0,rain=0,rainSaid={},crossSaid={},crossDir=nil,crossSince=nil,crossGone=nil,gripAt=0,windSeg={},fuelOkSaid=false,inPitLap=false,lastLapPit=false,stintTyresOk=false,
   mapSaved=false,coldSaid=false,hotSaid=false,wasCold=false,wearSaid=false,wearKm=0,wearPit=false,grainWarm={0,0,0,0},defectFor=0,coolFor=0,okFor=0,wearSides={},brakeSaid=false,
   brakeCoolFor=0,biasSaid=0,biasCalm=0,posTyresSaid=false,aheadAtLine={},pitted={},debrief=Debrief.new()}
 end
@@ -75,6 +75,25 @@ function M.reset(e,keep)
  e.wasReset=true
  if again then e.cleared=true; if keep then keep.store(LOCKS,'') end end
 end
+-- Un trou de télémétrie (rôle coupé, rediffusion, liaison perdue) invalide les relevés en cours.
+-- Les tours entiers appris et les annonces déjà dites pendant la séance restent acquis.
+function M.suspend(e)
+ local t=e.strategist
+ if t.suspended then return end
+ t.suspended=true
+ t.ready=false; t.saving=false; t.solvedLap=-1; t.status='learning'
+ t.plan=nil; t.duel=nil; t.rejoin=nil; t.advice=nil; t.targetPrev=nil
+ t.boxLap=false; t.boxTyreLap=nil; t.boxTyre=nil; t.neutralBox=false; t.boxSaid={}; t.boxMessage=nil
+ t.stopDone=false; t.entryLap=nil; t.wasPit=nil; t.stayOutSaid=false; t.neutralCostly=false
+ t.lastPit={}; t.rivalPit={}; t.rivalLaneAt={}; t.rivalSaid={}; t.watchOut=nil
+ t.stopsSeen=nil; t.winStops=nil; t.slowFrom=nil; t.slowTo=nil; t.slowOn=false; t.slowHistory=nil
+ local d=t.data
+ d.start=nil; d.lap=-1; d.pits={}; d.lapPit=false; d.lapInvalid=false; d.lapNeutral=false
+ e.lap=-1; e.livePos=nil; e.pitted={}; e.aheadAtLine={}; e.attackState=nil
+ e.debrief.order={}
+ e.fuelSign=nil; e.fuelShortSaid=nil; e.mapSaved=false; e.slPending=nil
+ e.coach.seg=-1; e.coach.lap={}; e.coach.history={}
+end
 local say=Say.as('engineer')
 -- Position à la ligne (« Tu es P5 »), quand elle a changé depuis la dernière entendue : une seule transmission par
 -- ligne, fusionnée avec la consigne (attaque, défends, garde ta position…) ou suivie d'un conseil tiré de la course
@@ -102,7 +121,9 @@ local function positionCall(e,ctx,me,prio,parts,gained,tone)
  local out={{pos=pos}}
  if gained then out[#out+1]='posGained' end
  for k=1,#(parts or {}) do out[#out+1]=parts[k] end
- local ok=say(ctx,'position',math.min(prio or 4,4),out,{ttl=POSITION_TTL,cooldown=POSITION_COOLDOWN,fresh=true,tone=tone or (gained and 'motivating' or nil)})
+ local instruction=parts and parts[1]
+ local attack=instruction=='push' or instruction=='overtake' or instruction=='posReach' or instruction=='closing' or instruction=='losingTime'
+ local ok=say(ctx,'position',math.min(prio or 4,4),out,{ttl=POSITION_TTL,cooldown=POSITION_COOLDOWN,fresh=true,attack=attack,tone=tone or (gained and 'motivating' or nil)})
  if ok then e.posBefore=e.posSaid; e.posSaid=pos; e.posQueuedAt=ctx.real end
  return ok
 end
@@ -160,12 +181,12 @@ local function pace(e,ctx,lapDone)
  -- (« plus 4,9 secondes » après un tête-à-queue).
  -- Audit du 14/12/2026 : consigne d'économie de carburant en cours (lift and coast) : ni écart au temps cible (le
  -- tour est plus lent exprès), ni « pousse », ni comparaison de rythme ; la défense et la position restent dites.
- local saving=e.fuelSign==-1
+ local saving=e.fuelSign==-1 or Strategist.saving(t)
  if cfg.pace and not due and not saving and t.targetPrev and last>0 and me.laps%cfg.paceEvery==0 and M.normalLap(t,me) then
   local delta=last-t.targetPrev
   if math.abs(delta)>=0.3 and math.abs(delta)<5 then
    say(ctx,'target',5,{'targetDelta',delta>0 and 'plus' or 'minus',{n=math.abs(delta),dec=1,unit='s'}},{ttl=15})
-  elseif math.abs(delta)<0.3 then say(ctx,'target',5,{'goodPace'},{ttl=10,cooldown=240}) end
+  elseif math.abs(delta)<0.3 then say(ctx,'target',5,{'goodPace'},{ttl=10,cooldown=240,tone='motivating'}) end
  end
  -- Temps cible du modèle seulement quand le plan est prêt (premiers tours : estimations).
  t.targetPrev=plan and plan.ok and t.ready and plan.target or nil
@@ -232,7 +253,7 @@ local function pace(e,ctx,lapDone)
   local gain=mine and pa and pa-mine or 0
   local advice=nil
   if ga and not saving and (ga<GAP.attack or ga<GAP.chase and gain>PACE.reach and (not left or ga/gain<=left)) then advice='posReach'
-  elseif (e.hotSaid or e.wearSaid) and not e.posTyresSaid and (not gb or gb>GAP.tyres) then advice='posTyres' end
+  elseif F.me.wheelsValid~=false and (e.hotSaid or e.wearSaid) and not e.posTyresSaid and (not gb or gb>GAP.tyres) then advice='posTyres' end
   if positionCall(e,ctx,me,4,advice and {advice} or nil,gained) and advice=='posTyres' then e.posTyresSaid=true end
  end
 end
@@ -256,13 +277,53 @@ function M.fuelStatus(e,F,cfg)
  -- Sans plan (stratégie coupée) : tours de la course comptés par le stratège (course au temps, pilote attardé).
  local total=plan and plan.total or Strategist.total(t,F,me)
  local stop=t.ready and plan and plan.ok and (t.boxLap or plan.optimal) or nil
+ if stop and stop<=me.laps then stop=nil end
  local target=stop and stop-me.laps or (total and total>0 and total-me.laps) or nil
+ -- target est le nombre entier de passages encore attendus. Le carburant, lui, est lu en continu.
+ local frac=not me.pitlane and math.max(0,math.min(1,me.spline or 0)) or 0
+ local remaining=target and math.max(0,target-frac) or nil
  -- Marge commune aux apps (comme SuperHUD et SetupLab) : Config.fuelMarginLitres (tours de réserve et litres).
  local have=(F.me.fuel-Config.fuelMarginLitres(cfg,fpl))/fpl
  local st=e.fuelView
  if not st then st={}; e.fuelView=st end
- st.fpl=fpl; st.laps=F.me.fuel/fpl; st.have=have; st.target=target; st.delta=target and have-target or nil; st.toStop=stop~=nil; st.total=total
+ st.fpl=fpl; st.laps=F.me.fuel/fpl; st.have=have; st.target=target; st.remaining=remaining
+ st.delta=remaining and have-remaining or nil; st.toStop=stop~=nil; st.total=total
  return st
+end
+local function short(t,st)
+ if not st or not st.delta or not st.target or st.target<=0 or not st.toStop and st.delta<-2 then return false end
+ if not Strategist.dataReady(t) and not t.ready and st.have>=2 then return false end
+ return st.delta<-0.2 or st.delta<-1e-6 and t.ready and t.plan and (t.plan.saveLitres or 0)>1e-6 or false
+end
+local function offensive(q)
+ return q.attack or q.key=='attack' or q.key=='paceCmp' or q.key=='target' or q.key=='duel' or q.key=='coach'
+end
+local FUEL_KEYS={fuel=true,fuelOk=true,map=true}
+local function intent(e,ctx,value)
+ local t=e.strategist
+ if value~=t.saving and (value or t.saving) then
+  e.attackState=nil
+  local v=ctx.voice or ctx.say and ctx.say.voice
+  if v then
+   if value then Voice.purge(v,offensive,true) end
+   Voice.cancel(v,FUEL_KEYS)
+  end
+ end
+ t.saving=value
+end
+-- Avant le spotter : même intention que l'ingénieur, sans produire d'annonce ni modifier les mesures.
+function M.prepare(e,ctx)
+ local F=ctx.F; local me=F.cars[F.player]; local t=e.strategist
+ if not (ctx.cfg.fuel and F.isRace and me and me.valid and not me.finished and not me.pitlane and F.fuelRate~=0) then
+  local v=ctx.voice or ctx.say and ctx.say.voice
+  if v and e.fuelActive then Voice.cancel(v,FUEL_KEYS) end
+  e.fuelActive=false
+  e.fuelSign=nil; e.fuelShortSaid=nil; e.mapSaved=false; t.saving=false
+  return
+ end
+ e.fuelActive=true
+ local st=M.fuelStatus(e,F,ctx.cfg)
+ intent(e,ctx,e.fuelSign==-1 or st and st.laps<=0 or short(t,st))
 end
 -- Carburant : laps de carburant comparés au besoin (jusqu'à l'arrêt prévu ou l'arrivée), à chaque tour.
 local function fuel(e,ctx,lapDone)
@@ -271,7 +332,7 @@ local function fuel(e,ctx,lapDone)
  local d0=ctx.link.d
  if Link.neutralised(d0) then return end
  local st=M.fuelStatus(e,F,cfg)
- if not st or not st.target or st.target<=0 then return end
+ if not st or st.laps<=0 or not st.target or st.target<=0 then return end
  local plan=t.plan
  local total=st.total
  local have,delta=st.have,st.delta
@@ -282,13 +343,15 @@ local function fuel(e,ctx,lapDone)
  if not st.toStop and delta<-2 then return end
  -- Hystérésis : en manque sous -0,2 tour, sorti du manque seulement à +0,3 (pas d'alternance en suivant la consigne,
  -- et jamais « plus 0,0 tour »).
- local sign=delta<-0.2 and -1 or delta>=1 and 1 or 0
+ local sign=short(t,st) and -1 or delta>=1 and 1 or 0
  if e.fuelSign==-1 and sign==0 and delta<0.3 then sign=-1 end
+ intent(e,ctx,sign==-1)
  if sign==-1 then
   -- Manque : dit en y entrant, puis seulement s'il s'aggrave d'un demi-tour (jamais à chaque tour).
   if e.fuelSign~=-1 or not e.fuelShortSaid or delta<e.fuelShortSaid-0.5 then
    e.fuelShortSaid=delta
-   say(ctx,'fuel',3,{'liftCoast','fuelTarget','minus',{n=-delta,dec=1},'laps'},{ttl=15})
+   local parts=delta<=-0.05 and {'liftCoast','fuelTarget','minus',{n=-delta,dec=1},'laps'} or {'liftCoast'}
+   say(ctx,'fuel',3,parts,{ttl=15})
   end
   if F.me.fuelMaps>1 and e.fuelSign~=-1 then e.mapSaved=true; say(ctx,'map',4,{'mapSave'},{ttl=15,cooldown=300}) end
  elseif e.fuelSign==-1 and sign>=0 then
@@ -298,9 +361,9 @@ local function fuel(e,ctx,lapDone)
   -- Point régulier : jamais « plus 0 tour » ni « moins 0,1 » sans conseil (marge nulle : rien à dire).
   say(ctx,'fuel',5,{'fuelTarget',delta>=0 and 'plus' or 'minus',{n=math.abs(delta),dec=1},'laps'},{ttl=15})
  end
- if total-me.laps<=3 and delta>=0 and not e.fuelOkSaid and not (plan and plan.optimal) then e.fuelOkSaid=true; say(ctx,'fuelOk',4,{'fuelOk'},{ttl=15}) end
+ if total and total-me.laps<=3 and delta>=0 and sign~=-1 and not e.fuelOkSaid and not st.toStop then e.fuelOkSaid=true; say(ctx,'fuelOk',4,{'fuelOk'},{ttl=15}) end
  -- Après une consigne d'économie, marge revenue à un tour au moins : map attaque (une fois).
- if e.mapSaved and F.me.fuelMaps>1 and delta>=1 then e.mapSaved=false; say(ctx,'map',4,{'mapPush'},{ttl=15}) end
+ if e.mapSaved and F.me.fuelMaps>1 and delta>=1 then e.mapSaved=false; say(ctx,'map',4,{'mapPush'},{ttl=15,attack=true}) end
  e.fuelSign=sign
 end
 -- Pneus : chauffe (cœur sous l'optimum), surchauffe (cœur ou surface au-dessus), usure anormale d'un pneu.
@@ -320,6 +383,10 @@ local function tyres(e,ctx,dt)
  local F=ctx.F; local cfg=ctx.cfg; local me=F.cars[F.player]
  -- Passage par les stands retenu pour l'usure anormale (pneus peut-être changés) ; pneus neufs à chauffer.
  if me.pitlane then e.wearPit=true; for k=1,4 do e.grainWarm[k]=0 end end
+ if F.me.wheelsValid==false then
+  e.coldFor=0; e.hotFor=0; e.defectFor=0; e.okFor=0; e.coolFor=0
+  return
+ end
  if not cfg.tyres or me.pitlane or me.kmh<60 then return end
  local cold,hot,ok=0,0,0
  local maxKm=0
@@ -391,6 +458,11 @@ M.pace=pace
 -- changement de séance, et après un redémarrage le bilan de la course d'avant a été dit à tort le 10/11/2026.
 local function debrief(e,ctx)
  local F=ctx.F; local st=e.debrief
+ if st.pending then
+  if st.pending.completed then st.said=true
+  elseif not st.pending.dropped then return end
+  st.pending=nil
+ end
  locks(e,ctx)
  if st.said or not F.isRace or not ctx.cfg.debrief then return end
  local me=F.cars[F.player]
@@ -399,24 +471,28 @@ local function debrief(e,ctx)
  if not st.at then st.at=ctx.real; return end
  if ctx.real-st.at<Debrief.DELAY then return end
  local d=Debrief.fresh(st,ctx.link.d) or {dnf=not me.finished}
- st.said=true
  local s=ctx.say
  local parts=Debrief.parts(st,F,d,not Debrief.spotterSays(ctx.cfg),function(id,...) return Say.note(s,id,...) end,
   function(sec) return U.lapTime(sec,Say.mark(s)) end)
- say(ctx,'debrief',3,parts,{ttl=30,fresh=true})
+ if say(ctx,'debrief',3,parts,{ttl=30,fresh=true}) then
+  local v=ctx.voice or s.voice
+  st.pending=v and Voice.find(v,'debrief')
+  if not st.pending then st.said=true end
+ end
 end
 M.debrief=debrief
 -- Freins : surchauffe et déséquilibre avant / arrière (répartition à corriger si la voiture la règle au volant).
 local function brakes(e,ctx,dt)
  local F=ctx.F; local cfg=ctx.cfg; local b=F.me.brakes
- if not cfg.brakes or (b[1]<=0 and b[3]<=0) then return end
+ if not cfg.brakes or F.me.wheelsValid==false then return end
  local front=(b[1]+b[2])*0.5; local rear=(b[3]+b[4])*0.5
  local hottest=math.max(b[1],b[2],b[3],b[4])
+ if hottest<=0 then return end
  -- Une fois par épisode : redit seulement après 30 s nettement sous le seuil.
  e.brakeHotFor=hottest>cfg.brakeHot and e.brakeHotFor+dt or 0
  if e.brakeHotFor>5 and not e.brakeSaid then e.brakeSaid=true; say(ctx,'brakes',3,{'brakesHot'},{ttl=10}) end
  if hottest<cfg.brakeHot-50 then e.brakeCoolFor=e.brakeCoolFor+dt; if e.brakeCoolFor>30 then e.brakeSaid=false end else e.brakeCoolFor=0 end
- if not F.me.hasBias then return end
+ if not F.me.hasBias or math.min(b[1],b[2],b[3],b[4])<=0 then e.biasFor=0; return end
  local diff=front-rear
  local want=diff>cfg.biasDiff and 1 or diff<-cfg.biasDiff and -1 or 0
  e.biasFor=want~=0 and want==e.bias and e.biasFor+dt or 0; e.bias=want
@@ -466,7 +542,13 @@ local function crossover(e,ctx,wx,now)
  if done or dir and dir~=e.crossDir then
   if next(e.crossSaid) then e.crossSaid={} end
   e.crossDir=dir; e.crossSince=dir and now or nil
+ elseif dir and e.crossGone and (now-e.crossGone>WEATHER_FRESH or now<e.crossGone) then
+  -- Relecture du 21/12/2026 (REV-19) : direction revenue après plus de WEATHER_FRESH s d'absence (next=none ou clé
+  -- figée), la tendance est de nouveau à confirmer CROSS_HOLD s (dix secondes de pluie prévue, 110 s sans, puis
+  -- retour : annoncée aussitôt) ; les paliers déjà dits restent dits. crossGone : début de l'absence observée.
+  e.crossSince=now
  end
+ if dir then e.crossGone=nil elseif e.crossDir and not e.crossGone then e.crossGone=now end
  if not dir or dir~=e.crossDir or wx.eta<60 or now-(e.crossSince or now)<CROSS_HOLD or now<(e.crossSince or now) then return end
  if d and (dir=='wet' and d.wet or dir=='dry' and not d.wet) then return end
  local minutes=math.floor(wx.eta/60+0.5)
@@ -550,8 +632,8 @@ local function driving(e,ctx,lapDone)
  if not lapDone then return end
  local d=ctx.link.d
  local rec=e.strategist.data.records[#e.strategist.data.records]
- local clean=rec and rec.clean or false
- local advice=Coach.lap(e.coach,clean and not (d and d.neutral),cfg.drivingLoss)
+ local clean=rec and rec.lap==me.laps and rec.clean or false
+ local advice=Coach.lap(e.coach,clean and not Link.neutralised(d) and not Strategist.saving(e.strategist),cfg.drivingLoss)
  if advice and cfg.driving then M.coachCall(e,ctx,advice) end
 end
 -- SetupLab (Beta 2.0.0, app facultative ; ctx.setuplab : src/setuplab.lua). Hors course seulement : à chaque tour d'essai
@@ -584,23 +666,40 @@ local function setupLab(e,ctx)
  local F=ctx.F; local cfg=ctx.cfg; local me=F.cars[F.player]
  local s=ctx.setuplab
  local v=cfg.setupLab and SetupLab.get(s) or nil
+ if v and F.session~=nil and s.session~=nil and s.session~=F.session then v=nil end
  -- Carburant avant toute mesure (src/strategist.lua, baseFuel).
  e.strategist.setupFpl=v and SetupLab.fuelPerLap(s) or nil
  -- Composé du préréglage posé par SetupLab (Beta 2.2.0) : imposé au prochain relais du plan (src/strategist.lua).
- e.strategist.setupPitc=v and v.pitc or nil
+ e.strategist.setupPitc=v and v.kind=='race' and v.pitc or nil
  local tidUp,readyUp=SetupLab.take(s)
- if not v or F.isRace then e.slPending=nil; return end
+ local voice=ctx.voice or ctx.say and ctx.say.voice
+ if not v or F.isRace then
+  if voice and e.slActive then Voice.cancel(voice,{setupLab=true,setupReady=true}) end
+  e.slPending=nil; e.slSaid=nil; e.slActive=false
+  return
+ end
+ e.slActive=true
+ local changed=e.slVer~=v.ver or e.slKind~=v.kind
+ if changed or not cfg.setupTrials or v.tv=='wait' or not v.tv then
+  if voice and (changed or e.slValid) then Voice.cancel(voice,{setupLab=true}) end
+  if e.slPending then e.slPending.verdict=nil end
+  e.slVer=v.ver; e.slKind=v.kind; e.slSaid=nil; e.slValid=false
+ else e.slValid=true end
+ if e.slPending and (changed or not cfg.setupReady) then e.slPending.ready=nil end
+ if voice and not cfg.setupReady and e.slReady then Voice.cancel(voice,{setupReady=true}) end
+ e.slReady=cfg.setupReady
  if tidUp and cfg.setupTrials then
+  if e.slPending and e.slPending.verdict then e.slPending.verdict=nil; e.slSaid=nil end
   local parts,text=setupVerdict(e,ctx,v)
-  if parts then e.slPending=e.slPending or {}; e.slPending.verdict={parts,text} end
+  if parts then e.slPending=e.slPending or {}; e.slPending.verdict={parts,text}; e.slValid=true end
  end
  if readyUp and cfg.setupReady then e.slPending=e.slPending or {}; e.slPending.ready=true end
  local p=e.slPending
  if not p then return end
  if F.sessionType==2 and not me.pitlane then return end
  e.slPending=nil
- if p.verdict then say(ctx,'setupLab',4,p.verdict[1],{ttl=M.SETUP_TTL,text=p.verdict[2]}) end
- if p.ready then say(ctx,'setupReady',4,{'setupReady'},{ttl=M.SETUP_TTL}) end
+ if p.verdict and cfg.setupTrials then say(ctx,'setupLab',4,p.verdict[1],{ttl=M.SETUP_TTL,text=p.verdict[2]}) end
+ if p.ready and cfg.setupReady then say(ctx,'setupReady',4,{'setupReady'},{ttl=M.SETUP_TTL}) end
 end
 M.setupLab=setupLab
 -- Annonces de Beta 2.1.1 (choix du pilote du 15/11/2026) : « plus que 10, 5, 2 tours » (ou minutes en course au
@@ -643,13 +742,14 @@ local function countdown(e,ctx,lapDone)
  -- Meilleur tour de la course.
  if cfg.pace and lapDone and Position.raceLaps(F,me)>=3 and (me.lastMs or 0)>0 and not e.lastLapPit and me.laps-x.bestAt>=5 then
   local best=math.huge
-  for i=0,F.count-1 do local c=F.cars[i]; if i~=F.player and c.valid and (c.bestMs or 0)>0 then best=math.min(best,c.bestMs) end end
+  for i=0,F.count-1 do local c=F.cars[i]; if i~=F.player and c.valid and not c.sc and (c.bestMs or 0)>0 then best=math.min(best,c.bestMs) end end
   if me.lastMs<=(me.bestMs or me.lastMs) and me.lastMs<best-100 then x.bestAt=me.laps; say(ctx,'raceFastestLap',5,{'raceFastestLap'},{ttl=12}) end
  end
 end
 function M.step(e,ctx,dt)
  local F=ctx.F; local me=F.cars[F.player]
  if not me or not me.valid then return end
+ e.strategist.suspended=false
  locks(e,ctx)
  local lapDone=me.laps~=e.lap and e.lap>=0
  -- Tour qui vient de finir passé par la voie des stands (tour d'entrée ou de sortie) : ni rythme ni carburant jugés.
@@ -663,9 +763,10 @@ function M.step(e,ctx,dt)
  -- seulement.
  if me.finished and F.isRace then debrief(e,ctx); return end
  setupLab(e,ctx)
+ M.prepare(e,ctx)
  Strategist.step(e.strategist,ctx)
- pace(e,ctx,lapDone)
  fuel(e,ctx,lapDone)
+ pace(e,ctx,lapDone)
  tyres(e,ctx,dt)
  brakes(e,ctx,dt)
  damage(e,ctx)

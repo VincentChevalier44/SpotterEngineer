@@ -23,7 +23,7 @@ M.BRIEF_AGAIN=20
 -- Champs du pont communs à toutes les voitures (liste blanche) : tout le reste garde sa valeur neutre.
 -- standing (départ, tour de formation, départ lancé) et serial (redémarrage d'AdvancedIA) : sans eux, une formation
 -- se disait « FCY » et un départ lancé donnait du côte à côte (relecture du 15/11/2026).
-M.GLOBAL={'neutral','neutralMode','ending','endingLeft','safetyPhase','red','greenLeft','relaunch','wet','wetSerial','pitsClosed',
+M.GLOBAL={'neutral','neutralMode','ending','endingLeft','safetyPhase','red','reds','greenLeft','relaunch','wet','wetSerial','pitsClosed',
  'standing','serial'}
 -- Valeurs neutres : selon le type, puis les sentinelles (aucune voiture lente, aucune place à rendre, aucune voiture
 -- de zone jaune, panneau et départ sans état, fenêtre d'arrêt hors service, aucun message).
@@ -48,10 +48,10 @@ function M.new() return {index=-1,since=nil,parkedAt=nil,on=false,s=nil,d=neutra
 -- Le joueur pilote-t-il ? Abandon ou IA au volant : non, tout de suite ; garé au stand (immobile) : non après PARK s.
 function M.driving(st,F,now)
  local me=F.cars[F.player]
- if not me or not me.valid then return false end
+ if not me or not me.valid then st.parkedAt=nil; return false end
  if me.retired or me.ai then st.parkedAt=nil; return false end
  if (me.inPit or me.pitlane) and (me.kmh or 0)<1 then
-  st.parkedAt=st.parkedAt or now
+  if not st.parkedAt or now<st.parkedAt then st.parkedAt=now end
   return now-st.parkedAt<M.PARK
  end
  st.parkedAt=nil
@@ -61,9 +61,12 @@ end
 -- valide depuis ENTER s (sortie immédiate).
 function M.target(st,F,cfg,now)
  local f=F.focus or -1
- local want=cfg.spectatorRadio and f>=0 and f~=F.player and F.cars[f] and F.cars[f].valid and not M.driving(st,F,now)
+ -- L'immobilisation est celle du joueur, indépendamment de la caméra.
+ local driving=M.driving(st,F,now)
+ local me=F.cars[F.player]
+ local want=cfg.spectatorRadio and not (F.isRace and me and me.finished) and f>=0 and f~=F.player and F.cars[f] and F.cars[f].valid and not driving
  if not want then st.since=nil; st.wanted=nil; return -1 end
- if st.wanted~=f then st.wanted=f; st.since=now end
+ if st.wanted~=f or not st.since or now<st.since then st.wanted=f; st.since=now end
  -- Attente d'ENTER s sur la nouvelle voiture : déjà sur la radio d'une voiture regardée, on y reste sans la faire
  -- parler (-2) ; jamais un retour de 2 s à la radio du joueur entre deux voitures (relecture du 15/11/2026).
  if now-st.since<M.ENTER then return st.index>=0 and -2 or -1 end
@@ -106,25 +109,35 @@ local function briefing(x,i)
  local F=x.F; local me=F.cars[i]; local d=x.link.d
  if not F.isRace or F.started==false or not me or not me.valid or (me.position or 0)<1 then return end
  if d and (d.red or START[d.standing]) then return end
- local parts={{pos=me.position}}
- if Link.neutralised(d) then return saySpotter(x,'gaps',3,parts,{ttl=6}) end
+ local parts={}
+ if x.cfg.positionCalls~=false then parts[1]={pos=me.position} end
+ if x.cfg.gaps==false or Link.neutralised(d) then
+  if #parts>0 then return saySpotter(x,'gaps',3,parts,{ttl=6}) end
+  return
+ end
  local ahead,behind=Position.neighbours(F,me)
  local g=ahead and Timing.gap(x.timing,ahead,i,x.now,true) or nil
  if g then parts[#parts+1]='gapAhead'; parts[#parts+1]={n=g,dec=x.cfg.gapDecimals,unit='s'} end
  local gb=behind and Timing.gap(x.timing,i,behind,x.now,true) or nil
  if gb then parts[#parts+1]=g and 'andBehind' or 'gapBehind'; parts[#parts+1]={n=gb,dec=x.cfg.gapDecimals,unit='s'} end
- return saySpotter(x,'gaps',3,parts,{ttl=6})
+ if #parts>0 then return saySpotter(x,'gaps',3,parts,{ttl=6}) end
 end
 -- Première image sur la voiture (e vide) : appel aux stands, pneus et freins du moment pris comme référence, en silence
 -- (revue du 16/11/2026 : « box ce tour-ci », « pneus en surchauffe », « freins très chauds » dits d'un coup à l'arrivée
 -- sur une voiture) ; seuls leurs changements ensuite sont dits.
-local function engineer(st,x,i)
- local F=x.F; local v=F.view; local cfg=x.cfg; local e=st.eng
+local CAMERA_BOX={box=true}
+local function engineer(st,x,i,cfg)
+ local F=x.F; local v=F.view; local e=st.eng
  local lc=Link.car(x.link,i)
  local called=lc and lc.called or false
- if called and e.called==false then sayEngineer(x,'box',1,{'boxThisLap'},{ttl=15}) end
+ local d=x.link.d
+ local box=called and cfg.engineerOn~=false and cfg.strategyOn~=false and cfg.boxCalls~=false
+  and not F.cars[i].pitlane and not (d and (d.red or d.pitsClosed))
+ if box and e.called==false then sayEngineer(x,'box',1,{'boxThisLap'},{ttl=15})
+ elseif not box and e.box then Voice.cancel(x.voice,CAMERA_BOX) end
+ e.box=box
  e.called=called
- if not (v and v.ok) or ((v.tyres[1] or {}).core or 0)<=0 then return end
+ if cfg.engineerOn==false or not (v and v.ok) or ((v.tyres[1] or {}).core or 0)<=0 then return end
  -- Réglages Pneus et Freins de l'ingénieur respectés (comme pour la voiture du joueur).
  local hot,cold=0,0
  for k=1,4 do
@@ -169,6 +182,7 @@ function M.step(st,ctx,i,playerSpotter)
  if i~=st.index then
   local was=st.index
   st.index=i
+  ctx.voice.logStartSerial=ctx.voice.serial or 0
   if was>=0 or i>=0 then Voice.purge(ctx.voice,function(q) return tostring(q.key):sub(1,5)~='test:' end,true) end
   if i<0 then
    -- Retour au joueur : rien de ce qui a changé pendant ce temps n'est redit (chaque détecteur de son spotter repart de
@@ -177,7 +191,7 @@ function M.step(st,ctx,i,playerSpotter)
    -- Neutralisation : la référence est ce que la radio de la voiture regardée vient de dire (jamais redite au retour).
    if playerSpotter then Spotter.resync(playerSpotter,true); if st.s and st.s.prev then playerSpotter.heard=st.s.prev end end
    restore(st,ctx.voice)
-   st.s=nil; st.eng={}; st.briefAt=nil
+   st.s=nil; st.eng={}
    return false
   end
   if was<0 then keep(st,ctx.voice) end
@@ -201,15 +215,17 @@ function M.step(st,ctx,i,playerSpotter)
  end
  if i<0 then return false end
  st.sayer.lang=ctx.say.lang; st.sayer.chirp=ctx.say.chirp; st.sayer.vary=ctx.say.vary; st.sayer.files=ctx.say.files
+ st.sayer.race=ctx.say.race
  local x=context(st,ctx,i)
  Spotter.step(st.s,x)
+ if ctx.F.isRace and ctx.F.cars[i].finished then st.brief=false; return true end
  if st.brief then
   st.brief=false
   if not st.briefAt or ctx.real-st.briefAt>=M.BRIEF_AGAIN or ctx.real<st.briefAt then
    if briefing(x,i) then st.briefAt=ctx.real end
   end
  end
- engineer(st,x,i)
+ engineer(st,x,i,ctx.cfg)
  return true
 end
 return M

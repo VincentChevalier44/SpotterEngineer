@@ -24,6 +24,7 @@ local T={
    -- Beta 2.3.2 : taille du texte de la fenêtre (comme AdvancedIA).
    windowScale={'Window text size','0.85× by default, from 0.50× to 1.50×; a narrower window shrinks everything'},
    chirp={'Radio tone','Short opening tone before each message, and for messages without a voice clip'},spotterOn={'Spotter on','Traffic, position, race control'},spotterVolume={'Spotter volume','Relative to the master volume'},
+   raceVoice={'Expressive race voices','Available for some calls. Other calls use the standard voices.'},
    raceControl={'Flags and neutralisations','State decided by AdvancedIA'},sideBySide={'Side by side','Car left, right, three wide, clear'},
    flipSides={'Swap left and right','Only if sides are called the wrong way'},stillThere={'"Still there"','Reminder while the car stays alongside'},
    gaps={'Gaps ahead and behind','Neighbours in the classification'},gapEvery={'Gaps every … laps',''},gapDecimals={'Gap decimals',''},
@@ -117,7 +118,7 @@ local T={
    unlocked='Unlocked · drag · corner: size · right-click: lock',
    boxThis='BOX THIS LAP',boxNext='BOX NEXT LAP',pitsClosed='PIT LANE CLOSED',
    stratOff='Strategy off',raceDone='Race finished',vsNew='vs new',
-   camera='CAMERA',partial='Partial data (online car)',measuring='measured next lap',ageShort='%d laps',
+   camera='CAMERA',preview='Preview',partial='Partial data (online car)',measuring='measured next lap',ageShort='%d laps',
    best='BEST',avg3='AVG 3 L',damage='DAMAGE',damageFmt='F %d · R %d · L %d · R %d',grain='GRAINING',blister='BLISTERS',
    flat='FLAT SPOT',blown='PUNCTURE',aiPlan='ADVANCEDIA PLAN',noPlan='No AdvancedIA plan for this car',
    stopsFmt='%d made · %d planned',stopsMade='%d made',nextStop='NEXT',inLaps='in %d laps',cause='REASON',limit='LIMIT',stint='STINT',
@@ -202,9 +203,19 @@ function L.set(lang) L.lang=T[lang] and lang or 'EN'; L.t=T[L.lang]; L.stamp=L.l
 -- l'interface, et l'anglais pour toute clé absente (pack plus ancien que l'app). Jamais l'anglais remplacé par un pack.
 local Pack=require('src/langpack')
 L.base=T.EN
-local function formatMarks(v) local out={} for m in v:gmatch('%%[-0-9.]*[a-z%%]') do out[#out+1]=m end return table.concat(out,' ') end
 -- Séparateur décimal écrit de chaque langue (pack : rule.decimal).
 local marks={EN='.'}
+-- Les anciens packs ne contiennent pas encore ces libellés.
+-- Les textes fournis par un pack plus récent restent prioritaires.
+local additions={
+ FR={['ov.preview']='Aperçu',['keys.raceVoice.1']='Voix de course expressives',
+  ['keys.raceVoice.2']='Disponibles pour certaines annonces. Les autres gardent les voix habituelles.'},
+ DE={['ov.preview']='Vorschau',['keys.raceVoice.1']='Ausdrucksstarke Rennstimmen',
+  ['keys.raceVoice.2']='Für einige Meldungen verfügbar. Sonst bleiben die Standardstimmen aktiv.'},
+ IT={['ov.preview']='Anteprima',['keys.raceVoice.1']='Voci di gara espressive',
+  ['keys.raceVoice.2']='Disponibili per alcuni messaggi. Gli altri usano le voci standard.'},
+ ES={['ov.preview']='Vista previa',['keys.raceVoice.1']='Voces de carrera expresivas',
+  ['keys.raceVoice.2']='Disponibles en algunos avisos. Los demás usan las voces habituales.'}}
 function L.install(code,pack)
  if not Pack.validCode(code) or code=='EN' or type(pack)~='table' or type(pack.ui)~='table' then return false end
  -- Texte d'un pack aux marques de format (%s, %d…) différentes de l'anglais, ou sans texte anglais : ignoré
@@ -213,7 +224,12 @@ function L.install(code,pack)
  local ui={}
  for path,text in pairs(pack.ui) do
   local en=english[path]
-  if type(en)=='string' and type(text)=='string' and formatMarks(text)==formatMarks(en) then ui[path]=text end
+  if Pack.sameFormat(text,en,true) then ui[path]=text end
+ end
+ if additions[code] then
+  for path,text in pairs(additions[code]) do
+   if ui[path]==nil then ui[path]=text end
+  end
  end
  T[code]=Pack.fallback(Pack.tree(ui),T.EN)
  local rule=pack.rule or {}
@@ -228,6 +244,20 @@ function L.uninstall(code)
  L.set(L.lang)
 end
 function L.has(code) return T[code]~=nil end
+-- Un pack en cours de restauration peut être lui-même illisible. Ces messages
+-- restent disponibles sans son catalogue et ne changent pas le format des packs.
+local recovery={
+ EN={title='Pack error',message='A language pack could not be restored. Pack installation, updates and removal are paused. Restart the game to retry.',
+  fallback='%s is selected. The interface and radio are temporarily using English.'},
+ FR={title='Erreur de pack',message='La restauration d’un pack est incomplète. Les installations, mises à jour et retraits de packs sont suspendus. Relancez le jeu pour réessayer.',
+  fallback='%s est sélectionné. L’interface et la radio utilisent temporairement l’anglais.'},
+ DE={title='Paketfehler',message='Ein Sprachpaket konnte nicht wiederhergestellt werden. Installation, Aktualisierung und Entfernung von Paketen sind ausgesetzt. Starte das Spiel erneut, um es noch einmal zu versuchen.',
+  fallback='%s ist ausgewählt. Oberfläche und Funk verwenden vorübergehend Englisch.'},
+ IT={title='Errore pacchetto',message='Ripristino di un pacchetto lingua incompleto. Installazione, aggiornamento e rimozione dei pacchetti sono sospesi. Riavvia il gioco per riprovare.',
+  fallback='Lingua selezionata %s. Interfaccia e radio usano temporaneamente l’inglese.'},
+ ES={title='Error de paquete',message='No se pudo restaurar un paquete de idioma. La instalación, actualización y eliminación de paquetes están en pausa. Reinicia el juego para volver a intentarlo.',
+  fallback='Idioma seleccionado %s. La interfaz y la radio usan el inglés temporalmente.'}}
+function L.packRecovery() return recovery[L.lang] or recovery.EN end
 L.set('EN')
 function L.mark() return marks[L.lang] or '.' end
 return L

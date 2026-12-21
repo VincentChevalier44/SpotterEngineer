@@ -2,18 +2,32 @@
 -- la stratégie (src/strategy.lua). Module pur. Classement repris d'AdvancedIA (règle commune documentée avec sa session, 16/11/2026 : snapshot.lua tyres(),
 -- startvar.lua M.hardness, runs.lua M.rank ; elle prévient de tout changement de ses tables) :
 --   intermédiaire : nom court I ou INT, ou nom (court et long, minuscules) contenant « intermedia » ;
---   pluie : nom court W, ou nom contenant « wet », « rain » ou « pluie » ; tout le reste : sec ;
+--   pluie : nom court W, ou nom avec un mot qui commence par « wet », « rain » ou « pluie », ou finit par « wet »
+--   (21/12/2026 : « All Terrain » reste sec ; AdvancedIA cherche encore ces motifs n'importe où dans le nom) ;
+--   tout le reste : sec ;
 --   dureté (0 le plus tendre) : nom long en minuscules sans espaces, « - » ni « _ », premier motif trouvé dans l'ordre
 --   de LONG ; sinon nom court (SHORT) ; sinon Cn (Pirelli) : 8 - n ; sinon inconnue.
 local M={}
 local LONG={{'hyper',0},{'ultra',1},{'extrasoft',2},{'supersoft',2},{'soft',3},{'medium',4},{'extrahard',6},{'superhard',6},{'hard',5}}
 local SHORT={HYS=0,HS=0,US=1,ES=2,SS=2,S=3,M=4,H=5,EH=6,SH=6}
 local function low(s) return type(s)=='string' and s:lower() or '' end
+-- Noms découpés en mots pour le genre (relecture du 21/12/2026, REV-20 : « All Terrain » contient « rain » et passait
+-- pour une gomme pluie) : « FullWet » devient « full wet », les séparateurs (espace, « - », « _ », chiffres)
+-- restent des limites de mots.
+local function words(s)
+ if type(s)~='string' then return '' end
+ return (s:gsub('(%l)(%u)','%1 %2'):lower())
+end
+-- « wet » au début ou à la fin d'un mot (« Wet », « wet_tyres », « fullwet ») ; « rain » et « pluie » au début d'un mot
+-- seulement (« Rain », « rainy », jamais « terrain », « train » ni « drain »).
+local function wetName(names)
+ return names:find('%f[%a]wet') or names:find('wet%f[%A]') or names:find('%f[%a]rain') or names:find('%f[%a]pluie')
+end
 function M.kind(short,long)
  local s=type(short)=='string' and short:upper() or ''
- local names=low(short)..' '..low(long)
+ local names=' '..words(short)..' '..words(long)..' '
  if s=='I' or s=='INT' or names:find('intermedia',1,true) then return 'inter' end
- if s=='W' or names:find('wet',1,true) or names:find('rain',1,true) or names:find('pluie',1,true) then return 'wet' end
+ if s=='W' or wetName(names) then return 'wet' end
  return 'dry'
 end
 function M.hardness(short,long)
@@ -47,7 +61,13 @@ end
 -- jamais vide ni caractère de contrôle.
 function M.publishName(short)
  if type(short)~='string' then return '-' end
- local s=short:gsub('[;=,]','_'):gsub('%c',''):sub(1,8)
+ local s=short:gsub('[;=,]','_'):gsub('%c','')
+ -- Les noms du pont sont bornés en octets. Une coupure UTF-8 rendrait illisible tout le plan.
+ if #s>8 then
+  local n=8
+  while n>0 and s:byte(n+1)>=128 and s:byte(n+1)<192 do n=n-1 end
+  s=s:sub(1,n)
+ end
  if s=='' then return '-' end
  return s
 end

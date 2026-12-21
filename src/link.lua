@@ -15,6 +15,8 @@ local Plan=require('src/plan_layout')
 local M={}
 -- Battement attendu au moins toutes les M.stale secondes (temps réel) ; au-delà : arrêté.
 M.stale=2.5
+-- Plan.v1 est republié au moins une fois par seconde de simulation, même sans changement.
+M.planStale=4
 function M.new(installed,hasBridge,release)
  return {state='waiting',reason='',installed=installed==true,hasBridge=hasBridge==true,release=release or '',
   lastBeat=nil,beatAt=-1,remoteVersion=0,remoteRelease='',d=nil,cars=nil,plan=nil}
@@ -22,8 +24,9 @@ end
 -- hello, data : structures partagées (ou nil si ac.connect a échoué) ; now : horloge réelle (s).
 local function readRelease(h) return h.release end
 -- plan : stratégie des IA (src/plan_layout.lua), facultative ; gardée seulement si AdvancedIA la publie (sa version).
-function M.step(k,hello,data,now,plan)
- local before=k.state
+local function planInfo(p) return p.planVersion,tonumber(p.serial) end
+function M.step(k,hello,data,now,plan,simNow)
+ local before,why=k.state,k.reason
  local state,reason='waiting',''
  if not k.installed then state='absent'
  elseif not hello then state=k.hasBridge and 'waiting' or 'nobridge'
@@ -56,9 +59,16 @@ function M.step(k,hello,data,now,plan)
  k.state=state; k.reason=reason
  k.d=(state=='connected' or state=='suspended') and data or nil
  k.cars=k.d and data.cars or nil
- local okPlan,pv=pcall(function() return plan and plan.planVersion end)
- k.plan=k.d and okPlan and pv==Plan.version and plan or nil
- return state~=before
+ k.plan=nil
+ if k.d and plan then
+  local ok,pv,serial=pcall(planInfo,plan)
+  if ok and pv==Plan.version then
+   local t=simNow or now
+   if serial~=k.planSerial or not k.planAt or t<k.planAt then k.planSerial=serial; k.planAt=t end
+   if not serial or t-k.planAt<=M.planStale then k.plan=plan end
+  end
+ end
+ return state~=before or reason~=why
 end
 function M.connected(k) return k.state=='connected' end
 -- Version d'AdvancedIA publiée dans le hello (« Beta 1.63 ») au moins major.minor.
@@ -85,7 +95,7 @@ end
 -- Stratégie publiée pour la voiture index (src/plan_layout.lua), ou nil (AdvancedIA ne la publie pas).
 function M.plan(k,index)
  local p=k and k.plan
- if not p or not index or index<0 or index>=Plan.maxCars then return nil end
+ if not p or not p.cars or not index or index<0 or index>=Plan.maxCars then return nil end
  local c=p.cars[index]
  if c and c.valid then return c end
  return nil

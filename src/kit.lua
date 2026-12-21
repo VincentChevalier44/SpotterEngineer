@@ -5,6 +5,7 @@
 -- réduit en proportion sous sa mise en page complète ; tailles de police et points arrondis au pixel entier, mise en
 -- page par paliers (src/ui.lua).
 local W={}
+local Config=require('src/config')
 local f={ox=0,oy=0,s=1,w=900,h=700,tip=nil,tipPriority=-1,fontDepth=0,clip=nil,id='spe'}
 -- Largeur virtuelle minimale de la mise en page (paliers de src/ui.lua : 640, 760, 900 px virtuels) ; dernier recours
 -- seulement, sous la taille 0,5 (méthode v5 ; manifest.ini : MIN_SIZE=480,390, commune aux apps WHK Racing).
@@ -320,6 +321,14 @@ local function hashId(id) local s=hashed[id]; if not s then s='##spe_'..id; hash
 -- Zone cliquable : bouton invisible natif (identifiant stable, clic gauche), survol, appui et clic droit.
 local hitSize=nil
 function W.hit(id,x,y,w,h)
+ -- Une ligne à cheval sur le bord du volet peut être rendue et manipulée sur sa partie visible.
+ -- Ne jamais étendre sa zone cliquable sur le titre fixe ni sur les onglets.
+ local c=f.clip
+ if c then
+  local x2,y2=math.min(x+w,c[1]+c[3]),math.min(y+h,c[2]+c[4])
+  x,y=math.max(x,c[1]),math.max(y,c[2]); w,h=x2-x,y2-y
+  if w<=0 or h<=0 then return false,false,false,false end
+ end
  ui.setCursor(point(x,y))
  if not hitSize then hitSize=vec2(1,1) end
  hitSize.x=math.max(1,w*f.s); hitSize.y=math.max(1,h*f.s)
@@ -428,10 +437,16 @@ function W.switchShape(x,y,on,hover,disabled)
  W.circle(x+(on and 22 or 8),y+8,5,disabled and c.knobDisabled or on and c.ink or c.knobOff)
 end
 function W.switch(id,x,y,on,tip,disabled)
- local clicked,hover=W.hit(id,x-4,y-4,38,24)
- W.switchShape(x,y,on and not disabled,hover,disabled)
+ local clicked,hover,_,right=W.hit(id,x-4,y-4,38,24)
+ W.switchShape(x,y,on,hover,disabled)
  W.help(tip,x-4,y-4,38,24,5)
- return clicked and not disabled
+ return clicked and not disabled,right and not disabled
+end
+-- Un même réglage peut se présenter à plusieurs endroits. Le clic droit reprend toujours son défaut.
+function W.settingSwitch(id,x,y,app,key,tip)
+ local on=app.cfg[key]
+ local clicked,right=W.switch(id,x,y,on,tip)
+ if right then app.set(key,Config.index[key][2]) elseif clicked then app.set(key,not on) end
 end
 -- Ligne de réglage à interrupteur (.r, 28 px) : libellé à gauche, interrupteur à droite ; toute la ligne est cliquable.
 -- opts (facultatif, Beta 1.37) : note (deuxième ligne, discrète). Hauteur : W.toggleHeight(opts).
@@ -500,7 +515,7 @@ end
 -- (cyan foncé, cadre cyan) quand choisie.
 function W.tile(id,name,chip,chipKind,desc,x,y,w,h,pressed)
  local c=W.colors()
- local clicked,hover,down=W.hit(id,x,y,w,h)
+ local clicked,hover,down,right=W.hit(id,x,y,w,h)
  local fill=pressed and (hover and c.selectHover or c.select) or down and c.blockActive or hover and c.blockHover or c.block
  W.rect(x,y,w,h,fill)
  if pressed then W.frameRect(x,y,w,h,c.cyan) end
@@ -512,7 +527,7 @@ function W.tile(id,name,chip,chipKind,desc,x,y,w,h,pressed)
   local n=math.min(#lines,math.max(1,math.floor((h-30)/16)))
   for i=1,n do W.text(i==n and n<#lines and tail(lines,n,w-20) or lines[i],x+10,y+26+(i-1)*16,12,c.muted) end
  end
- return clicked
+ return clicked,right
 end
 -- Ligne de la barre latérale (.nav, 28 px ; Beta 1.42 : h plus petit si la liste ne tient pas) : nom, nombre de réglages
 -- modifiés, interrupteur de la section.
@@ -603,7 +618,7 @@ function W.clip(x,y,w,h)
 end
 function W.visible(y,h)
  local c=f.clip
- return not c or y>=c[2] and y+h<=c[2]+c[4]
+ return not c or y<c[2]+c[4] and y+h>c[2]
 end
 -- Infobulle native aux couleurs du kit quand CSP les expose.
 local tipStyle=nil

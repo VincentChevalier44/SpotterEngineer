@@ -7,7 +7,7 @@ local M={}
 M.maxX,M.maxY=16000,9000
 M.schema={
  -- Général
- {'language','EN','code'},{'windowScale',0.85,0.5,1.5,0.05},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
+ {'language','EN','code'},{'windowScale',0.85,0.5,1.5,0.05},{'enabled',true},{'updateCheck',true},{'volume',1.7,0,2,0.05},{'chirp',true},{'variety',true},{'raceVoice',true},{'infoGap',12,0,60,1},{'repeatGap',180,0,600,10},{'duck',true},{'duckLevel',0.85,0.1,1,0.05},
  -- Spotter
  {'spotterOn',true},{'spotterVolume',1.0,0,2,0.05},{'raceControl',true},{'sideBySide',true},{'flipSides',false},
  {'stillThere',true},{'gaps',true},{'gapEvery',2,1,5,1},{'gapDecimals',1,0,2,1},{'closingAlert',0.3,0.1,1.5,0.05},
@@ -109,7 +109,7 @@ M.sections={
   {'radioVoice',{
    -- Beta 2.3.2 : taille du texte de la fenêtre (comme AdvancedIA), avec la langue.
    {id='languages',keys={'windowScale'},custom='languages'},
-   {id='voice',keys={'chirp','variety'},custom='mute'},
+   {id='voice',keys={'chirp','variety','raceVoice'},custom='mute'},
    {id='pacing',keys={'infoGap','repeatGap'}},
    {id='log',keys={},custom='log'}}}},
  overlays={
@@ -146,6 +146,13 @@ function M.sectionKeys(sec)
 end
 -- Section montrée : sans condition, ou app facultative présente (has : {setuplab=true…}). Sections montrées d'un onglet.
 function M.shown(sec,has) return sec.requires==nil or (has~=nil and has[sec.requires]==true) end
+-- Réglage montré, de même : les voix de course expressives ne sont pas livrées avec l'app (sounds/race) ; sans
+-- prise installée, leur interrupteur ne servirait à rien.
+M.keyRequires={raceVoice='raceVoices'}
+function M.keyShown(key,has)
+ local need=M.keyRequires[key]
+ return need==nil or (has~=nil and has[need]==true)
+end
 function M.shownOf(tab,has)
  local list={}
  for _,sec in ipairs(M.sectionsOf[tab] or {}) do if M.shown(sec,has) then list[#list+1]=sec end end
@@ -212,7 +219,7 @@ function M.loadWindows(raw)
   local w=raw[d] or raw[tostring(d)]
   if type(w)=='table' then
    local t={open=w.open==true}
-   local x,y,ww,h=n(w.x,-10000,10000),n(w.y,-10000,10000),n(w.w,100,8000),n(w.h,100,8000)
+   local x,y,ww,h=n(w.x,-M.maxX,M.maxX),n(w.y,-10000,10000),n(w.w,100,M.maxX),n(w.h,100,M.maxY)
    if x and y and ww and h then t.x,t.y,t.w,t.h=x,y,ww,h end
    out[d]=t
   end

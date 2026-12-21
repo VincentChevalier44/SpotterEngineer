@@ -137,16 +137,23 @@ local filesLang=cfg.language
 local files,present=Port.voiceFiles(appDir..'/vox',voiceLangs(filesLang))
 bootTime.mark('voix')
 -- Clips de la langue de la radio présents et attendus (accueil, diagnostic).
+local voiceCache={}
 local function voiceCount(lang)
+ -- La géométrie des fenêtres n'invalide ni le catalogue ni l'index audio.
+ if voiceCache.files==files and voiceCache.lang==lang then return voiceCache.present,voiceCache.total end
  local n=0
  Catalog.eachFile(function(rel) if files[rel] then n=n+1 end end,{lang})
- return n,Catalog.fileCount({lang})
+ voiceCache={lang=lang,files=files,present=n,total=Catalog.fileCount({lang})}
+ return n,voiceCache.total
 end
 local chirpPath=appDir..'/'..Catalog.toneFile
 local chirp=nil
 pcall(function() if io.fileExists(chirpPath) then chirp=chirpPath end end)
 -- Juste avant la copie des fichiers d'une mise à jour (src/update.lua) : radio arrêtée, clips préchargés libérés.
-updatePort.beforeCopy=function() Voice.stop(voice); Port.release() end
+local function releaseAudio()
+ Voice.stop(voice)
+ Port.release()
+end
 local sayer=Say.new(voice,files,appDir..'/vox',cfg.language)
 -- Radio en anglais le temps de la copie du pack de sa langue (audit du 14/12/2026, voir packsChanged).
 local packEnglish=false
@@ -179,12 +186,13 @@ voice.onEvent=function(kind,item,again)
  if kind=='radio' then
   jlog(string.format('radio %s p%d %s : %s (%s)',tostring(item.role),tonumber(item.prio) or 0,tostring(item.key or item.kind or ''),tostring(item.text or ''),item.spoken and 'dite' or 'écrite'))
  elseif kind=='cut' then jlog(string.format('radio coupée : %s%s',tostring(item.key),again and ', reprise ensuite' or ', abandonnée'))
+ elseif kind=='incomplete' then jlog('radio incomplète (clip qui ne démarre pas), texte gardé : '..tostring(item.key))
  elseif kind=='expired' then jlog('radio périmée sans être dite : '..tostring(item.key))
  elseif kind=='evicted' then jlog('radio chassée de la file pleine : '..tostring(item.key))
  elseif kind=='repeat' then jlog('radio non redite (déjà entendue) : '..tostring(item.key)) end
 end
-local app={cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,emergency=emergency,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),whkLogo=Port.appFile('whk_logo.png'),openURL=Port.openURL,
- oldFolder=Port.oldFolderInstalled(),has={setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest()),ailinestudio=Markers.installed(Port.aiLineStudioManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount({'EN'}),packs=packs,packPort=packPort,now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}
+local app={active=false,cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,emergency=emergency,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),whkLogo=Port.appFile('whk_logo.png'),openURL=Port.openURL,
+ oldFolder=Port.oldFolderInstalled(),has={raceVoices=Port.hasRaceVoices(appDir),setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest()),ailinestudio=Markers.installed(Port.aiLineStudioManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount({'EN'}),packs=packs,packPort=packPort,now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}
 -- Horloge de la radio (app.radioNow, ctx.real, Voice.step) : le temps réel sans les pauses du jeu. En pause, les délais
 -- de la radio (validité, délai par clé, rythme, redite) ne s'écoulent pas ; la phrase en cours finit, et l'essai de la
 -- voix (priorité 1) part quand même.
@@ -201,38 +209,55 @@ W.setFonts(app.fontDir)
 do local hook=rawget(_G,'SPE_TEST'); if type(hook)=='table' then hook.app=app end end
 
 -- Réglages appliqués à la radio (volumes, rôles, langue, signal radio).
-local warmLang=nil
+local warmLang,raceLang=nil,nil
+updatePort.beforeCopy=function() releaseAudio(); warmLang=nil end
+-- Préparer la liste dès le chargement, puis ouvrir les événements par tranches.
+local function requestWarm()
+ if cfg.enabled and warmLang~=sayer.lang and not packEnglish then
+  Port.warmRadio(appDir,sayer.lang,files,sayer.race,chirp)
+  warmLang=sayer.lang
+ end
+end
 -- Annonces en attente écartées par un réglage : rôle coupé (les siennes), langue changée (toutes : clips et textes de
 -- l'autre langue) ; la phrase en cours finit.
 local function ofSilentRole(q) return q.role=='spotter' and not cfg.spotterOn or q.role=='engineer' and not cfg.engineerOn end
 local function anyCall() return true end
+local function interruptRadio()
+ Spotter.interrupt(spotter); Spotter.interrupt(app.spectator.s)
+ Emergency.interrupt(emergency)
+end
 local function apply()
  Config.effective(cfg,run)
  voice.volume=cfg.enabled and cfg.volume or 0
- if voice.spotterOn and not cfg.spotterOn or voice.engineerOn and not cfg.engineerOn then Voice.purge(voice,ofSilentRole) end
+ if voice.spotterOn~=cfg.spotterOn or voice.engineerOn~=cfg.engineerOn then
+  Voice.purge(voice,ofSilentRole,true); interruptRadio()
+  if not cfg.engineerOn then Engineer.suspend(engineer) end
+ end
  voice.spotterOn=cfg.spotterOn; voice.engineerOn=cfg.engineerOn
  voice.spotterVolume=cfg.spotterVolume; voice.engineerVolume=cfg.engineerVolume
- voice.muted=not cfg.enabled or app.radioMuted==true
- local lang=packEnglish and 'EN' or cfg.language
+ local muted=not cfg.enabled or app.radioMuted==true
+ if voice.muted~=muted then
+  if muted then Voice.stop(voice) end
+  interruptRadio()
+ end
+ voice.muted=muted
+ local job=packs.job
+ if job and job.code==cfg.language and (job.phase=='placing' or job.phase=='removing') then packEnglish=true end
+ local lang=not packEnglish and Catalog.has(cfg.language) and cfg.language or 'EN'
  if lang~='EN' and lang~=filesLang then filesLang=lang; files=Port.voiceFiles(appDir..'/vox',voiceLangs(lang)); sayer.files=files end
- if sayer.lang~=lang and not packEnglish then Voice.purge(voice,anyCall) end
+ if sayer.lang~=lang and not packEnglish then Voice.purge(voice,anyCall); interruptRadio() end
  Say.setLanguage(sayer,lang)
+ local profile=cfg.enabled and cfg.raceVoice~=false and sayer.lang or false
+ if profile~=raceLang then
+  if raceLang~=nil then Voice.purge(voice,anyCall); interruptRadio(); Port.release() end
+  raceLang=profile; warmLang=nil
+  sayer.race=profile and Port.raceFiles(appDir,profile,files) or nil
+ elseif warmLang and (not cfg.enabled or warmLang~=sayer.lang) then
+  Port.release(); warmLang=nil
+ end
  present,app.voiceTotal=voiceCount(sayer.lang); app.voicePresent=present
  sayer.chirp=cfg.chirp and chirp or nil
- -- Clips de sécurité de la langue préchargés (radio instantanée, src/port.lua) : au lancement et au changement de
- -- langue seulement (jamais à chaque réglage déplacé).
- if warmLang~=sayer.lang then
-  warmLang=sayer.lang
-  local hot={}
-  -- Clips communs aux deux rôles : aussi leur version de la voix du spotter (F/, src/say.lua), celle qu'il dit.
-  for _,id in ipairs(Catalog.hot) do
-   local c=Catalog.clips[id]; local rel=sayer.lang..'/'..c[sayer.lang]
-   if files[rel] then hot[#hot+1]=appDir..'/vox/'..rel end
-   if Catalog.isShared[id] then local f=sayer.lang..'/'..Catalog.femaleDir..c[sayer.lang]; if files[f] then hot[#hot+1]=appDir..'/vox/'..f end end
-  end
-  if chirp then hot[#hot+1]=chirp end
-  Port.warm(hot)
- end
+ requestWarm()
  -- Formulations variées (1.3.0, src/say.lua : variantes selon le ton).
  sayer.vary=cfg.variety~=false
  voice.infoGap=cfg.infoGap; voice.repeatGap=cfg.repeatGap
@@ -247,6 +272,7 @@ jlog(string.format('réglages : langue %s, app %s, volume %d %%, voiture pendant
 if app.oldFolder then jlog('ATTENTION : ancien dossier apps/lua/SpotterEnginer encore installé, à supprimer') end
 if Port.importedOld then jlog('réglages repris de SpotterEnginer (ancien nom)'); dirtyAt=Port.clock() end
 if Port.settingsFailed then jlog('ERREUR : réglages enregistrés illisibles : valeurs par défaut, aucune écriture avant un changement') end
+if packs.recoveryError then jlog('ERREUR : reprise du pack incomplète, copie suspendue ('..packs.recoveryError..')') end
 jlog(string.format('voix : %d clips ; AdvancedIA %s ; pont %s',present or 0,installed and (release~='' and release or 'installé') or 'absent',
  hello and 'ouvert' or 'indisponible ('..tostring(bridgeWhy)..')'))
 app.screen=Port.screen
@@ -270,7 +296,7 @@ local function updateLog()
 end
 local saveNow
 onRelease=function()
- updateLog(); Voice.stop(voice); Port.duckCar(F.player,1)
+ updateLog(); releaseAudio(); Port.duckCar(-1,1)
  if saveNow then pcall(saveNow) end
 end
 -- Annonces entendues gardées au rechargement à chaud de l'app (src/voice.lua, heardText) : l'ingénieur ne redit pas
@@ -297,7 +323,7 @@ function app.updateAct(action)
  local now=Port.clock()
  if action=='install' then Update.install(updater,updatePort,app.updateStopped)
  elseif action=='cancel' then Update.cancel(updater)
- elseif action=='check' then Update.check(updater,updatePort,now)
+ elseif action=='check' then if Update.check(updater,updatePort,now) then updater.checkedWall=Port.wallClock() end
  elseif action=='rollback' then Update.rollback(updater,updatePort,app.updateStopped)
  elseif action=='notes' then updatePort.open(updater.release and updater.release.page or Update.page) end
  updateLog()
@@ -320,17 +346,22 @@ local function updateTick()
  if not updatePort.ready then return end
  local now=Port.clock()
  app.updateStopped=stoppedNow()
- if packCopying() then return end
+ if packCopying() then updater.stillSince=nil; return end
  Update.tick(updater,updatePort,app.updateStopped,now)
  if not updateAsked and cfg.updateCheck and now-updateStart>=UPDATE_DELAY and updater.phase=='idle' then
   if not updateDue then
    local wall=Port.wallClock(); local last=tonumber(Port.recall(UPDATE_KEY))
    updateDue=last and wall>=last and wall-last<UPDATE_AGAIN and now+UPDATE_AGAIN-(wall-last) or now
   end
-  if now>=updateDue then updateAsked=true; Port.store(UPDATE_KEY,Port.wallClock()); Update.check(updater,updatePort,now) end
+  if now>=updateDue and Update.check(updater,updatePort,now) then
+   updateAsked=true; updater.checkedWall=Port.wallClock(); Port.store(UPDATE_KEY,updater.checkedWall)
+  end
  end
  -- Démarrage confirmé (images et dessins de la fenêtre ou des overlays) : surveillance levée, restes effacés.
- if not booted and bootFrames>=BOOT_FRAMES and bootDraws>=BOOT_DRAWS then booted=true; tidying=true; pcall(updatePort.bootOk) end
+ if not booted and bootFrames>=BOOT_FRAMES and bootDraws>=BOOT_DRAWS and not UPDATE_COPYING[updater.phase] then
+  local ok,done=pcall(updatePort.bootOk,updater.installed)
+  if ok and done~=false then booted=true; tidying=true end
+ end
  -- Restes effacés par tranches (Beta 2.3.0) : Update.tidy rend nil tant qu'il en reste.
  if tidying then local ok,n=pcall(Update.tidy,updater,updatePort); if not ok or n~=nil then tidying=false end end
  -- État pour l'accueil d'AdvancedIA (contrat v1) : écrit à chaque changement.
@@ -341,7 +372,7 @@ end
 -- Packs de langue (Beta 2.3.0) : liste publiée demandée avec la vérification de lancement (même réglage), téléchargement
 -- de partout, copie ou retrait à l'arrêt ; pack copié relu tout de suite (textes, annonces, clips), sans redémarrage.
 local packsAsked=false
-local packEvents={}
+local lastFailedPack
 -- Audit du 14/12/2026 : copie ou retrait du pack de la langue que parle la radio (mise à jour de son pack) : la radio
 -- parle anglais le temps de la copie (packEnglish) ; ses clips sont relâchés une fois, au début, au lieu d'arrêter la
 -- radio à chaque tranche (jusqu'à plusieurs secondes sans spotter). Pack d'une langue qui ne parle pas encore
@@ -355,20 +386,20 @@ end
 local function packsChanged()
  packVoiceBack()
  filesLang=cfg.language; files=Port.voiceFiles(appDir..'/vox',voiceLangs(filesLang)); sayer.files=files
- warmLang=nil
+ warmLang=nil; raceLang=nil
  Port.release()
  apply()
 end
 packPort.beforeCopy=function()
  local job=packs.job
  if job and job.code==sayer.lang and sayer.lang~='EN' then
-  Voice.stop(voice); Port.release()
+  Voice.stop(voice); interruptRadio(); Port.release()
   packEnglish=true; Say.setLanguage(sayer,'EN')
  end
 end
 -- Copie ou retrait par tranches (Beta 2.3.1) : filet de sécurité, clips de la langue de la radio relâchés avant chaque
 -- tranche (la radio parle anglais pendant la copie : jamais le cas en temps normal).
-packPort.beforeSlice=function(code) if code==sayer.lang then Voice.stop(voice); Port.release() end end
+packPort.beforeSlice=function(code) if code==sayer.lang then Voice.stop(voice); interruptRadio(); Port.release() end end
 -- Port lu dans app.packPort à chaque appel (remplacé par un faux port dans les tests d'intégration).
 local function packTick()
  local now=Port.clock()
@@ -392,11 +423,15 @@ local function packTick()
  end
  local job=packs.job
  -- Copie finie sans « installed » ni « removed » (échec, annulation) : la radio reprend sa langue.
- if packEnglish and not packCopying() then packVoiceBack(); apply() end
- if job and job.phase=='failed' and not packEvents[job] then
-  packEvents[job]=true
+ if job and job.phase=='failed' and job~=lastFailedPack then
+  lastFailedPack=job
+  if packs.recoveryError then
+   Lang.uninstall(job.code); Catalog.uninstall(job.code)
+   packsChanged()
+  end
   jlog(string.format('langue %s : échec du pack (%s%s)',job.code,tostring(job.error),job.detail and ', '..tostring(job.detail) or ''))
  end
+ if packEnglish and not packCopying() then packsChanged() end
  if not packsAsked and port.ready and cfg.updateCheck and now-updateStart>=UPDATE_DELAY then
   packsAsked=true; Packs.check(packs,port,now)
  end
@@ -434,8 +469,7 @@ end
 -- (relecture du 16/11/2026 : basculé app coupée, il était perdu à la remise en marche).
 function app.toggleMute()
  app.radioMuted=not app.radioMuted
- voice.muted=not cfg.enabled or app.radioMuted
- if voice.muted then Voice.stop(voice) end
+ apply()
 end
 -- Tous les réglages à leur valeur par défaut, la langue gardée.
 -- Bureau illisible : les réglages d'overlays (propres au bureau) ne sont pas touchés, comme app.set (relecture du
@@ -507,8 +541,8 @@ function app.desktopCounts()
  return counts
 end
 -- Copier les overlays de ce bureau vers les autres ; vider ce bureau.
-function app.copyDesktopToAll() if app.desktopAvailable==false then return end; rememberDesktop(); for d=1,Config.desktopCount do if d~=activeDesktop then local t={}; for k,v in pairs(desktops[activeDesktop]) do t[k]=v end; desktops[d]=t end end; dirtyAt=Port.clock() end
-function app.clearDesktop() if app.desktopAvailable==false then return end; local t=Config.emptyDesktop(); for _,k in ipairs(Config.desktopKeys) do cfg[k]=t[k] end; rememberDesktop(); dirtyAt=Port.clock() end
+function app.copyDesktopToAll() if not activeDesktop or app.desktopAvailable==false then return end; userChanged=true; rememberDesktop(); for d=1,Config.desktopCount do if d~=activeDesktop then local t={}; for k,v in pairs(desktops[activeDesktop]) do t[k]=v end; desktops[d]=t end end; dirtyAt=Port.clock() end
+function app.clearDesktop() if app.desktopAvailable==false then return end; userChanged=true; local t=Config.emptyDesktop(); for _,k in ipairs(Config.desktopKeys) do cfg[k]=t[k] end; rememberDesktop(); dirtyAt=Port.clock() end
 function app.set(key,value)
  if DESK_KEY[key] and app.desktopAvailable==false then return end
  local v=Config.valid(key,value)
@@ -518,8 +552,15 @@ function app.set(key,value)
 end
 -- Essai de la voix : un clip livré de chaque rôle.
 function app.test(role)
- local parts=role=='spotter' and {'green'} or {'pitOpen'}
- Say.say(sayer,role,'test:'..role,1,parts,app.radioNow,{ttl=5})
+ if role~='spotter' and role~='engineer' then return end
+ local bank=sayer.race and sayer.race.lang==sayer.lang and sayer.race[role]
+ local parts=role=='spotter' and {bank and bank.go and 'go' or 'green'} or {bank and bank.boxThisLap and 'boxThisLap' or 'pitOpen'}
+ -- Un essai ne peut ni couper une alerte, ni être répété après une alerte.
+ local key='test:'..role
+ if Say.say(sayer,role,key,3,parts,app.radioNow,{ttl=5,kind='test',once=true,fresh=true}) then
+  local item=Voice.find(voice,key)
+  if item then item.text=Lang.t.home.test..' · '..item.text end
+ end
 end
 -- Erreur d'un module : comptée, écrite une fois par message dans le journal de CSP, jamais d'arrêt de l'app.
 -- Renvoie ok, puis les deux premiers résultats de fn quand il réussit (aucune table neuve).
@@ -543,7 +584,7 @@ local function duckStep(dt)
  -- Radio qui parle ou message en attente : tenu baissé jusqu'à 0,6 s après le dernier (aucune remontée entre deux
  -- messages rapprochés, « à gauche… toujours là… dégagé »).
  if Voice.busy(voice) or Voice.urgentWaiting(voice) then duck.busyAt=now end
- if cfg.enabled and cfg.duck and now-duck.busyAt<0.6 then want=cfg.duckLevel end
+ if cfg.enabled and not voice.muted and cfg.duck and now-duck.busyAt<0.6 then want=cfg.duckLevel end
  local step=math.max(0,math.min(0.1,dt or 0))*(want<duck.level and 8 or 2.5)
  if duck.level<want then duck.level=math.min(want,duck.level+step) else duck.level=math.max(want,duck.level-step) end
  if math.abs(duck.level-duck.applied)>0.01 or duck.level==1 and duck.applied~=1 or F.player~=duck.car then
@@ -552,7 +593,12 @@ local function duckStep(dt)
 end
 -- Déchargement de l'app (rechargement à chaud, fin de la partie) : son de la voiture rendu, réglages changés depuis
 -- moins d'une seconde enregistrés, journal écrit.
-Port.onRelease(function() Port.duckCar(F.player,1); if dirtyAt and saveNow then pcall(saveNow) end; Port.journalFlush() end)
+Port.onRelease(function()
+ releaseAudio()
+ Port.duckCar(-1,1)
+ if dirtyAt and saveNow then pcall(saveNow) end
+ Port.journalFlush()
+end)
 -- Raccourcis (Ctrl+Alt, comme SuperHUD, sans ses touches H et G) : J overlays, K édition en jeu, M radio coupée.
 local previousKeys={}
 local hotkeyActions={
@@ -589,7 +635,7 @@ Port.suiteListen(Markers.EVENT,function(data)
  local ack=Markers.onMessage(markers,data,Port.clock(),app.version)
  if ack then Port.suiteSend(Markers.EVENT,ack) end
 end)
-local ctx={side=side,setuplab=setuplab,tyrerule=tyrerule,markers=markers,recall=Port.recall,markersFile=Port.markersFile,trackKey=Port.trackKey(),F=F,link=link,say=sayer,voice=voice,cfg=run,timing=timing,now=0,real=0,clock=Port.clock,sectorName=Port.sectorName,
+local ctx={engineer=engineer,side=side,setuplab=setuplab,tyrerule=tyrerule,markers=markers,recall=Port.recall,markersFile=Port.markersFile,trackKey=Port.trackKey(),F=F,link=link,say=sayer,voice=voice,cfg=run,timing=timing,now=0,real=0,clock=Port.clock,sectorName=Port.sectorName,
  trackLateral=Port.trackLateral,strategist=function() return engineer.strategist end,journal=jlog,emergency=emergency,keep=Port.keep,resumed=false}
 -- Journal : état de l'app, tour du joueur, point d'état périodique.
 local lastActive,lapLogged,stateAt=nil,nil,-1e9
@@ -629,7 +675,8 @@ end
 -- Renvoie le radar sonore de SuperHUD actif.
 local function superhudStep(real)
  SuperHUD.step(app.superhud,Port.recall,real)
- local shRadar=SuperHUD.radar(app.superhud,real)
+ local screen=Port.screen()
+ local shRadar=SuperHUD.radar(app.superhud,real,app.desktopAvailable and app.desktop or 0,screen and screen.x,screen and screen.y)
  local alive=SuperHUD.get(app.superhud,real)~=nil
  if alive~=shLogged.alive or shRadar~=shLogged.radar then
   shLogged.alive=alive; shLogged.radar=shRadar
@@ -657,40 +704,25 @@ local function setupLabStep(real)
  local seen=setuplab.seen or nil
  if seen~=slLogged then slLogged=seen; jlog(string.format('SetupLab : %s (%s)',tostring(seen),SetupLab.get(setuplab) and 'acceptée' or 'ignorée')) end
 end
-local function step(dt)
- local real=Port.clock()
- if not Port.read(F,dt or 0) then return end
- protected(syncDesktop)
- -- Voiture suivie par la caméra (overlays seulement, src/focus.lua) ; réglage propre au bureau.
- protected(Focus.step,app.focus,F,cfg.followCamera)
- -- Liaison en erreur : comptée comme absente pour cette image (rien ne lit des champs à moitié écrits) ; le reste de
- -- l'image tourne (radio arrêtée après LINK_GRACE s, comme une liaison perdue).
- local okLink,linkChanged=protected(Link.step,link,hello,data,real,planData)
- if not okLink then
-  linkChanged=link.state~='waiting' or link.reason~='error'
-  link.state='waiting'; link.reason='error'; link.d=nil; link.cars=nil
- end
- if linkChanged then
-  jlog(string.format('liaison : %s%s%s',link.state,link.reason~='' and ' ('..link.reason..')' or '',link.remoteRelease~='' and ' · AdvancedIA '..link.remoteRelease or ''))
- end
- -- Places d'AC sans la voiture de sécurité d'AdvancedIA, avant toute lecture (radio, overlays, bilan).
- protected(Position.withoutSafetyCar,F,link)
- -- AdvancedIA absent, arrêté ou rechargé, ou app coupée : la référence de la direction de course est oubliée (pas
- -- de comparaison avec l'état d'une autre instance au retour). Gardée en pause (suspendu).
- -- Liaison perdue plus de LINK_GRACE s (1.3.1 : un à-coup du jeu de plus de 2,5 s rendait la liaison « perdue » une
- -- image, coupait la radio et faisait réannoncer la neutralisation en cours) : référence oubliée, radio arrêtée.
- local linkDown=link.state~='connected' and link.state~='suspended'
- if linkDown then linkLostAt=linkLostAt or real else linkLostAt=nil end
- local linkGone=linkDown and real-linkLostAt>LINK_GRACE
- if linkGone or not cfg.enabled then spotter.prev=nil; if app.spectator.s then app.spectator.s.prev=nil end end
- app.now=F.clock; app.real=real
- local radio=app.radioNow
+local function sessionStep(real,radio)
  -- Nouvelle session, redémarrage de la session (tours du joueur revenus en arrière, départ redevenu non donné ou temps
  -- de séance qui recule) ou autre voiture pilotée : chronométrage, spotter, ingénieur et radio repartent de zéro.
  -- Rediffusion : rien n'y est comparé (les tours et le temps y sont ceux de l'enregistrement).
  local meNow=F.cars[F.player]
+ -- Pendant le délai de confirmation, ne jamais comparer les tours de deux voitures.
+ local switched=false
+ if F.session~=session then
+  lastLaps=nil; lastStarted=nil; lastTime=nil; playerSince=nil
+ elseif not F.replay and not F.paused and meNow and meNow.valid then
+  if lastPlayer==nil or lastPlayer<0 then lastPlayer=F.player end
+  if F.player~=lastPlayer then
+   if not playerSince or playerSince.index~=F.player then playerSince={index=F.player,at=real} end
+   if real-playerSince.at<2 then return false end
+   switched=true; lastLaps=nil
+  else playerSince=nil end
+ elseif not F.paused then playerSince=nil end
  local restarted=false
- if not F.replay then
+ if not F.replay and not F.paused then
   -- Tours qui reculent dans les LAPS_HOLD s d'une remise à zéro : ceux de la séance d'avant qui retombent (1.3.7 :
   -- deux remises à zéro à 2 s d'écart à chaque nouvelle séance), pas un redémarrage.
   restarted=meNow and meNow.valid and lastLaps and meNow.laps<lastLaps and real-resetAt>LAPS_HOLD or false
@@ -705,9 +737,6 @@ local function step(dt)
   -- 16/11/2026 : chaque nouvelle séance était journalisée « redémarrage »).
   if F.session~=session then restarted=false end
  end
- if lastPlayer==nil then lastPlayer=F.player end
- if F.player~=lastPlayer then playerSince=playerSince or real else playerSince=nil end
- local switched=playerSince and real-playerSince>2
  if F.session~=session or restarted or switched then
   -- Première remise à zéro après un rechargement à chaud dans la même séance : ce qui a été gardé est relu.
   ctx.resumed=Port.keep.resume(F.session,session==nil)
@@ -718,7 +747,8 @@ local function step(dt)
   app.has.ailinestudio=Markers.installed(Port.aiLineStudioManifest())
   ctx.trackKey=Port.trackKey(); Markers.reset(markers)
   app.focus=Focus.new(); app.spectator=Spectator.new(); app.start=Position.startNew()
-  Side.reset(side); TyreRule.reset(tyrerule,not ctx.resumed); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
+  activeAt=nil; lastSpectating=false; slLogged=nil
+  Side.reset(side); SetupLab.reset(setuplab,F.session); TyreRule.reset(tyrerule,not ctx.resumed); trLogged=nil; Timing.reset(timing); Spotter.reset(spotter); Engineer.reset(engineer,ctx.keep); Emergency.reset(emergency); Voice.reset(voice); Port.forgetNames(); carPlayer=nil; carCompound=nil
   if ctx.resumed then Voice.heardLoad(voice,Port.keep.load('heard'),radio) end
   -- Avis d'AdvancedIA du moment pris tout de suite comme référence (pont lisible) : un vrai avis publié à la première
   -- image active qui suit n'est jamais avalé ; sinon à la première image où le pont l'est.
@@ -731,14 +761,66 @@ local function step(dt)
  app.start=app.start or Position.startNew()
  protected(Position.startStep,app.start,F,link.d,F.clock)
  -- Données de la voiture du joueur (courbes d'usure du composé monté, réservoir, temps d'arrêt).
+ if F.replay or F.paused or not meNow or not meNow.valid then return true end
  if F.player~=carPlayer or F.me.compound~=carCompound then
   local ok,carInfo=pcall(Port.carData,math.max(0,F.player),F.me.compound)
   if ok and carInfo then engineer.strategist.car=carInfo; carPlayer=F.player; carCompound=F.me.compound
   elseif not ok then
+   engineer.strategist.car=nil
    errors.count=errors.count+1; errors.last=tostring(carInfo):sub(1,120); carPlayer=F.player; carCompound=F.me.compound
    -- Écrit une fois au journal (relecture du 15/11/2026 : la stratégie restait « linéaire » sans trace).
    jlog('ERREUR : données de la voiture illisibles ('..errors.last..')')
   end
+ end
+ return true
+end
+-- Retirer les annonces faites à AdvancedIA dès que l'on perd la voiture du joueur.
+local function publish(on)
+ local pitplan=Strategist.pitplan(engineer.strategist,ctx,on)
+ if pitplan~=pitplanText then pitplanText=pitplan; Port.store(Strategist.pitplanKey,pitplan); Port.store(Strategist.pitplanKeyOld,pitplan) end
+ -- Duel de stratégie (undercut, overcut, menace) pour l'affichage d'AdvancedIA (1.3.4, contrat v1), mêmes règles.
+ local duelNow=Strategist.strategy(engineer.strategist,ctx,on)
+ if duelNow~=duelText then duelText=duelNow; Port.store(Strategist.strategyKey,duelNow); Port.store(Strategist.strategyKeyOld,duelNow) end
+end
+-- Réglages enregistrés et raccourcis, à part : une erreur dans l'image ne les arrête pas.
+local function step(dt)
+ local real=Port.clock()
+ local valid=Port.read(F,dt or 0)
+ radioClock()
+ if not valid then return false end
+ -- Voiture suivie par la caméra (overlays seulement, src/focus.lua) ; réglage propre au bureau.
+ protected(Focus.step,app.focus,F,cfg.followCamera)
+ -- Liaison en erreur : comptée comme absente pour cette image (rien ne lit des champs à moitié écrits) ; le reste de
+ -- l'image tourne (radio arrêtée après LINK_GRACE s, comme une liaison perdue).
+ local okLink,linkChanged=protected(Link.step,link,hello,data,real,planData,F.clock)
+ if not okLink then
+  linkChanged=link.state~='waiting' or link.reason~='error'
+  link.state='waiting'; link.reason='error'; link.d=nil; link.cars=nil; link.plan=nil
+ end
+ if linkChanged then
+  jlog(string.format('liaison : %s%s%s',link.state,link.reason~='' and ' ('..link.reason..')' or '',link.remoteRelease~='' and ' · AdvancedIA '..link.remoteRelease or ''))
+ end
+ -- Places d'AC sans la voiture de sécurité d'AdvancedIA, avant toute lecture (radio, overlays, bilan).
+ protected(Position.withoutSafetyCar,F,link)
+ -- AdvancedIA absent, arrêté ou rechargé, ou app coupée : la référence de la direction de course est oubliée (pas
+ -- de comparaison avec l'état d'une autre instance au retour). Gardée en pause (suspendu).
+ -- Liaison perdue plus de LINK_GRACE s (1.3.1 : un à-coup du jeu de plus de 2,5 s rendait la liaison « perdue » une
+ -- image, coupait la radio et faisait réannoncer la neutralisation en cours) : référence oubliée, radio arrêtée.
+ local linkDown=link.state~='connected' and link.state~='suspended'
+ if linkDown then linkLostAt=linkLostAt or real else linkLostAt=nil end
+ local linkGone=linkDown and (link.state=='closed' or link.state=='version' or link.reason=='error' or real-linkLostAt>LINK_GRACE)
+ if linkGone or not cfg.enabled then
+  if spotter.prev then Spotter.resync(spotter,true) end
+  local s=app.spectator.s
+  if s and s.prev then Spotter.resync(s,true) end
+ end
+ app.now=F.clock; app.real=real
+ local radio=app.radioNow
+ local meNow=F.cars[F.player]
+ if not sessionStep(real,radio) then
+  app.active=false; interruptRadio(); Voice.purge(voice,notTest,true)
+  publish(false)
+  return true
  end
  -- SuperHUD en erreur : radar sonore inactif (le spotter dit le côte à côte).
  local shRadar=false
@@ -747,7 +829,11 @@ local function step(dt)
   shRadar=okSh and radar==true
  end
  ctx.superhudRadar=shRadar
+ local paused=F.paused and cfg.enabled and not F.replay and not F.online and
+  (Link.connected(link) or link.reason=='paused' or link.state=='waiting')
  local active=cfg.enabled and Link.connected(link) and not F.paused and not F.replay and not F.online
+  and (meNow and meNow.valid or F.focus>=0 and F.focus~=F.player and cfg.spectatorRadio) or false
+ app.active=active
  local finishing=not active and cfg.enabled and F.isRace and link.state=='suspended' and link.reason=='finished'
   and not F.paused and not F.replay and not F.online
  if active~=lastActive then
@@ -798,36 +884,50 @@ local function step(dt)
    lastSpectating=spectating
    jlog(spectating and string.format('radio de la voiture regardée : %s',F.cars[target] and F.cars[target].name or '?') or 'radio du joueur')
   end
-  if not spectating then
+  if spectating then
+   protected(Engineer.suspend,engineer); protected(Emergency.interrupt,emergency)
+  elseif meNow and meNow.valid then
+   if cfg.engineerOn then protected(Engineer.prepare,engineer,ctx) end
    protected(Spotter.step,spotter,ctx)
    protected(Emergency.step,emergency,ctx,dt or 0)
    if cfg.engineerOn then protected(Engineer.step,engineer,ctx,dt or 0) end
+  else
+   active=false; app.active=false
   end
- elseif finishing then
+ end
+ if not active and not paused then
+  protected(Timing.interrupt,timing)
+  if not finishing then protected(Engineer.suspend,engineer) end
+ end
+ if finishing then
   -- Arrivée : AdvancedIA suspend le pont dès la ligne (garde « finished ») mais publie encore son résultat ; l'arrivée
   -- et le bilan sont dits à la ligne, sans attendre la reconnexion (au retour au stand). Rien d'autre.
   ctx.now=F.clock; ctx.real=radio
+  if app.spectator.index>=0 then
+   protected(Spectator.step,app.spectator,ctx,-1,spotter); lastSpectating=false
+  end
   protected(Spotter.finish,spotter,ctx)
   if cfg.engineerOn then protected(Engineer.debrief,engineer,ctx) end
- elseif not cfg.enabled then
-  if Voice.busy(voice) or #voice.queue>0 then Voice.stop(voice) end
- elseif linkGone then
-  -- Liaison perdue : radio arrêtée ; l'essai de la voix (fenêtre de réglages) reste dit.
-  if Voice.busy(voice) or #voice.queue>0 then Voice.purge(voice,notTest,true) end
- elseif not linkDown and not (link.state=='suspended' and link.reason=='finished') then
-  -- Liaison suspendue (pause, rediffusion, AdvancedIA coupé ou en arrêt d'urgence, en ligne) : la phrase en cours
-  -- finit, plus rien d'autre n'est dit (file vidée, sauf l'essai de la voix). À l'arrivée, le bilan en attente reste.
-  if #voice.queue>0 then Voice.purge(voice,notTest) end
+ elseif not active then
+  -- Une brève absence de battement laisse finir la phrase. Une fermeture explicite,
+  -- une rediffusion ou un passage en ligne annule aussi la consigne en cours.
+  local grace=linkDown and not linkGone and not F.replay and not F.online
+  if not cfg.enabled then
+   if Voice.busy(voice) or #voice.queue>0 then Voice.stop(voice) end
+   interruptRadio()
+  elseif paused or not grace then
+   Voice.purge(voice,notTest,not paused)
+   if not paused then interruptRadio() end
+  end
  end
- -- Plan d'arrêt pour AdvancedIA (contrat v1) : écrit à chaque changement ; le stamp avance chaque seconde de simulation.
- -- Selon les réglages seulement : en pause, le plan reste celui d'avant (AdvancedIA ne repasse pas à ses rappels).
- local pitplan=Strategist.pitplan(engineer.strategist,ctx,cfg.enabled and cfg.engineerOn and cfg.strategyOn)
- if pitplan~=pitplanText then pitplanText=pitplan; Port.store(Strategist.pitplanKey,pitplan); Port.store(Strategist.pitplanKeyOld,pitplan) end
- -- Duel de stratégie (undercut, overcut, menace) pour l'affichage d'AdvancedIA (1.3.4, contrat v1), mêmes règles.
- local duelNow=Strategist.strategy(engineer.strategist,ctx,cfg.enabled and cfg.engineerOn and cfg.strategyOn)
- if duelNow~=duelText then duelText=duelNow; Port.store(Strategist.strategyKey,duelNow); Port.store(Strategist.strategyKeyOld,duelNow) end
+ local enabled=cfg.enabled and cfg.engineerOn and cfg.strategyOn
+ -- En pause réelle on garde le dernier texte, sans publier un nouveau stamp.
+ if not paused or not enabled or pitplanText==nil then
+  publish(enabled and active and not lastSpectating and meNow~=nil and meNow.valid)
+ end
+ return true
 end
--- Réglages enregistrés et raccourcis, à part : une erreur dans l'image ne les arrête pas.
+
 local function settingsStep()
  if dirtyAt and Port.clock()-dirtyAt>1 then saveNow() end
  if F.valid then hotkeys() end
@@ -837,6 +937,8 @@ end
 local journalAt=0
 local function radioStep()
  Voice.step(voice,app.radioNow)
+ -- Après une copie refusée il faut aussi réarmer le préchargement.
+ if not warmLang and not UPDATE_COPYING[updater.phase] then requestWarm() end
  Port.warmStep()
 end
 local function duckFrame(dt) duckStep(dt or 0) end
@@ -847,20 +949,28 @@ end
 -- Réglages enregistrés (une seconde après le dernier changement, et avant un redémarrage de mise à jour). Bureaux
 -- enregistrés sous des clés texte (« 1 » à « 4 ») : JSON valide même si certains bureaux n'ont jamais été réglés.
 function saveNow()
- dirtyAt=nil
  -- Réglages illisibles au lancement : rien d'écrit tant que le pilote n'a rien changé (Port.settingsFailed).
- if Port.settingsFailed and not userChanged then return end
+ if Port.settingsFailed and not userChanged then dirtyAt=nil; return end
  rememberDesktop()
  local out={}; for k,v in pairs(cfg) do out[k]=v end
  out.desktops={}; for d,t in pairs(desktops) do out.desktops[tostring(d)]=t end
  out.gameWindows={}; for d,t in pairs(gameWins) do out.gameWindows[tostring(d)]=t end
+ -- Conserver la demande si le stockage est momentanément indisponible.
+ dirtyAt=Port.clock()
  local ok,err=Port.saveSettings(out)
  if not ok and not saveFailed then saveFailed=true; jlog('ERREUR : réglages non enregistrés ('..tostring(err)..')') end
- if ok then saveFailed=false end
+ if ok then saveFailed=false; dirtyAt=nil end
 end
 function script.update(dt)
- radioClock()
- if protected(step,dt) then bootFrames=bootFrames+1 end
+ local before=errors.count
+ protected(syncDesktop)
+ local ok,valid=protected(step,dt)
+ if not ok or not valid then
+  F.valid=false; app.active=false
+  protected(Timing.interrupt,timing); protected(Engineer.suspend,engineer)
+  protected(Voice.purge,voice,notTest,true); protected(interruptRadio)
+  protected(publish,false)
+ end
  protected(captureWindow,false)
  protected(settingsStep)
  protected(radioStep)
@@ -868,11 +978,13 @@ function script.update(dt)
  protected(updateTick)
  protected(packTick)
  protected(journalStep)
+ if ok and valid and F.valid and errors.count==before then bootFrames=bootFrames+1
+ else bootFrames=0 end
 end
 -- Fenêtres : une erreur de dessin ne laisse ni police ni découpe ouverte.
 local function window(fn)
  local ok=protected(fn,app)
- if not ok then pcall(W.finish) else bootDraws=bootDraws+1 end
+ if not ok then bootDraws=0; pcall(W.finish) elseif app.desktopAvailable then bootDraws=bootDraws+1 end
 end
 local function drawMain(a) UI.draw(view,a) end
 -- Overlays, puis le bouton et le panneau d'édition en jeu (au-dessus).

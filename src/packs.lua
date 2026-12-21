@@ -71,7 +71,7 @@ end
 -- .wav, et la liste vox/<CODE>/VOICE_CLIPS.md, jamais lue) ou égaux à lang/<CODE>/pack.txt, sûrs sous Windows (Update.safeRel), sans doublon à la casse près ; le
 -- pack.txt présent. nil et la raison sinon.
 function M.contents(entries,code)
- if type(entries)~='table' or #entries==0 or not Pack.validCode(code) then return nil,'paquet vide' end
+ if type(entries)~='table' or #entries==0 or not Pack.validCode(code) or code=='EN' then return nil,'paquet vide' end
  local prefix=Update.prefix
  local vox,txt='vox/'..code..'/','lang/'..code..'/pack.txt'
  local out,seen,hasText={},{},false
@@ -102,8 +102,20 @@ end
 -- ou d'un autre code est ignoré (journal). Renvoie la liste des codes installés.
 function M.loadInstalled(m,port,install,log)
  local codes={}
+ m.recoveryError=nil
+ local blocked
+ if port.recover then
+  local ran,ok,why,code=pcall(port.recover)
+  if not ran or not ok then
+   blocked=code or '*'
+   m.recoveryError=tostring((ran and why or ok) or 'reprise incomplète')
+   if log then log(m.recoveryError) end
+  end
+ end
+ -- Un marqueur illisible impose l'anglais jusqu'à une reprise vérifiée.
+ if blocked=='*' then return codes end
  for _,code in ipairs(port.codes and port.codes() or {}) do
-  if Pack.validCode(code) and code~='EN' then
+  if Pack.validCode(code) and code~='EN' and code~=blocked then
    local pack,why=Pack.parse(port.packText(code))
    if pack and pack.meta.code==code and install(code,pack)~=false then
     m.installed[code]={version=pack.meta.version or '0',name=str(pack.meta.name) or M.names[code] or code,catalog=tonumber(pack.meta.catalog) or 0}
@@ -113,7 +125,7 @@ function M.loadInstalled(m,port,install,log)
  end
  -- Clips d'une langue sans son pack (versions d'avant les packs : vox/FR) : proposés au retrait.
  for _,code in ipairs(port.orphans and port.orphans() or {}) do
-  if Pack.validCode(code) and code~='EN' and not m.installed[code] then m.orphans[code]=true end
+  if Pack.validCode(code) and code~='EN' and code~=blocked and not m.installed[code] then m.orphans[code]=true end
  end
  return codes
 end
@@ -129,7 +141,7 @@ function M.check(m,port,now)
  m.gen=m.gen+1; local gen=m.gen
  m.phase='checking'; m.error=nil; m.checkStart=now
  port.get(M.api,M.headers,function(err,status,body)
-  if m.gen~=gen then return end
+  if m.gen~=gen or m.phase~='checking' then return end
   if err or status~=200 then
    m.phase='failed'; m.error=(status==403 or status==429) and 'rate' or 'net'
    return
@@ -143,7 +155,7 @@ end
 -- Ce que l'app propose pour une langue : 'install' (publiée, absente), 'update' (publiée plus récente que l'installée),
 -- ou nil ; avec la release.
 function M.offer(m,code)
- if code=='EN' or not m.remote then return nil end
+ if m.recoveryError or code=='EN' or not m.remote then return nil end
  local r=m.remote[code]
  if not r then return nil end
  local inst=m.installed[code]
@@ -159,38 +171,40 @@ function M.busy(m) return m.job~=nil and BUSY[m.job.phase]==true end
 local function later(port,fn) if port.defer then port.defer(fn) else fn() end end
 local function fail(m,job,why,detail)
  if m.job~=job then return end
+ if job.discard then pcall(job.discard); job.discard=nil end
  job.phase='failed'; job.error=why; job.detail=detail
+ job.names=nil; job.pack=nil; job.work=nil
 end
 -- Installation (ou mise à jour) du pack publié d'une langue : téléchargement, empreinte, contenu, pack lisible du même
 -- code et de la même version, extraction ; puis copie à l'arrêt (M.tick).
 function M.install(m,port,code,now)
- if M.busy(m) or not m.remote then return false end
+ if m.recoveryError or M.busy(m) or not m.remote or not Pack.validCode(code) or code=='EN' then return false end
  local r=m.remote[code]
  if not r then return false end
  local job={kind='install',code=code,release=r,phase='downloading',started=now}
  m.job=job
  port.get(r.zip.url,{['User-Agent']=M.headers['User-Agent']},function(err,status,data)
-  if m.job~=job then return end
+  if m.job~=job or job.phase~='downloading' then return end
   if err or status~=200 or type(data)~='string' then return fail(m,job,'net') end
   if #data~=r.zip.size or #data>M.sizeMax then return fail(m,job,'format','taille') end
   job.phase='verifying'
   port.get(r.sha.url,{['User-Agent']=M.headers['User-Agent']},function(e2,s2,text)
-   if m.job~=job then return end
+   if m.job~=job or job.phase~='verifying' then return end
    if e2 or s2~=200 then return fail(m,job,'net') end
    local want=Update.digest(text,r.zip.name)
    if not want then return fail(m,job,'format','empreinte illisible') end
    later(port,function()
-    if m.job~=job then return end
+    if m.job~=job or job.phase~='verifying' then return end
     if port.sha256(data)~=want then return fail(m,job,'hash') end
     later(port,function()
-     if m.job~=job then return end
+     if m.job~=job or job.phase~='verifying' then return end
      local names,why=M.contents(port.entries(data),code)
      if not names then return fail(m,job,'format',why) end
      local pack,why2=Pack.parse(port.entry(data,Update.prefix..'lang/'..code..'/pack.txt'))
      if not pack or pack.meta.code~=code or pack.meta.version~=r.version then return fail(m,job,'format',why2 or 'pack d une autre langue ou version') end
-     job.phase='staging'; job.names=names; job.pack=pack
+     job.phase='staging'; job.names=names; job.pack=pack; job.discard=port.discard
      port.stage(data,code,names,function(e3)
-      if m.job~=job then return end
+      if m.job~=job or job.phase~='staging' then return end
       if e3 then return fail(m,job,'write',e3) end
       job.phase='ready'
      end)
@@ -202,19 +216,28 @@ function M.install(m,port,code,now)
 end
 -- Retrait d'une langue installée (ses clips et son pack), à l'arrêt.
 function M.remove(m,code)
- if M.busy(m) or not (m.installed[code] or m.orphans[code]) then return false end
+ if m.recoveryError or M.busy(m) or not Pack.validCode(code) or code=='EN' or not (m.installed[code] or m.orphans[code]) then return false end
  m.job={kind='remove',code=code,phase='removeReady'}
  return true
 end
 function M.cancel(m)
- if m.job and (m.job.phase=='ready' or m.job.phase=='removeReady' or m.job.phase=='downloading' or m.job.phase=='verifying') then m.job=nil; return true end
+ local job=m.job
+ if job and (job.phase=='ready' or job.phase=='staging' or job.phase=='removeReady' or job.phase=='downloading' or job.phase=='verifying') then
+  m.job=nil
+  if job.discard then pcall(job.discard) end
+  return true
+ end
  return false
 end
 -- Fin de la copie ou du retrait (d'un coup, ou dernière tranche) : 'installed', code, pack ou 'removed', code.
 local function placed(m,job,ok,why,info)
  job.work=nil
- if not ok then fail(m,job,'write',why); return nil end
- job.phase='done'; job.info=info
+ if not ok then
+  fail(m,job,'write',why)
+  if not m.installed[job.code] then m.orphans[job.code]=true end
+  return nil
+ end
+ job.phase='done'; job.info=info; job.discard=nil; job.names=nil
  local meta=job.pack.meta
  m.installed[job.code]={version=meta.version,name=str(meta.name) or M.names[job.code] or job.code,catalog=tonumber(meta.catalog) or 0}
  m.orphans[job.code]=nil
@@ -229,20 +252,27 @@ local function removed(m,job,ok,why,info)
 end
 -- Une tranche de copie ou de retrait (Beta 2.3.1) : port.beforeSlice(code) d'abord (clips de la langue en usage
 -- relâchés), puis w.step ; la suite continue même si la voiture repart (tranches de M.slice s, pas de saccade).
-local function slice(port,job,stopped)
+local function slice(m,port,job,stopped)
  if port.beforeSlice then pcall(port.beforeSlice,job.code) end
- return job.work.step(stopped==true and M.slicePaused or M.slice)
+ local ok,why,info=job.work.step(stopped==true and M.slicePaused or M.slice)
+ if ok==false and port.recoveryError then
+  m.recoveryError=port.recoveryError
+  m.installed[job.code]=nil
+ end
+ return ok,why,info
 end
 -- Une image : étapes de vérification, délais, copie ou retrait à l'arrêt (commencés à l'arrêt, puis par tranches).
 -- Renvoie 'installed', code, pack (pack copié, à relire) ou 'removed', code ; sinon nil.
 function M.tick(m,port,stopped,now)
  if stopped=='still' then m.stillSince=m.stillSince or now else m.stillSince=nil end
- if port.runDeferred then port.runDeferred() end
  if m.phase=='checking' and m.checkStart and now-m.checkStart>M.checkTimeout then m.gen=m.gen+1; m.phase='failed'; m.error='net' end
  local job=m.job
- if not job then return nil end
- if job.started==nil then job.started=now end
- if (job.phase=='downloading' or job.phase=='verifying' or job.phase=='staging') and now-job.started>M.downloadTimeout then fail(m,job,'net','delai') end
+ -- L'expiration précède la reprise différée de la vérification.
+ if job and job.started and (job.phase=='downloading' or job.phase=='verifying' or job.phase=='staging') and now-job.started>M.downloadTimeout then
+  fail(m,job,'net','delai')
+ end
+ if port.runDeferred then port.runDeferred() end
+ if not job or m.job~=job then return nil end
  if job.phase=='ready' and settled(m,stopped,now) then
   job.phase='placing'
   if port.beforeCopy then pcall(port.beforeCopy) end
@@ -255,7 +285,7 @@ function M.tick(m,port,stopped,now)
   if not job.work then fail(m,job,'write','indisponible'); return nil end
  end
  if job.phase=='placing' and job.work then
-  local ok,why,info=slice(port,job,stopped)
+  local ok,why,info=slice(m,port,job,stopped)
   if ok==nil then return nil end
   if ok and port.tidy then pcall(port.tidy) end
   return placed(m,job,ok,why,info)
@@ -268,7 +298,7 @@ function M.tick(m,port,stopped,now)
   if not job.work then fail(m,job,'write','indisponible'); return nil end
  end
  if job.phase=='removing' and job.work then
-  local ok,why,info=slice(port,job,stopped)
+  local ok,why,info=slice(m,port,job,stopped)
   if ok==nil then return nil end
   return removed(m,job,ok,why,info)
  end

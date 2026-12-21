@@ -23,6 +23,26 @@ local function unescape(v)
  return (v:gsub('\\(.)',function(c) if c=='n' then return '\n' elseif c=='\\' then return '\\' end return '\\'..c end))
 end
 function M.escape(v) return (tostring(v):gsub('\\','\\\\'):gsub('\n','\\n')) end
+-- Chaque % d'un format doit être consommé, y compris les %% et le dernier caractère.
+-- Les libellés statiques contenant un pourcentage brut (« 170 % ») ne sont pas des formats.
+local function formatMarks(text)
+ local marks,at={},1
+ while true do
+  local i=text:find('%',at,true)
+  if not i then return table.concat(marks,' ') end
+  local mark=text:match('^%%[-0-9.]*[sdf%%]',i)
+  if not mark then return nil end
+  marks[#marks+1]=mark
+  at=i+#mark
+ end
+end
+function M.sameFormat(text,base,static)
+ if type(text)~='string' or type(base)~='string' then return false end
+ if not base:find('%',1,true) and not text:find('%',1,true) then return true end
+ local expected=formatMarks(base)
+ if static and expected==nil then return not text:find('%%[-0-9.]*[a-zA-Z%%]') end
+ return expected~=nil and formatMarks(text)==expected
+end
 -- Lecture : {meta={…},rule={…},ui={…},note={…},clip={…},file={…},num={…}} (ui à plat : chemin -> texte), ou nil et la
 -- raison (ligne en cause).
 function M.parse(text)

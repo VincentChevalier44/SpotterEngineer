@@ -21,12 +21,15 @@
 -- - signal d'ouverture de la radio (item.chirp, réglage « Signal radio ») : brève tonalité au début de chaque
 --   transmission, jamais entre les clips d'une phrase ; une annonce reprise après une coupure est une nouvelle
 --   transmission (signal de nouveau) ; un signal qui ne démarre pas ne fait pas perdre la phrase. item.clips n'est
---   jamais modifié ;
+--   jamais modifié ; un mot ou un nombre qui ne démarre pas (21/12/2026) : premier clip, la phrase est écrite
+--   seulement ; en cours de phrase, elle s'arrête là, écrite et marquée incomplète (item.incomplete), jamais comptée
+--   comme entendue ;
 -- - instantané (1.3.1) : une annonce de sécurité (priorité 1 et 2) n'attend jamais le petit blanc entre deux annonces
 --   (gap) ; la priorité 1 part sans signal radio, et une transmission qui suit la précédente de moins de chainGap s non
 --   plus (« à gauche… toujours là… dégagé » d'une traite) ; le clip suivant d'une phrase est préparé pendant le clip en
 --   cours (port.prepare / port.start, s'ils existent) et part dès la fin de celui-ci ; une annonce d'un instant (once)
---   de priorité 1 (côte à côte) coupe une autre annonce de priorité 1 qui n'en est pas une (drapeau rouge redit ensuite) ;
+--   de priorité 1 (côte à côte) peut couper une autre annonce de priorité 1. Le départ et la reprise d'un rouge
+--   interrompu sont protégés. Un obstacle ou un côte à côte passe devant le delta ;
 -- - entendu (1.3.1) : une annonce compte comme entendue (v.done, redite jugée par v.heard) seulement dite jusqu'au bout,
 --   ou coupée après heardAfter s de voix ; une annonce écrite seulement (clip absent) ne compte pas comme information
 --   pour le rythme.
@@ -34,11 +37,16 @@ local M={}
 -- Délai de validité par défaut d'une annonce dans la file (s).
 M.TTL=6
 local MAX_QUEUE=12
+-- Ces clés n'ont ce rang qu'en priorité 1 : « start » désigne aussi les feux
+-- (priorité 2) et « restart » le vert complet (priorité 2).
+local SIGNAL={red=1,start=2,restart=2}
+local SIDE={['side:left']=true,['side:right']=true,['side:three']=true}
+local function danger(q) return q.key=='hazard' or SIDE[q.key] end
 function M.new(port)
  return {port=port,queue={},current=nil,handle=nil,clipAt=0,parts=nil,part=0,last={},log={},logMax=40,serial=0,
   volume=1,spotterOn=true,engineerOn=true,spotterVolume=1,engineerVolume=1,gap=0.15,nextAt=0,muted=false,
   infoGap=12,quiet=2,repeatGap=180,infoAt=-1e9,endAt=-1e9,clock=0,started={},heard={},done={},chainGap=1.0,heardAfter=0.5,
-  nextH=nil,voiceAt=nil}
+  nextH=nil,voiceAt=nil,logStartSerial=0}
 end
 -- Journal de la radio (messages écrits, dits ou non) : le plus récent en dernier.
 local function note(v,item,now,spoken)
@@ -61,25 +69,43 @@ function M.refused(v,role,key,cooldown,now)
  local last=v.last[key]
  return last~=nil and now-last<(cooldown or 0) and now>=last
 end
+-- L'appelant peut conserver l'objet de l'annonce pour suivre CETTE occurrence.
+-- Une autre occurrence de même clé ne vaut pas confirmation de la précédente.
+-- q.valid, si fourni, vérifie la situation au moment de la diffusion, reprise comprise.
+function M.find(v,key)
+ for i=1,#v.queue do if v.queue[i].key==key then return v.queue[i] end end
+ if v.current and v.current.key==key then return v.current end
+end
+local function dropped(v,q)
+ q.dropped=true
+ if not q.replay and not q.delivered and v.last[q.key]==q.at then v.last[q.key]=nil end
+end
+local function remove(v,i)
+ local q=table.remove(v.queue,i)
+ dropped(v,q)
+ return q
+end
 function M.say(v,item,now)
  if v.muted then return false end
  if item.role=='spotter' and not v.spotterOn or item.role=='engineer' and not v.engineerOn then return false end
  local key=item.key or item.text
  item.key=key; item.at=now; item.prio=item.prio or 3
  -- Même clé déjà en attente : remplacée (valeur plus fraîche, même pendant le délai de la clé), à sa place dans la file.
- for i=1,#v.queue do if v.queue[i].key==key then v.queue[i]=item; v.last[key]=now; return true end end
+ for i=1,#v.queue do if v.queue[i].key==key then dropped(v,v.queue[i]); v.queue[i]=item; v.last[key]=now; return true end end
  local last=v.last[key]
  if last and now-last<(item.cooldown or 0) and now>=last then return false end
  if #v.queue>=MAX_QUEUE then
   -- File pleine : la moins urgente (la première de la file à égalité) cède sa place, si elle n'est pas plus urgente que
   -- la nouvelle (à égalité aussi).
   local worst,at=0,nil
-  for i=1,#v.queue do local q=v.queue[i]; if q.prio>worst then worst=q.prio; at=i end end
+  for i=1,#v.queue do
+   local q=v.queue[i]
+   if q.prio>worst and not (q.prio==1 and SIGNAL[q.key]) then worst=q.prio; at=i end
+  end
   if not at or worst<item.prio then return false end
-  local q=table.remove(v.queue,at)
   -- Chassée sans avoir été dite : le délai de sa clé ne compte pas, comme une annonce périmée (une reprise, déjà en
   -- partie dite, garde le sien).
-  if not q.replay and v.last[q.key]==q.at then v.last[q.key]=nil end
+  local q=remove(v,at)
   if v.onEvent then pcall(v.onEvent,'evicted',q) end
  end
  -- Délai de la clé compté seulement pour une annonce entrée en file (jamais pour un refus).
@@ -90,11 +116,14 @@ end
 -- Oublie la date de la dernière annonce d'une clé (un état qui revient doit pouvoir être redit).
 function M.rearm(v,key) v.last[key]=nil end
 -- Retire de la file les annonces d'un préfixe de clé (ex. « side: » quand la voie se libère).
-function M.drop(v,prefix)
- for i=#v.queue,1,-1 do if v.queue[i].key:sub(1,#prefix)==prefix then table.remove(v.queue,i) end end
+function M.drop(v,prefix,cut)
+ for i=#v.queue,1,-1 do if v.queue[i].key:sub(1,#prefix)==prefix then remove(v,i) end end
+ if cut and v.current and v.current.key:sub(1,#prefix)==prefix then M.cancel(v,{[v.current.key]=true}) end
 end
 -- Annonce entendue : dite jusqu'au bout, ou coupée après heardAfter s de voix.
 local function markDone(v,item,now)
+ item.delivered=true
+ if item.kind=='test' then return end
  v.done[item.key]=now
  if item.sense or item.text then
   v.heard[item.sense or item.text]=now
@@ -134,16 +163,23 @@ local function life(v,q)
  end
  return ttl
 end
-local function stopCurrent(v)
+local function stopCurrent(v,cancel)
+ if cancel and v.current then
+  if v.voiceAt and v.clock-v.voiceAt>=v.heardAfter then v.current.delivered=true end
+  dropped(v,v.current)
+ end
  if v.handle then pcall(v.port.stop,v.handle) end
  if v.nextH then pcall(v.port.stop,v.nextH) end
  if v.current then v.endAt=v.clock end
  v.handle=nil; v.nextH=nil; v.current=nil; v.parts=nil; v.part=0; v.voiceAt=nil
 end
-M.stop=function(v) stopCurrent(v); v.queue={} end
+function M.stop(v)
+ stopCurrent(v,true)
+ for i=#v.queue,1,-1 do remove(v,i) end
+end
 -- Changement de séance : file vidée et mémoire de la radio oubliée (délais par clé, textes entendus, débuts), le
 -- journal et les réglages gardés.
-function M.reset(v) M.stop(v); v.last={}; v.heard={}; v.started={}; v.done={}; v.infoAt=-1e9; v.endAt=-1e9; v.nextAt=0 end
+function M.reset(v) M.stop(v); v.logStartSerial=v.serial or 0; v.last={}; v.heard={}; v.started={}; v.done={}; v.infoAt=-1e9; v.endAt=-1e9; v.nextAt=0 end
 -- Une information (priorité 4 ou 5) attend son tour : infoGap s après la précédente, quiet s de silence. Une
 -- information du spotter (DRS, appel de phares… : vraies pendant quelques secondes seulement) n'attend que le silence
 -- (1.3.1 : elle périmait toujours derrière infoGap) ; une reprise après une coupure (priorité 3 au plus) n'attend pas.
@@ -159,26 +195,74 @@ end
 -- Audit du 14/12/2026 : en priorité 2, le spotter (jaune, voiture qui arrive, dégagé, contact) passe avant l'ingénieur
 -- (box, dégâts) et le coupe : une sécurité n'attend jamais la fin d'un « box » (redit ensuite).
 local function spotterFirst(q,other) return q.prio==2 and other.prio==2 and q.role=='spotter' and other.role=='engineer' end
+-- À rang égal, une direction à suivre avant le passage de la voiture ne peut
+-- pas attendre un delta de plusieurs secondes. Le rouge et le départ passent
+-- en tête, même si d'autres appels ont patienté plus longtemps.
+local function rankOne(q)
+ if SIGNAL[q.key] then return SIGNAL[q.key] end
+ if not q.replay then
+  if SIDE[q.key] then return 3 end
+  if q.key=='hazard' then return 4 end
+ end
+ return 5
+end
+local function cutsOne(q,cur,v)
+ if q.replay then return false end
+ if SIGNAL[cur.key] then
+  -- Un nouveau côte à côte peut interrompre le rouge une fois. La reprise
+  -- ira jusqu'au bout, même si un autre côté arrive entre-temps.
+  if cur.key=='red' then
+   -- Une alerte que le rouge vient lui-même de couper peut être réarmée à
+   -- l'image suivante. Elle ne doit pas recouper le rouge en retour.
+   return not cur.replay and not cur.cutSide and q.once and SIDE[q.key]
+    and v.voiceAt and q.at>v.voiceAt and v.clock-v.voiceAt<v.heardAfter
+  end
+  return q.key=='red'
+ end
+ if SIGNAL[q.key] then return true end
+ if cur.key=='delta' and danger(q) then return true end
+ if q.key=='delta' and danger(cur) then return false end
+ return q.once and not cur.once
+end
 local function before(q,best)
  if q.prio~=best.prio then return q.prio<best.prio end
+ if q.prio==1 then
+  local a,b=rankOne(q),rankOne(best)
+  if a~=b then return a<b end
+ end
  if spotterFirst(q,best) then return true elseif spotterFirst(best,q) then return false end
  if (not q.replay)~=(not best.replay) then return not q.replay end
- return q.at<best.at
+ if q.at~=best.at then return q.at<best.at end
+ -- Même image : le danger annoncé par le spotter précède l'ordre de stands,
+ -- puis l'annonce d'un instant précède celle qui peut attendre. Parcours inversé, donc FIFO à égalité.
+ if q.prio==1 and q.role~=best.role then return q.role=='spotter' end
+ if q.prio<=2 and (not q.once)~=(not best.once) then return not not q.once end
+ return true
 end
-local function pick(v,now)
+local function expire(v,i)
+ local q=remove(v,i)
+ if v.onEvent then pcall(v.onEvent,'expired',q) end
+end
+local function obsolete(q)
+ if not q.valid then return false end
+ local ok,valid=pcall(q.valid)
+ return not ok or not valid
+end
+local function pick(v,now,justCut)
  local best=nil
  for i=#v.queue,1,-1 do
   local q=v.queue[i]
   -- Redite jugée sur le sens (q.sense : clips de base et valeurs, src/say.lua) : une même annonce dite avec une autre
   -- formulation (1.3.0) reste une redite.
   local heard=not q.replay and not q.fresh and q.role=='engineer' and q.prio>=3 and v.repeatGap>0 and (q.sense or q.text) and v.heard[q.sense or q.text]
-  local expired=now-q.at>life(v,q)
+  local expired=now-q.at>life(v,q) or obsolete(q)
   if expired or heard and now-heard<v.repeatGap then
-   table.remove(v.queue,i)
-   -- Périmée sans avoir été dite : le délai de sa clé ne compte pas (elle peut être redite dès que vraie).
-   if expired and not q.replay and v.last[q.key]==q.at then v.last[q.key]=nil end
-   if v.onEvent then pcall(v.onEvent,expired and 'expired' or 'repeat',q) end
-  elseif ready(v,q,now) and (not best or before(q,best)) then best=q end
+   if expired then expire(v,i)
+   else
+    table.remove(v.queue,i)
+    if v.onEvent then pcall(v.onEvent,'repeat',q) end
+   end
+  elseif q~=justCut and ready(v,q,now) and (not best or before(q,best)) then best=q end
  end
  if best then for i=1,#v.queue do if v.queue[i]==best then table.remove(v.queue,i); break end end end
  return best
@@ -186,11 +270,14 @@ end
 -- Volume d'un clip : général × rôle, plafonné à 200 % (au-delà, le son sature).
 local function volumeOf(v,item) return math.min(2,v.volume*(item.role=='engineer' and v.engineerVolume or v.spotterVolume)) end
 local startPart
--- Partie suivante de la phrase en cours (true si elle a démarré) ; une partie qui ne démarre pas est sautée.
+-- Partie suivante de la phrase en cours (true si elle a démarré). Seul le signal d'ouverture est facultatif (relecture
+-- du 21/12/2026, REV-07 : « écart devant … en approche » sans le nombre était comptée comme dite) : un mot ou un nombre
+-- qui ne démarre pas arrête la phrase (false, true).
 local function nextPart(v,now)
  while v.parts and v.part<#v.parts do
   v.part=v.part+1
   if startPart(v,now) then return true end
+  if v.parts[v.part]~=v.current.chirp then return false,true end
  end
  return false
 end
@@ -208,14 +295,15 @@ function startPart(v,now)
  local ok,handle=false,nil
  if v.nextH and v.nextH.path==path and v.port.start then
   local h=v.nextH; v.nextH=nil
-  ok=pcall(v.port.start,h); handle=ok and h or nil
-  if not ok then pcall(v.port.stop,h) end
+  local started
+  ok,started=pcall(v.port.start,h); handle=ok and started~=false and h or nil
+  if not handle then pcall(v.port.stop,h) end
  end
  if not handle then ok,handle=pcall(v.port.play,path,volumeOf(v,v.current)) end
  if ok and handle then
   v.handle=handle; v.clipAt=now
   -- Début de la voix (le signal radio n'en est pas) : base de « entendu ».
-  if not v.voiceAt and path~=v.current.chirp then v.voiceAt=now end
+  if not v.voiceAt and path~=v.current.chirp then v.voiceAt=now; v.current.voiced=true end
   prepareNext(v)
   return true
  end
@@ -228,24 +316,29 @@ function M.step(v,now)
  local dt=now-(v.clock or now)
  if dt>0 then v.steady=(v.steady or 0)+math.min(dt,0.25) end
  v.clock=now
+ local justCut
+ if v.current and obsolete(v.current) then stopCurrent(v,true) end
  if v.current then
   -- Coupure par une annonce plus urgente : priorité 1 sur 2 et plus, priorité 2 sur 3 et plus (et spotter sur ingénieur).
   local urgent=false
   local cur=v.current.prio
-  -- Une annonce d'un instant de priorité 1 (côte à côte) coupe aussi une annonce de priorité 1 qui n'en est pas une.
-  local instant=cur==1 and not v.current.once
   local bySpotter=false
-  for i=1,#v.queue do
+  for i=#v.queue,1,-1 do
    local q=v.queue[i]
-   if q.prio<=2 and q.prio<cur or instant and q.prio==1 and q.once then urgent=true
+   -- Périmée pendant la phrase : ni parole ni coupure de la phrase en cours.
+   if now-q.at>life(v,q) or obsolete(q) then expire(v,i)
+   elseif q.prio<=2 and q.prio<cur or cur==1 and q.prio==1 and cutsOne(q,v.current,v) then urgent=true
    elseif spotterFirst(q,v.current) then urgent=true; bySpotter=true end
   end
-  local busy=v.handle and v.port.playing(v.handle)
+  local ok,busy=pcall(v.port.playing,v.handle)
+  if not ok or not v.handle then busy=false end
   -- Garde-fou : un clip ne dure jamais plus de 8 s (poignée qui ne dit jamais avoir fini).
   if busy and now-v.clipAt>8 then busy=false end
-  if urgent then
+  -- Une phrase déjà terminée à cette image n'a pas été interrompue.
+  if urgent and (busy or v.part<#v.parts) then
    -- L'annonce coupée est redite après, si elle compte encore (priorité 3 au plus, dans son délai, avec sa voix).
    local cut=v.current
+   justCut=cut
    if v.voiceAt and now-v.voiceAt>=v.heardAfter then markDone(v,cut,now) end
    stopCurrent(v)
    -- Jamais pour une annonce d'un instant (item.once : côte à côte, feux, delta…), qui serait fausse après coup.
@@ -253,13 +346,23 @@ function M.step(v,now)
    local replaced=false; for i=1,#v.queue do if v.queue[i].key==cut.key then replaced=true end end
    -- Coupée par le spotter en priorité 2 (« box » de l'ingénieur) : redite même si c'était déjà une reprise, dans son délai.
    local again=not replaced and not cut.once and (not cut.replay or bySpotter) and cut.prio<=3 and cut.clips and #cut.clips>0 and now-cut.at<=(cut.ttl or M.TTL)
-   if again then cut.replay=true; v.queue[#v.queue+1]=cut end
+   if again then cut.replay=true; v.queue[#v.queue+1]=cut else dropped(v,cut) end
    if v.onEvent then pcall(v.onEvent,'cut',cut,again) end
   elseif not busy then
    if v.handle then pcall(v.port.stop,v.handle); v.handle=nil end
-   -- Clip suivant de la phrase ; fin de la phrase (ou plus aucun clip qui démarre) : annonce terminée, entendue.
-   if not nextPart(v,now) then
-    if v.voiceAt then markDone(v,v.current,now) end
+   -- Clip suivant de la phrase ; fin de la phrase : annonce terminée, entendue.
+   local more,broken=nextPart(v,now)
+   if broken then
+    -- Mot ou nombre qui ne démarre pas en cours de phrase : phrase arrêtée, jamais comptée comme entendue ; le texte
+    -- reste sur la radio (ligne écrite, marquée incomplète). Le délai de la clé est gardé (pas de redite en rafale).
+    local cut=v.current
+    stopCurrent(v); v.nextAt=now+v.gap
+    cut.dropped=true; cut.incomplete=true
+    if cut.entry then cut.entry.spoken=false; cut.entry.incomplete=true end
+    if v.onEvent then pcall(v.onEvent,'incomplete',cut) end
+   elseif not more then
+    v.current.completed=true
+    if v.voiceAt then markDone(v,v.current,now) else v.current.delivered=true end
     stopCurrent(v); v.nextAt=now+v.gap
    end
   end
@@ -272,8 +375,11 @@ function M.step(v,now)
   for i=1,#v.queue do if v.queue[i].prio<=2 then urgent=true; break end end
   if not urgent then return end
  end
- local item=pick(v,now)
+ -- La reprise du rouge redevient prioritaire dès l'image suivante. Dans cette
+ -- image, il faut d'abord laisser partir le côté qui vient de l'interrompre.
+ local item=pick(v,now,justCut)
  if not item then return end
+ if item.key=='red' and justCut and SIDE[justCut.key] then item.cutSide=true end
  local spoken=item.clips~=nil and #item.clips>0
  if spoken then
   v.current=item; v.part=1; v.voiceAt=nil
@@ -285,15 +391,19 @@ function M.step(v,now)
    local parts={tone}; for k=1,#item.clips do parts[k+1]=item.clips[k] end
    v.parts=parts
   else v.parts=item.clips end
-  -- Signal ou clip qui ne démarre pas : la phrase est dite sans lui.
-  if not startPart(v,now) and not nextPart(v,now) then stopCurrent(v); v.nextAt=now+v.gap; spoken=false end
+  -- Signal qui ne démarre pas : la phrase est dite sans lui ; premier mot qui ne démarre pas : écrite seulement.
+  local started=startPart(v,now)
+  if not started and tone then started=nextPart(v,now) end
+  if not started then stopCurrent(v); v.nextAt=now+v.gap; spoken=false end
  end
  -- Journal après le départ du son (jamais une écriture avant une annonce de sécurité) ; reprise après une coupure :
- -- déjà au journal (une seule ligne sur la radio de l'overlay).
- if not item.replay then note(v,item,now,spoken) end
+ -- déjà au journal (une seule ligne sur la radio de l'overlay). La ligne est gardée sur l'annonce : une phrase arrêtée
+ -- en route la repasse en écrite.
+ if not item.replay then item.entry=note(v,item,now,spoken) end
  -- Commencée (côte à côte : « dégagé » seulement après l'annonce du côté), même écrite seulement ; information pour le
  -- rythme seulement si elle est dite.
  v.started[item.key]=now
+ if not spoken then item.delivered=true; item.completed=true end
  if spoken then
   if item.prio>=4 then v.infoAt=now end
  elseif item.chirp and not v.current then
@@ -306,8 +416,8 @@ function M.busy(v) return v.current~=nil end
 -- Annonces écartées de la file (drop(q) vrai) ; cut : celle en cours aussi, si elle l'est. Liaison suspendue ou perdue
 -- (tout sauf l'essai de la voix), rôle coupé, langue changée (SpotterEngineer.lua).
 function M.purge(v,drop,cut)
- for i=#v.queue,1,-1 do if drop(v.queue[i]) then table.remove(v.queue,i) end end
- if cut and v.current and drop(v.current) then stopCurrent(v) end
+ for i=#v.queue,1,-1 do if drop(v.queue[i]) then remove(v,i) end end
+ if cut and v.current and drop(v.current) then stopCurrent(v,true) end
 end
 -- Annonce de cette clé en attente dans la file.
 function M.pending(v,key)
@@ -319,7 +429,7 @@ function M.urgentWaiting(v) for i=1,#v.queue do if v.queue[i].prio<=2 then retur
 -- Annonces devenues fausses (un état qui vient de finir : neutralisation, zone jaune…) : retirées de la file, et coupées
 -- si l'une d'elles est en cours (keys : ensemble de clés).
 function M.cancel(v,keys)
- for i=#v.queue,1,-1 do if keys[v.queue[i].key] then table.remove(v.queue,i) end end
- if v.current and keys[v.current.key] then stopCurrent(v) end
+ for i=#v.queue,1,-1 do if keys[v.queue[i].key] then remove(v,i) end end
+ if v.current and keys[v.current.key] then stopCurrent(v,true) end
 end
 return M

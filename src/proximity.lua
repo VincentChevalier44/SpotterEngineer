@@ -10,10 +10,15 @@ local M={}
 -- devant (au quart arrière, dans l'aspiration), « dégagé » attend releaseNear s au lieu de release. Un « dégagé » plus
 -- tardif, jamais un faux.
 M.defaults={length=4.7,laneMax=4.2,laneMin=1.3,enter=0,leave=0.8,confirm=0.25,release=0.6,stillEvery=3.5,stillMax=2,minKmh=40,
- latHold=0.3,daylight=2.5,releaseNear=1.5}
+  latHold=0.3,daylight=2.5,releaseNear=1.5,height=3}
+-- Une voiture sur un pont peut se projeter à la portière. Les anciennes sources
+-- sans coordonnée verticale gardent le comportement sur le plan horizontal.
+function M.sameLevel(me,c,cfg)
+ return not me.y or not c.y or math.abs(me.y-c.y)<=(cfg and cfg.height or M.defaults.height)
+end
 function M.new()
  return {left=false,right=false,leftCar=-1,rightCar=-1,stillLeft=0,stillRight=0,
-  stillAtL=0,stillAtR=0,list={},count=0,candL=nil,candR=nil,freeL=nil,freeR=nil}
+  stillAtL=0,stillAtR=0,list={},count=0,candL=nil,candR=nil,freeL=nil,freeR=nil,rawLeft=false,rawRight=false,valid=false}
 end
 -- Voitures proches : coordonnées longitudinales (avant +) et latérales (gauche +) dans le repère du joueur.
 -- Renvoie les events à annoncer (table réutilisée) : 'left','right','three','clearLeft','clearRight','clear','stillLeft','stillRight'.
@@ -21,9 +26,14 @@ local events={}
 function M.step(p,me,cars,count,playerIndex,now,cfg)
  cfg=cfg or M.defaults
  for k=#events,1,-1 do events[k]=nil end
- local lx,lz=me.lookX,me.lookZ
+ local lx,lz=me.lookX or 0,me.lookZ or 0
  local norm=math.sqrt(lx*lx+lz*lz)
- if norm<1e-6 then return events end
+ if norm<1e-6 or norm~=norm or not me.x or not me.z then
+  p.valid=false; p.count=0; p.rawLeft=false; p.rawRight=false
+  p.candL=nil; p.candR=nil; p.freeL=nil; p.freeR=nil; p.left=false; p.right=false; p.leftCar=-1; p.rightCar=-1
+  return events
+ end
+ p.valid=true
  lx,lz=lx/norm,lz/norm
  -- Gauche du conducteur : dans AC, +X est la gauche d'une voiture qui regarde vers +Z (notes vérifiées
  -- d'AdvancedIA, docs/API_NOTES.md) ; la base (-look.z, look.x) pointe à droite, sa gauche est donc (look.z, -look.x).
@@ -38,9 +48,9 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
  for i=0,count-1 do
   local c=cars[i]
   -- Voitures dans la voie des stands ignorées (F.cars : pitlane ; tests : pit).
-  if i~=playerIndex and c and c.valid and not c.pitlane and not c.pit then
+  if i~=playerIndex and c and c.valid and c.x and c.z and not c.pitlane and not c.pit then
    local dx,dz=c.x-me.x,c.z-me.z
-   if dx*dx+dz*dz<400 then
+   if dx*dx+dz*dz<400 and M.sameLevel(me,c,cfg) then
     local long=dx*lx+dz*lz
     local lat=dx*sx+dz*sz
     n=n+1
@@ -64,6 +74,9 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
   end
  end
  p.count=n
+ -- L'occupation réelle interdit aussitôt « dégagé », même avant la confirmation
+ -- d'un recouvrement et même si les annonces sont gelées dans une épingle.
+ p.rawLeft=overlapL; p.rawRight=overlapR
  local wasL,wasR=p.left,p.right
  -- Sous minKmh (épingle, départ) : l'état est tenu tel quel, ni nouvelle annonce ni « dégagé », ni « toujours là ».
  local slow=me.kmh<cfg.minKmh
@@ -100,8 +113,8 @@ function M.step(p,me,cars,count,playerIndex,now,cfg)
  elseif goneL then events[#events+1]=p.right and 'clearLeft' or 'clear'
  elseif goneR then events[#events+1]=p.left and 'clearRight' or 'clear' end
  -- « Toujours là » : la voiture reste à côté au-delà de stillEvery s (au plus stillMax rappels).
- if not slow and p.left and not newL and now-p.stillAtL>=cfg.stillEvery and p.stillLeft<cfg.stillMax then p.stillLeft=p.stillLeft+1; p.stillAtL=now; events[#events+1]='stillLeft' end
- if not slow and p.right and not newR and now-p.stillAtR>=cfg.stillEvery and p.stillRight<cfg.stillMax then p.stillRight=p.stillRight+1; p.stillAtR=now; events[#events+1]='stillRight' end
+ if not slow and overlapL and p.left and not newL and now-p.stillAtL>=cfg.stillEvery and p.stillLeft<cfg.stillMax then p.stillLeft=p.stillLeft+1; p.stillAtL=now; events[#events+1]='stillLeft' end
+ if not slow and overlapR and p.right and not newR and now-p.stillAtR>=cfg.stillEvery and p.stillRight<cfg.stillMax then p.stillRight=p.stillRight+1; p.stillAtR=now; events[#events+1]='stillRight' end
  return events
 end
 return M

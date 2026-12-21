@@ -27,17 +27,22 @@ M.NOTICES={pitCompound=true,pitPlanSame=true,pitNotCounted=true,pitValidated=tru
 function M.parse(text)
  if type(text)~='string' or #text>M.MAX then return nil end
  local raw={}
- for k,v in text:gmatch('([%w]+)=([^;]*)') do raw[k]=v end
+ for k,v in (';'..text):gmatch(';([%w]+)=([^;]*)') do raw[k]=v end
  if raw.v~='1' or (raw.rule~='0' and raw.rule~='1') then return nil end
+ local stamp=tonumber(raw.stamp)
+ if not stamp or not (stamp>=0 and stamp<math.huge) then return nil end
  local used={}
  if raw.used and raw.used~='-' then for name in raw.used:gmatch('[^,]+') do used[name]=true end end
- return {rule=raw.rule=='1',used=used,stamp=tonumber(raw.stamp)}
+ return {rule=raw.rule=='1',used=used,stamp=stamp}
 end
 function M.new() return {readAt=-1e9,seen=nil,value=nil,changedAt=nil,notice=false,used={},message=nil,prime=false} end
 -- Nouvelle séance : tout est oublié (la clé du départ ne compte qu'après un changement). fresh : vraie nouvelle séance
 -- ou redémarrage (pas la reprise d'un rechargement à chaud dans la même séance, ctx.resumed) : le prochain avis lu
 -- d'AdvancedIA (celui de la séance d'avant, jamais effacé) devient la référence sans être évalué.
-function M.reset(s,fresh) s.seen=nil; s.value=nil; s.changedAt=nil; s.notice=false; s.used={}; s.message=nil; s.prime=fresh==true end
+function M.reset(s,fresh)
+ s.seen=nil; s.value=nil; s.changedAt=nil; s.notice=false; s.used={}; s.message=nil; s.prime=fresh==true
+ s.readAt=-1e9; s.ruleNow=false; s.usedNow=s.used; s.source='app'
+end
 function M.feed(s,text,now)
  if type(text)~='string' then text=nil end
  local first=s.seen==nil

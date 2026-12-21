@@ -8,6 +8,7 @@
 local U=require('src/util')
 local Say=require('src/say')
 local Link=require('src/link')
+local Voice=require('src/voice')
 local M={}
 -- CONTACT : délai de la mesure de l'impact (s), perte de vitesse d'un contact annoncé (km/h), d'un gros choc contre un
 -- mur, hausse des dégâts qui suffit à l'annoncer, délai du bilan (s) ; bilan : seuils de dégâts (km/h cumulés) et de
@@ -47,6 +48,22 @@ function M.new()
   rejoinSaid=false,offFor=0,moved=false,yawFor=0}
 end
 function M.reset(em) U.refill(em,M.new()) end
+-- Impossible de mesurer une perte de vitesse ou de confirmer une voie libre
+-- au travers d'une coupure. Conserver les crevaisons, les délais de répétition
+-- et la référence des dégâts d'un choc dont le bilan n'a pas encore été donné.
+function M.interrupt(em)
+ if not em or em.interrupted then return end
+ em.interrupted=true
+ local c=em.contact
+ if c then em.pendingDamage={dmg0=c.dmg0,susp0=c.susp0} end
+ em.contact=nil; em.aT=nil; em.bT=nil; em.prevAt=nil
+ em.spinWas=false; em.wrongWas=false; em.yawFor=0
+ -- L'immobilisation bloque aussi les installations à l'arrêt. Une coupure de
+ -- liaison n'est pas une preuve de reprise, seuls les prochains relevés la lèvent.
+ em.stopFor=0; em.doneFor=0; em.waiting=false; em.freeFor=0; em.waits=0; em.guideFor=0
+ em.off=false; em.offFor=0; em.onFor=0; em.rejoinSaid=false
+ em.checkAt=-1e9; em.traffic=false
+end
 local sum=U.sum
 local spotter=Say.as('spotter')
 local engineer=Say.as('engineer')
@@ -77,12 +94,44 @@ function M.verdict(rise,susp,announced)
  return nil
 end
 local NONE={}
+local PUNCTURE={puncture=true}
+local GUIDE={stranded=true}
+local REJOIN={rejoin=true}
+local EMERGENCY={stranded=true,rejoin=true,contact=true,puncture=true}
+local function report(em,ctx,ref,rise,susp,announced)
+ local id,prio=M.verdict(rise,susp,announced)
+ -- « Pas de dégâts » : toujours après un gros choc, au plus toutes les noneAgain s après un contact avec une voiture.
+ if id=='damageNone' and ref.car>=0 then
+  if ctx.now-em.noneAt<M.CONTACT.noneAgain and ctx.now>=em.noneAt then return end
+  em.noneAt=ctx.now
+ end
+ if id and ctx.cfg.damage and engineer(ctx,'damage',prio,{id},{ttl=8,tone=Say.toneOf(id)}) then
+  em.reportUntil=ctx.real+10
+  em.report={call=Voice.find(ctx.voice,'damage'),dmg0=ref.dmg0,susp0=ref.susp0}
+  if ctx.journal then ctx.journal(string.format('bilan des dégâts : %s (carrosserie +%.0f, suspension +%.2f)',id,rise,susp)) end
+ end
+end
 local function contacts(em,ctx,me)
- local F=ctx.F; local cfg=ctx.cfg; local C=M.CONTACT
+ local F=ctx.F; local C=M.CONTACT
  local dmg=sum(F.me.damage,1,5); local susp=sum(F.me.susp or NONE,1,4)
  local hit=F.me.hit or -1
+ if em.interrupted then
+  em.interrupted=false; em.hit=hit
+  local r=em.report
+  local ref=em.pendingDamage or r and r.call.dropped and not r.call.delivered and r
+  em.pendingDamage=nil; em.report=nil
+  if ref and not me.pitlane and dmg>=ref.dmg0 then
+   -- Jamais « pas de dégâts » déduit d'un intervalle sans télémétrie.
+   report(em,ctx,ref,dmg-ref.dmg0,susp-ref.susp0,false)
+  end
+ end
  -- Vitesse relevée toutes les CONTACT.sample s hors contact : (bT, bK) a entre une et deux périodes d'âge.
- if not em.contact and (not em.aT or ctx.now-em.aT>=C.sample or ctx.now<em.aT) then em.bT=em.aT; em.bK=em.aK; em.aT=ctx.now; em.aK=me.kmh end
+ if not em.aT or ctx.now-em.aT>=C.sample or ctx.now<em.aT then em.bT=em.aT; em.bK=em.aK; em.aT=ctx.now; em.aK=me.kmh end
+ -- Un vibreur ou un frottement sans conséquence ne doit pas masquer un vrai choc
+ -- pendant les 3,5 s d'attente du bilan. Le choc annoncé, lui, garde son bilan.
+ local old=em.contact
+ if old and not old.announced and hit~=em.hit and hit>=0 and (old.measured or old.car<0 and hit>0)
+  and (em.dmgBase or dmg)-old.dmg0<C.light and (em.suspBase or susp)-old.susp0<C.suspension then em.contact=nil end
  if not em.contact and not me.pitlane and (hit>=0 and em.hit<0 or hit>0 and hit~=em.hit) then
   -- Vitesse de référence : celle de l'image d'avant le contact (t0) ; décélération d'avant le contact (km/h par s,
   -- freinage), prolongée de t0 jusqu'à la mesure : perte attendue sans aucun choc.
@@ -92,9 +141,9 @@ local function contacts(em,ctx,me)
   em.contact={at=ctx.now,t0=t0,rate=rate,kmh0=kmh0,dmg0=em.dmgBase or dmg,susp0=em.suspBase or susp,car=hit>0 and hit-1 or -1,
    measured=false,announced=false,expected=0,brake=0}
  end
- em.hit=hit
+ em.hit=hit; em.kmhPrev=me.kmh; em.prevAt=ctx.now; em.dmgBase=dmg; em.suspBase=susp
  local c=em.contact
- if not c then em.kmhPrev=me.kmh; em.prevAt=ctx.now; em.dmgBase=dmg; em.suspBase=susp; return end
+ if not c then return end
  if ctx.now<c.at or ctx.now-c.at>C.keep+C.report then em.contact=nil; return end
  local rise=dmg-c.dmg0
  if not c.measured then c.brake=math.max(c.brake,tonumber(F.me.brake) or 0) end
@@ -121,25 +170,24 @@ local function contacts(em,ctx,me)
   em.contact=nil; em.dmgBase=dmg; em.suspBase=susp
   -- Retour aux stands avant le bilan (dégâts réparés : hausse négative) : aucun bilan (revue 1.3.2 : « pas de dégâts »
   -- dit dans les stands après un gros choc).
-  local id,prio=nil,nil
-  if not me.pitlane and rise>=0 then id,prio=M.verdict(rise,susp-c.susp0,c.announced) end
-  -- « Pas de dégâts » : toujours après un gros choc, au plus toutes les noneAgain s après un contact avec une voiture.
-  if id=='damageNone' and c.car>=0 then if ctx.now-em.noneAt<C.noneAgain and ctx.now>=em.noneAt then id=nil else em.noneAt=ctx.now end end
-  if id and cfg.damage then
-   em.reportUntil=ctx.real+10
-   engineer(ctx,'damage',prio,{id},{ttl=8,tone=Say.toneOf(id)})
-   if ctx.journal then ctx.journal(string.format('bilan des dégâts : %s (carrosserie +%.0f, suspension +%.2f)',id,rise,susp-c.susp0)) end
-  end
+  if not me.pitlane and rise>=0 then report(em,ctx,c,rise,susp-c.susp0,c.announced) end
  end
 end
 local function puncture(em,ctx)
+ if ctx.F.me.wheelsValid==false then return end
  local t=ctx.F.me.tyres
+ local any,new=false,false
  for k=1,4 do
-  local b=t[k] and t[k].blown==true
-  if b and not em.blown[k] then
-   em.blown[k]=true
-   engineer(ctx,'puncture',1,{'puncture'},{ttl=8,tone='urgent',cooldown=60})
-  elseif not b then em.blown[k]=false end
+  local b=t[k]~=nil and t[k].blown==true
+  if b then any=true; if not em.blown[k] then new=true end end
+  em.blown[k]=b
+ end
+ -- Un seul appel pour plusieurs roues crevées ensemble. Une nouvelle crevaison
+ -- après réparation est une urgence distincte, même au tour de sortie.
+ if not any then
+  if em.puncture then Voice.cancel(ctx.voice,PUNCTURE); em.puncture=nil end
+ elseif new or not em.puncture or em.puncture.dropped and not em.puncture.completed then
+  if engineer(ctx,'puncture',1,{'puncture'},{ttl=8,tone='urgent'}) then em.puncture=Voice.find(ctx.voice,'puncture') end
  end
 end
 -- Tête-à-queue, arrêt sur la piste, contresens : épisode guidé jusqu'à la reprise.
@@ -158,7 +206,12 @@ local function stranded(em,ctx,me,dt)
  -- dans le bon sens (sortie d'un mur) n'est pas à contresens (1.3.3) : jugé seulement s'il ne recule pas le long de sa voiture.
  local wrong=running and lc and lc.wrong and (tonumber(F.me.vz) or 0)>M.REVERSE or false
  em.stopFor=running and me.kmh<M.STOP.kmh and em.stopFor+dt or 0
- if ctx.now-em.checkAt>=M.TRAFFIC.every or ctx.now<em.checkAt then em.checkAt=ctx.now; em.traffic=M.arriving(ctx,M.TRAFFIC.eta) end
+ local instruction=Voice.find(ctx.voice,'stranded')
+ local go=instruction and (instruction.sense=='goNow' or instruction.sense=='spunClear')
+ if go or spin and not em.spinWas or ctx.now-em.checkAt>=M.TRAFFIC.every or ctx.now<em.checkAt then
+  em.checkAt=ctx.now; em.traffic=M.arriving(ctx,M.TRAFFIC.eta)
+ end
+ if instruction and (not running or go and (em.traffic or wrong) or instruction.sense=='youWrongWay' and not wrong) then Voice.cancel(ctx.voice,GUIDE) end
  if not em.stranded and running and (spin and not em.spinWas or wrong and not em.wrongWas or em.stopFor>=M.STOP.hold) then
   em.stranded=true; em.doneFor=0; em.freeFor=0; em.waiting=em.traffic; em.waits=em.traffic and 1 or 0; em.guideFor=0
   if wrong then spotter(ctx,'stranded',1,{'youWrongWay'},{ttl=4,tone='urgent'})
@@ -171,7 +224,13 @@ local function stranded(em,ctx,me,dt)
   else
    em.doneFor=(me.kmh>M.STOP.done and not wrong) and em.doneFor+dt or 0
    em.guideFor=em.guideFor+dt
-   if em.doneFor>=M.STOP.doneFor then em.stranded=false
+   if em.doneFor>=M.STOP.doneFor then em.stranded=false; Voice.cancel(ctx.voice,GUIDE)
+   elseif wrong then
+    em.freeFor=0
+    if not em.wrongWas then
+     Voice.cancel(ctx.voice,GUIDE)
+     spotter(ctx,'stranded',1,{'youWrongWay'},{ttl=4,tone='urgent'})
+    end
    elseif em.traffic then
     em.freeFor=0
     -- Guidage borné : au-delà, l'épisode continue en silence (un « attends » en cours garde son « vas-y »).
@@ -182,7 +241,10 @@ local function stranded(em,ctx,me,dt)
     end
    elseif em.waiting then
     em.freeFor=em.freeFor+dt
-    if em.freeFor>=M.TRAFFIC.clear then em.waiting=false; spotter(ctx,'stranded',2,{'goNow'},{ttl=3}) end
+    if em.freeFor>=M.TRAFFIC.clear then
+     em.waiting=false; Voice.cancel(ctx.voice,GUIDE)
+     spotter(ctx,'stranded',2,{'goNow'},{ttl=3,once=true})
+    end
    end
   end
  end
@@ -197,6 +259,7 @@ local function stranded(em,ctx,me,dt)
    em.rejoinSaid=true; spotter(ctx,'rejoin',1,{'rejoinCareful'},{ttl=3,tone='urgent'})
   end
  elseif em.off then
+  if em.rejoinSaid then Voice.cancel(ctx.voice,REJOIN) end
   em.onFor=em.onFor+dt
   if em.onFor>3 then em.off=false; em.rejoinSaid=false end
  end
@@ -204,12 +267,17 @@ end
 -- Chaque image (app active) ; dt : pas de l'image (s). Réglage « Urgences » coupé : mesures tenues à jour, rien de dit.
 function M.step(em,ctx,dt)
  local F=ctx.F; local me=F.cars[F.player]
- if not me or not me.valid then return end
- if not ctx.cfg.emergencies then
+ if not me or not me.valid or F.isRace and me.finished or not ctx.cfg.emergencies then
+  if not em.idle then
+   Voice.cancel(ctx.voice,EMERGENCY)
+   M.reset(em); em.idle=true
+  end
+  if not me or not me.valid then return end
   em.hit=F.me.hit or -1; em.contact=nil; em.kmhPrev=me.kmh; em.dmgBase=sum(F.me.damage,1,5); em.suspBase=sum(F.me.susp or NONE,1,4)
   em.stranded=false; em.stopFor=0
   return
  end
+ em.idle=false
  contacts(em,ctx,me)
  puncture(em,ctx)
  stranded(em,ctx,me,dt or 0)

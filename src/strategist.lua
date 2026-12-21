@@ -17,7 +17,7 @@ M.RIVAL_LANE=1
 local NONE={}
 function M.new()
  return {data=SD.new(),car=nil,plan=nil,model=nil,duel=nil,rejoin=nil,solvedLap=-1,solvedAt=-1e9,neutral=false,
-  announcedWindow=nil,boxSaid={},lastPit={},rivalPit={},rivalLaneAt={},rivalSaid={},costMs=0,status='learning',neutralBox=false,targetPrev=nil,ready=false,pitDueSeen=false,boxLap=false,stopDone=false,
+  announcedWindow=nil,boxSaid={},lastPit={},rivalPit={},rivalLaneAt={},rivalSaid={},costMs=0,status='learning',neutralBox=false,targetPrev=nil,ready=false,boxLap=false,stopDone=false,
   stayOutSaid=false,hadStop=false,noMoreSaid=false,exitAt=-1e9,windowAt=-1e9}
 end
 -- Retard sur le leader en tours, en continu (tours + fraction) : stable quand le leader passe la ligne avant le joueur
@@ -88,14 +88,24 @@ end
 -- fermeture avec 0,3 tour de marge. frac : part du tour en cours déjà faite (temps et CSP : l'avancement est lu
 -- maintenant, pas au début du tour).
 local BOX=0.1
-local function rules(d,done,total,pace,F,behind,frac,made,before)
- if not d or d.pitState=='off' or d.pitWaived or d.mandatoryStops<=0 then return 0,0,total end
+local function rules(d,done,total,pace,F,behind,frac,made,before,pc)
+ if not d or d.pitState=='off' or d.pitWaived or (d.mandatoryStops or 0)<=0 then return 0,0,total end
  local owed=0
  if d.pitState=='pending' then owed=before~=false and d.mandatoryStops or 0
- elseif d.pitState=='open' and d.pitDue>0 then owed=made and math.max(d.pitDue,d.mandatoryStops-made) or d.pitDue end
+ elseif d.pitState=='open' and (d.pitDue or 0)>0 then owed=made and math.max(d.pitDue,d.mandatoryStops-made) or d.pitDue end
+ -- Plan.v1 connaît aussi les arrêts validés avant un rechargement et ceux refusés pour le composé.
+ -- Le pont des règles est plus fréquent, une dispense ou une obligation soldée y prime sur un ancien plan.
+ if pc and owed>0 then
+  local pending=pc.mandatoryOwed
+  if pending==nil and (pc.windowStops or -1)>=0 then pending=math.max(0,d.mandatoryStops-pc.windowStops) end
+  if pending and pending>=0 and pending<=d.mandatoryStops and (pending>0 or (d.pitDue or 0)==0) then owed=pending end
+  local a,b=pc.windowFromLap,pc.windowToLap
+  if a and a>=1 and b and b>=a and b>done and a<=total then return owed,a,b,a,b end
+ end
  local p=math.max(1,pace or 100)
  local from=done+(frac or 0)
- local open,close
+ local open,close,hardClose
+ if not d.pitOpen or not d.pitClose or not d.pitPosition then return owed,done+1,total end
  if d.pitCsp then
   open=from+math.max(0,(d.pitOpen-d.pitPosition)/1000/p); close=from+math.max(0,(d.pitClose-d.pitPosition)/1000/p)
  elseif d.pitPosition>=0 and d.pitPosition<1 then
@@ -109,12 +119,18 @@ local function rules(d,done,total,pace,F,behind,frac,made,before)
    -- un tour trop tôt et l'arrêt n'était pas compté (20 tours, 42 %, joueur à un demi-tour : tour 8 au lieu de 9).
    local laps=F and F.laps>0 and F.laps or total
    open=math.ceil(d.pitOpen*laps-1e-6)-(behind or 0); close=d.pitClose*laps-(behind or 0)
+   hardClose=math.floor(math.floor(d.pitClose*laps+1e-9)-(behind or 0)+1e-9)+1
   end
  else open=d.pitOpen*total; close=d.pitClose*total end
- local first=math.ceil(open+BOX-1e-9)
+ local first,last=math.ceil(open+BOX-1e-9),math.floor(close-0.3)
+ local hardOpen=math.floor(open+1e-9)+1
+ hardClose=hardClose or math.floor(close+1e-9)
  -- Fenêtre déjà ouverte pour AdvancedIA : un arrêt ce tour-ci compte.
- if d.pitState=='open' then first=math.min(first,done+1) end
- return owed,first,math.floor(close-0.3)
+ if d.pitState=='open' then first=math.min(first,done+1); hardOpen=math.min(hardOpen,done+1) end
+ -- Sans Plan.v1, garder la marge de prudence si elle laisse le temps de faire les arrêts dus.
+ -- Sinon reprendre les bornes du producteur, en particulier sur les courses courtes (GT 10 tours : T6 seul).
+ if last-math.max(first,done+1)+1<math.max(1,owed) then first,last=hardOpen,hardClose end
+ return owed,first,last,hardOpen,hardClose
 end
 -- Rythme de référence du joueur : médiane des derniers tours propres, sinon meilleur tour.
 local function pace(t,ctx)
@@ -159,6 +175,22 @@ function M.stopLap(t)
  local plan=t.plan
  return plan and plan.ok and plan.optimal or nil
 end
+function M.saving(t)
+ if not t or t.suspended then return false end
+ return t.saving==true or t.ready and t.plan and t.plan.ok and (t.plan.saveLitres or 0)>1e-6 or false
+end
+-- Un arrêt carburant avant la fenêtre ne remplace jamais le rappel réglementaire du spotter.
+function M.regulatoryLap(t,me,d)
+ if not t or t.suspended or not t.ready or not me or me.pitlane or me.finished then return nil end
+ local plan=t.plan
+ if not plan or not plan.ok or plan.mandatoryLost or t.owed==0 then return nil end
+ if d and (d.pitWaived or d.pitsClosed or d.red or d.pitState=='closed' or d.pitState=='off'
+  or d.pitState=='open' and d.pitDue==0) then return nil end
+ local lap=plan.mandatoryLap or M.stopLap(t)
+ if not lap or lap<=me.laps or t.windowClose and lap>t.windowClose then return nil end
+ if t.windowOpen and lap<t.windowOpen and not (d and d.neutral and plan.earlyLap==lap) then return nil end
+ return lap
+end
 -- Arrêt au tour en cours (« box » engagé ou tour optimal) : ni overcut (« on reste dehors ») ni menace d'undercut dits
 -- ou publiés, l'arrêt de ce tour les contredit (revue du 16/11/2026 : « box ce tour-ci » puis « on reste dehors, on
 -- fait l'overcut » dans le même tour).
@@ -177,12 +209,35 @@ local function gapTo(ctx,i,ahead)
 end
 -- Effet du carburant sur le temps au tour (s par litre) : nul sans consommation (réglage d'AC, voiture sans
 -- carburant), le même pour l'ajustement du temps de base et pour le modèle (sinon le temps cible est faussé).
-local function fuelEffect(F,cfg) if F.fuelRate==0 or F.me.fuel<=0 then return 0 end return cfg.fuelK end
+local function consumes(F,fpl)
+ return F.fuelRate~=0 and (F.me.fuel>0 or (fpl or 0)>0 or (F.me.fuelPerLapAC or 0)>0)
+end
+local function fuelEffect(F,cfg,fpl) if not consumes(F,fpl) then return 0 end return cfg.fuelK end
 M.fuelEffect=fuelEffect
 -- Consommation par tour avant toute mesure (une seule règle pour le modèle, la radio et les overlays) : celle de SetupLab
 -- (Beta 2.0.0, t.setupFpl, posée par l'ingénieur : setup de course, clé acceptée), sinon celle d'AC, sinon nil.
 function M.baseFuel(t,F)
- return t.setupFpl or (F.me.fuelPerLapAC>0 and F.me.fuelPerLapAC) or nil
+ return t.setupFpl or ((F.me.fuelPerLapAC or 0)>0 and F.me.fuelPerLapAC) or nil
+end
+-- stopLap (Plan.v1) désigne le tour d'appel. nextStopLap (pont v2) est un nombre de tours bouclés.
+-- totalStops comprend les arrêts déjà faits, -1 signifie inconnu. Un appel ou un arrêt dû prime sur zéro.
+function M.rivalStop(lc,pc,done)
+ local current=done+1
+ if pc and (pc.stopLap or -1)>=current then return pc.stopLap,false end
+ if lc and lc.called then return current,false end
+ local owed=pc and (pc.mandatoryOwed or 0)>0
+ if pc then
+  if (pc.mandatoryLap or -1)>=current and pc.mandatoryOwed~=0 then return pc.mandatoryLap,false end
+  if not owed and (pc.totalStops or -1)>=0 and pc.totalStops<=(lc and lc.stops or 0) then return -1,true end
+ end
+ if lc and lc.planned then
+  if lc.plannedStops==0 then return -1,not owed and (not pc or pc.totalStops==nil) end
+  if (lc.nextStopLap or -1)>=0 then return math.max(current,lc.nextStopLap+1),false end
+ end
+ return -1,false
+end
+local function eligible(c,lc)
+ return not (c.sc or c.retired or c.finished or lc and (lc.safety or lc.retired or lc.sanctionDq or lc.flagDq))
 end
 local function solve(t,ctx)
  local F=ctx.F; local cfg=ctx.cfg; local me=F.cars[F.player]; local d=ctx.link.d
@@ -192,11 +247,17 @@ local function solve(t,ctx)
  local carIn={tank=F.me.maxFuel>0 and F.me.maxFuel or car.tank,fuel=F.me.fuel,tyreChange=car.tyreChange,fuelRate=car.fuelRate,
   curves=car.curves,km0F=(F.me.tyres[1].vkm+F.me.tyres[2].vkm)*0.5,km0R=(F.me.tyres[3].vkm+F.me.tyres[4].vkm)*0.5,
   fuelPerLap=M.baseFuel(t,F),minPit=d and d.minPitTime or 0}
+ if F.me.wheelsValid==false then carIn.km0F=t.data.lastKmF or 0; carIn.km0R=t.data.lastKmR or 0 end
  -- Perte de voie estimée sans mesure : longueur de voie inconnue -> réglage.
- local m=SD.model(t.data,carIn,cfg,p,fuelEffect(F,cfg))
+ local fpl=t.data.fuelPerLap or carIn.fuelPerLap
+ local m=SD.model(t.data,carIn,cfg,p,fuelEffect(F,cfg,fpl))
+ if cfg.fuel==false then m.fuelFloor=m.fuelMargin end
  -- Sans consommation (réglage d'AC, voiture sans carburant) : le carburant ne limite rien (jamais de plan sur la
  -- consommation par défaut) ; la masse ne change pas non plus (fuelEffect : 0, au modèle comme à l'ajustement).
- if fuelEffect(F,cfg)==0 then m.fuelPerLap=1e-4; m.fuel=m.tank end
+ if not consumes(F,fpl) then
+  m.fuelPerLap=1e-4; m.fuel=m.tank
+  m.fuelMargin=0; m.fuelFloor=0; m.fuelRate=0
+ end
  -- Composés (Beta 2.2.0, réglage compounds) : relais neufs sur chaque composé sec de la voiture (usure de sa courbe,
  -- rythme mesuré en course ou estimé par son adhérence), en course seulement ; sinon le seul composé monté (calcul
  -- d'avant). Piste humide : le monté seul.
@@ -213,12 +274,14 @@ local function solve(t,ctx)
  -- État au début du tour en cours (le plan compte des tours entiers depuis là) : un recalcul en milieu de tour donne
  -- le même tour d'arrêt qu'au passage de la ligne. Carburant et usure sont lus maintenant (ramenés au début du tour) ;
  -- l'âge des pneus compte déjà les tours finis (src/stratdata.lua).
- local frac=me.pitlane and 0 or math.max(0,math.min(0.99,(me.spline or 0)%1))
+ local frac=me.pitlane and 0 or math.max(0,math.min(1,me.spline or 0))
  m.fuel=m.fuel+frac*m.fuelPerLap; m.km0F=math.max(0,m.km0F-frac*(m.kmF or 0)); m.km0R=math.max(0,m.km0R-frac*(m.kmR or 0))
  local done=me.laps
  local total=totalLaps(F,me,p,t.overLap,t.overLeader)
- local owed,open,close=rules(d,done,total,p,F,behindLeader(F,me),(me.spline or 0)%1,t.winStops,Link.owedBeforeWindow(ctx.link,d))
- local race={done=done,total=total,mandatory=owed,windowOpen=open,windowClose=close}
+ local pc=Link.plan(ctx.link,F.player)
+ local owed,open,close,hardOpen,hardClose=rules(d,done,total,p,F,behindLeader(F,me),frac,t.winStops,Link.owedBeforeWindow(ctx.link,d),pc)
+ t.owed,t.windowOpen,t.windowClose=owed,hardOpen or open,hardClose or close
+ local race={done=done,total=total,mandatory=owed,windowOpen=open,windowClose=close,committed=t.boxLap}
  -- Temps de relais maximal du profil d'AdvancedIA (audit du 14/12/2026 : le plan l'ignorait, relais trop long puis
  -- « temps de relais atteint » du spotter) : tours par relais neuf, et tours encore permis au relais en cours comptés
  -- depuis le début du tour.
@@ -235,8 +298,24 @@ local function solve(t,ctx)
  if m.choices then
   local tr=ctx.tyrerule
   race.rule=tr and tr.ruleNow or false
-  race.fixed=M.fixedCompound(t,car)
+  -- AdvancedIA compte aussi un changement de composé avant l'ouverture sous VSC/FCY/SC.
+  -- Cette exception ne vaut que pour la fin du tour en cours, tant que la neutralisation dure.
+  if owed>0 and done+1<t.windowOpen and race.rule and F.started and d.neutral and not d.red and not d.pitsClosed
+   and d.standing~='form' and d.standing~='roll' and cfg.neutralBox and cfg.boxCalls
+   and (frac<M.BOX_NOW_TO or t.boxLap==done+1) and not me.pitlane then race.earlyLap=done+1 end
  end
+ -- Un changement de leader peut décaler la fenêtre d'un tour. Si l'arrêt engagé ne la
+ -- satisfait plus, le réévaluer librement, sinon il force un deuxième arrêt inutile.
+ -- Le garder si le carburant l'exige encore ou si le changement de pneus compte sous VSC.
+ local L=race.committed
+ if L and t.plan and t.plan.mandatoryLap==L and owed>0 and L>done and L~=race.earlyLap then
+  if L<t.windowOpen or L>t.windowClose then race.committed=nil
+  else
+   -- La marge de prudence du repli sans Plan.v1 ne révoque pas un ordre encore valable.
+   race.windowOpen=math.min(open,L); race.windowClose=math.max(close,L)
+  end
+ end
+ if m.choices then race.fixed=race.committed and t.boxTyre or M.fixedCompound(t,car) end
  -- Rivaux pour la ressortie : progression, rythme, arrêt prévu par AdvancedIA.
  local rivals={}
  local mine=Timing.car(ctx.timing,F.player)
@@ -246,8 +325,10 @@ local function solve(t,ctx)
   if i~=F.player and c.valid and not c.retired and tc.progress then
    local lc=Link.car(ctx.link,i)
    local rp=Timing.pace(ctx.timing,i,3) or p or 100
-   if lc and lc.safety then rp=nil end
-   if rp then rivals[#rivals+1]={index=i,progress=tc.progress,pace=rp,stopLap=lc and lc.planned and lc.nextStopLap or -1} end
+   if rp and eligible(c,lc) then
+    local stop=M.rivalStop(lc,Link.plan(ctx.link,i),c.laps)
+    rivals[#rivals+1]={index=i,progress=tc.progress,pace=rp,stopLap=stop}
+   end
   end
  end
  local meInfo={progress=mine.progress or done,pace=p or m.base,fresh=m.base+m.fuelK*m.fuel*0.5}
@@ -266,18 +347,27 @@ local function solve(t,ctx)
  -- fait gagner au moins ADVICE_GAIN s. Composé imposé qui ferait perdre l'arrêt obligatoire (règle F1 : pas de
  -- changement) : le plan libre est suivi, il dit lui-même quel composé monter.
  t.advice=nil
+ local function solveRace(r)
+  local plan=S.solve(m,r,traffic)
+  if plan.mandatoryLost and (open~=t.windowOpen or close~=t.windowClose) then
+   r.windowOpen,r.windowClose=t.windowOpen,t.windowClose
+   plan=S.solve(m,r,traffic)
+  end
+  return plan
+ end
  local plan
  if race.fixed~=nil then
   local free={}; for k,v in pairs(race) do free[k]=v end
   free.fixed=nil
-  local alt=S.solve(m,free,traffic)
-  if not alt.ok or alt.stops==0 or alt.tyres[1]==race.fixed then plan=alt
+  local alt=solveRace(free)
+  if not alt.ok or (alt.stops==0 or alt.tyres[1]==race.fixed)
+   and (not alt.immediate or alt.immediate.tyres[1]==race.fixed) then plan=alt
   else
-   plan=S.solve(m,race,traffic)
+   plan=solveRace(race)
    if not plan.ok or (plan.mandatoryLost and not alt.mandatoryLost) then plan=alt
-   elseif plan.cost-alt.cost>=M.ADVICE_GAIN then t.advice={id=alt.tyres[1],gain=plan.cost-alt.cost} end
+   elseif not t.boxLap and plan.cost-alt.cost>=M.ADVICE_GAIN then t.advice={id=alt.tyres[1],gain=plan.cost-alt.cost} end
   end
- else plan=S.solve(m,race,traffic) end
+ else plan=solveRace(race) end
  local loss=plan.optimal and plan.losses[plan.optimal-done] or lossAt(plan.optimal and plan.optimal-done or 1)
  t.plan=plan; t.model=m; t.loss=loss
  t.rejoin=plan.optimal and plan.detail and plan.detail[plan.optimal-done] or nil
@@ -293,10 +383,9 @@ local function solve(t,ctx)
      if g then
       local age=rivalAge(t,ctx,i,p)
       local lc=Link.car(ctx.link,i)
-      -- Beta 2.3.2 : plan d'AdvancedIA à 0 arrêt restant (il roule jusqu'à l'arrivée, fin de course calculée de la
-      -- 2.0.9.1) : noStop, pas de duel d'arrêts avec lui.
-      local noStop=lc and lc.planned and lc.plannedStops==0 or false
-      return {index=i,gap=g,age0=age,km0F=age*m.kmF,km0R=age*m.kmR,stop=lc and lc.planned and lc.nextStopLap or -1,noStop=noStop}
+      if not eligible(c,lc) then return nil end
+      local stop,noStop=M.rivalStop(lc,Link.plan(ctx.link,i),c.laps)
+      return {index=i,gap=g,age0=age,km0F=age*m.kmF,km0R=age*m.kmR,stop=stop,noStop=noStop}
      end
     end
    end
@@ -358,12 +447,98 @@ function M.nextTyre(t)
  return t.boxTyre
 end
 local say=Say.as('engineer')
+local BOX_KEYS={box=true,boxNeutral=true,window=true,tyrePlan=true,tyreAdvice=true,stayOut=true,noMore=true,duel=true}
+local PLAN_KEYS={window=true,tyrePlan=true,tyreAdvice=true,noMore=true,duel=true}
+local function cancel(ctx,keys)
+ local v=ctx.voice or ctx.say and ctx.say.voice
+ if v then Voice.cancel(v,keys) end
+end
+-- Suivre l'occurrence exacte. Une pause ou une éviction peut retirer un ordre avant le premier mot.
+local function boxMessage(t,ctx,key,priority,parts,opts,nextLap)
+ local accepted=say(ctx,key,priority,parts,opts)
+ local v=ctx.voice or ctx.say and ctx.say.voice
+ t.boxMessage=v and {key=key,priority=priority,parts=parts,opts=opts,lap=t.boxLap,nextLap=nextLap,
+  item=accepted and Voice.find(v,key),at=ctx.real or 0} or nil
+end
+local function checkBoxMessage(t,ctx,lap,me)
+ local m=t.boxMessage
+ if not m then return end
+ if m.lap~=t.boxLap or m.nextLap and lap>=m.lap then
+  if m.item and not m.item.completed then cancel(ctx,{[m.key]=true}) end
+  if m.nextLap and not (m.item and m.item.delivered) then t.boxSaid[m.lap..'n']=nil end
+  t.boxMessage=nil
+  return
+ end
+ if m.item and m.item.completed then t.boxMessage=nil; return end
+ if m.item and (not m.item.dropped or m.item.delivered) then return end
+ if not m.nextLap and me.spline>=M.BOX_NOW_TO then return end
+ if m.item or (ctx.real or 0)-m.at>=1 then boxMessage(t,ctx,m.key,m.priority,m.parts,m.opts,m.nextLap) end
+end
+local function release(t,ctx)
+ if t.boxLap then t.boxSaid[t.boxLap..'n']=nil; t.boxSaid[t.boxLap..'t']=nil end
+ t.boxLap=false; t.boxTyreLap=nil; t.boxTyre=nil; t.neutralBox=false; t.boxMessage=nil
+ t.stayOutSaid=false; t.neutralCostly=false
+ cancel(ctx,BOX_KEYS)
+end
+local function blocked(d) return d and (d.pitsClosed or d.red or d.disqualified) or false end
+-- Même choix à la radio, sur le bandeau, pour la consommation et pour les autres apps.
+local function commitNow(t,ctx,lap)
+ local plan=t.plan
+ cancel(ctx,BOX_KEYS)
+ if plan.immediate then
+  plan=plan.immediate; t.plan=plan
+  t.rejoin=plan.detail and plan.detail[1] or nil
+  t.loss=plan.losses[1]
+  t.advice=nil
+ end
+ t.boxLap=lap; t.boxSaid[lap..'n']=true; t.boxSaid[lap..'t']=true
+ t.boxTyreLap=nil
+ return M.nextTyre(t)
+end
 -- Voie des stands : le « box » engagé est fait et libéré ; arrêt tenu pour le plan publié (state=done), même si le
 -- plan recalculé n'a plus d'arrêt (relecture du 16/11/2026, deuxième tour : state=none en plein arrêt).
 function M.laneSeen(t,me)
- if not me.pitlane then return end
- if t.boxLap and not t.stopDone then t.stopDone=me.laps+1 end
- t.boxLap=false; t.boxTyreLap=nil
+ if not me.pitlane then t.entryLap=nil; return end
+ t.entryLap=t.entryLap or me.laps+1
+ if M.stopLap(t) then t.stopDone=t.entryLap end
+ t.boxLap=false; t.boxTyreLap=nil; t.boxTyre=nil; t.neutralBox=false; t.boxMessage=nil
+ t.stayOutSaid=false; t.neutralCostly=false
+end
+-- Le plan partagé est une vue mutable. Comparer les valeurs du joueur, jamais l'identité de la table
+-- ni le numéro de série global qui change aussi à chaque mesure d'usure d'un rival.
+local function changedInputs(t,ctx,d)
+ local p=Link.plan(ctx.link,ctx.F.player)
+ local a=t.inputs or {}
+ local rule=ctx.tyrerule and ctx.tyrerule.ruleNow or false
+ local due=d and d.pitDue or 0
+ local wet=d and d.wet or false
+ local waived=d and d.pitWaived or false
+ local open=p and p.windowFromLap
+ local close=p and p.windowToLap
+ local owed=p and p.mandatoryOwed
+ local state=d and d.pitState
+ local closed=blocked(d)
+ local fitted=ctx.F.me.compound
+ local empty=ctx.F.me.fuel<=0
+ local wheels=ctx.F.me.wheelsValid~=false
+ local withdraw=t.inputs and (wet~=a.wet or waived~=a.waived or rule~=a.rule or due~=a.due
+  or fitted~=a.fitted or state=='off' and a.state~='off' or owed==0 and a.owed and a.owed>0)
+ local changed=withdraw or not t.inputs or a.open~=open or a.close~=close or a.owed~=owed
+  or a.state~=state or a.closed~=closed or a.setup~=t.setupPitc or a.fpl~=t.setupFpl
+  or a.empty~=empty or a.wheels~=wheels or a.fuelRate~=ctx.F.fuelRate or a.calls~=ctx.cfg.boxCalls
+  or a.compounds~=ctx.cfg.compounds or a.fuel~=ctx.cfg.fuel or a.neutralBox~=ctx.cfg.neutralBox
+  or a.count~=(d and d.mandatoryStops) or a.start~=(d and d.pitOpen) or a.finish~=(d and d.pitClose)
+ a.rule,a.due,a.wet,a.waived,a.open,a.close,a.owed,a.state=rule,due,wet,waived,open,close,owed,state
+ a.closed,a.setup,a.fpl,a.fitted,a.empty,a.wheels,a.fuelRate=closed,t.setupPitc,t.setupFpl,fitted,empty,wheels,ctx.F.fuelRate
+ a.calls,a.compounds,a.fuel,a.neutralBox=ctx.cfg.boxCalls,ctx.cfg.compounds,ctx.cfg.fuel,ctx.cfg.neutralBox
+ a.count,a.start,a.finish=d and d.mandatoryStops,d and d.pitOpen,d and d.pitClose
+ t.inputs=a
+ local earlyEnded=t.plan and t.plan.earlyLap and (not d or not d.neutral or not ctx.cfg.neutralBox)
+ if withdraw or closed and not t.blocked or t.boxLap and not ctx.cfg.boxCalls or earlyEnded then
+  release(t,ctx)
+  t.announcedWindow=nil; t.announcedTyre=nil; t.tyreCand=nil
+ end
+ return changed
 end
 -- Chaque image. Renvoie vrai quand un nouveau calcul a été fait.
 function M.step(t,ctx)
@@ -384,8 +559,12 @@ function M.step(t,ctx)
  local s=t.sample
  if not s then s={}; t.sample=s end
  s.now=ctx.now; s.laps=me.laps; s.lap0=F.lap0 or 0; s.lapTime=me.lastMs/1000; s.fuel=F.me.fuel
+ s.wheelsValid=F.me.wheelsValid~=false
  s.kmF=(tyres[1].vkm+tyres[2].vkm)*0.5; s.kmR=(tyres[3].vkm+tyres[4].vkm)*0.5
  s.pit=me.pitlane; s.road=F.road; s.ambient=F.ambient; s.neutral=Link.neutralised(d); s.valid=F.me.lapValid; s.compound=F.me.compound
+ -- Relecture du 21/12/2026 (REV-13) : train suivi depuis son départ (grille avant le départ, premier tour de course,
+ -- sortie des stands) ; sinon relevé pris en route, le premier tour ne compte pas dans l'âge (src/stratdata.lua).
+ s.joined=F.started~=false and not me.pitlane and not (F.isRace and me.laps<=(F.lap0 or 0))
  local curves=t.car and t.car.curves or NONE
  local lapDone=SD.update(t.data,s)
  -- Rythme de référence : il ne change qu'à la fin d'un tour du joueur (gardé pour M.total, sans plan).
@@ -394,21 +573,35 @@ function M.step(t,ctx)
  if F.timed and F.timeLeft and F.timeLeft<=0 then t.overLap=t.overLap or me.laps; t.overLeader=t.overLeader or leaderOf(F,me).laps
  else t.overLap=nil; t.overLeader=nil end
  M.windowStops(t,d)
+ local changed=changedInputs(t,ctx,d)
+ local pitExit=t.wasPit and not me.pitlane
+ if me.pitlane and not t.wasPit then cancel(ctx,BOX_KEYS) end
+ if pitExit then t.exitAt=ctx.now end
+ t.wasPit=me.pitlane
+ M.laneSeen(t,me)
  -- Course finie pour le meneur (drapeau à damier, ou arrivée derrière la voiture de sécurité) : une voiture qui rentre
  -- alors est arrivée, ou retirée par le jeu avant la ligne (isRaceFinished encore faux) ; AdvancedIA 2.0.8 la garde à
  -- son stand et l'y ramène si le jeu la relâche. Jamais un arrêt de rival, ni sa sortie (relecture du 06/12/2026 avec
  -- la session AdvancedIA : « la voiture devant rentre aux stands » possible pendant le dernier tour du joueur).
  local raceOver=F.finishedSession or leaderOf(F,me).finished==true
- -- Arrêts de toutes les voitures : perte de voie mesurée, âge des pneus des rivaux. Audit du 14/12/2026 : dernière
- -- neutralisation (ou drapeau rouge) suivie, de son début à sa dernière image ; une mesure qu'elle touche est écartée.
+ -- Une autre neutralisation peut survenir entre le tronçon de référence et la sortie des stands.
+ -- Garder les intervalles récents. Au-delà de 64 épisodes, fusion prudente des deux plus anciens.
  if d and (d.neutral or d.red) then
-  if not t.slowOn or not t.slowFrom or ctx.now<t.slowFrom then t.slowFrom=ctx.now end
+  local h=t.slowHistory or {}
+  if not t.slowOn or not t.slowFrom or ctx.now<t.slowFrom then
+   if t.slowTo and ctx.now<t.slowTo then h={} end
+   t.slowFrom=ctx.now
+   h[#h+1]={ctx.now,ctx.now}
+   if #h>64 then h[2][1]=h[1][1]; table.remove(h,1) end
+  end
+  h[#h][2]=ctx.now; t.slowHistory=h
   t.slowOn=true; t.slowTo=ctx.now
  else t.slowOn=false end
  for i=0,F.count-1 do
   local c=F.cars[i]
   if c.valid then
-   local r=SD.observePit(t.data,i,c.pitlane,c.kmh,ctx.now,c.spline,t.capture,t.slowFrom,t.slowTo)
+   local lcp=Link.car(ctx.link,i)
+   local r=eligible(c,lcp) and SD.observePit(t.data,i,c.pitlane,c.kmh,ctx.now,c.spline,t.capture,t.slowFrom,t.slowTo,t.slowHistory)
    if r then t.lastPit[i]=c.laps end
    -- Voiture déjà dans la voie à la première image (rechargement, nouvelle séance) : elle n'y « rentre » pas.
    if t.rivalPit[i]==nil then t.rivalPit[i]=c.pitlane end
@@ -418,21 +611,20 @@ function M.step(t,ctx)
    -- une pénalité à purger (drive-through, stop-and-go d'AdvancedIA : relecture du 15/11/2026, « cover, box » pour
    -- un drive-through).
    if c.pitlane and not t.rivalPit[i] then t.rivalLaneAt[i]=ctx.now; t.rivalSaid[i]=false end
-   local lcp=Link.car(ctx.link,i)
    -- Pénalité vue pendant ce passage : rien à dire, même quand elle s'efface avant la sortie de la voie.
    if c.pitlane and lcp and (lcp.pending or 0)~=0 then t.rivalSaid[i]=true end
    local held=c.pitlane and t.rivalLaneAt[i] and ctx.now-t.rivalLaneAt[i]>=M.RIVAL_LANE and not t.rivalSaid[i]
    -- Voiture de sécurité qui rentre (c.sc, sans place) : jamais un rival.
-   if held and not raceOver and not c.finished and not c.sc and not (lcp and (lcp.pending or 0)~=0) and i~=F.player and F.started then
+   if held and not raceOver and eligible(c,lcp) and not (lcp and (lcp.pending or 0)~=0) and i~=F.player and F.started then
     t.rivalSaid[i]=true
     -- Voiture directement devant qui rentre aux stands ; overcut favorable (1.3.0, réglage « Stratégie commentée ») :
     -- « on reste dehors, on fait l'overcut ». Voiture directement derrière qui rentre et peut passer devant par l'undercut :
     -- « il rentre, on couvre, box ce tour-ci » si l'arrêt ce tour-ci reste dans la fenêtre et coûte peu (M.cover).
     -- Jamais « on reste dehors » quand l'arrêt est pour ce tour-ci.
     if F.isRace and me.position>1 and c.position==me.position-1 and cfg.strategyOn and cfg.rivalPitVoice then
-     local over=cfg.strategyTalk and t.duel and t.duel.overcut and M.duelTalk(t,ctx) and not stopping(t,me)
+     local over=not changed and cfg.strategyTalk and t.duel and t.duel.overcut and t.duel.ahead and t.duel.ahead.index==i and M.duelTalk(t,ctx) and not stopping(t,me)
      say(ctx,'rivalPitted',3,over and {'rivalPitted','overcutStay'} or {'rivalPitted'},{ttl=8})
-    elseif F.isRace and c.position==me.position+1 and cfg.strategyOn and cfg.strategyTalk and M.cover(t,ctx) then
+    elseif F.isRace and c.position==me.position+1 and cfg.strategyOn and cfg.strategyTalk and not changed and M.cover(t,ctx,i) then
      -- Couverture décidée : « box ce tour-ci » dit par M.cover.
     elseif F.isRace and c.position==me.position+1 and cfg.strategyOn and cfg.rivalPitVoice then
      -- Couverture refusée (ou stratégie non commentée) : annonce de la voiture qui rentre, comme sans la stratégie
@@ -445,35 +637,38 @@ function M.step(t,ctx)
    if t.watchOut and t.watchOut[i] and t.rivalPit[i] and not c.pitlane then
     t.watchOut[i]=nil
     local ahead=(tonumber(c.position) or 99)<(tonumber(me.position) or 0)
-    local g=not raceOver and gapTo(ctx,i,ahead)
+    local g=not raceOver and cfg.strategyOn and cfg.rivalPitVoice and eligible(c,lcp) and gapTo(ctx,i,ahead)
     if g and g>0 and g<60 then say(ctx,'rivalOut',3,{ahead and 'outAhead' or 'outBehind',{n=g,dec=1,unit='s'}},{ttl=10}) end
    end
    t.rivalPit[i]=c.pitlane
   end
  end
- if lapDone then SD.fit(t.data,curves,fuelEffect(F,cfg),SD.gripPrior(t.pace),cfg.degPrior,F.me.compound,t.car and t.car.compounds) end
+ if lapDone then SD.fit(t.data,curves,fuelEffect(F,cfg,t.data.fuelPerLap or M.baseFuel(t,F)),SD.gripPrior(t.pace),cfg.degPrior,F.me.compound,t.car and t.car.compounds) end
  local neutral=d and d.neutral or false
  -- Recalcul : au passage de la ligne, à la sortie des stands, sous neutralisation qui change, quand le compte des
  -- arrêts obligatoires dus change (décision d'AdvancedIA : arrêt validé, ou non compté faute de changement de composé,
  -- parfois après la sortie des stands), et toutes les 30 s.
- local pitExit=t.wasPit and not me.pitlane; t.wasPit=me.pitlane
- if pitExit then t.exitAt=ctx.now end
- -- Voie des stands : le « box » engagé est fait, il est libéré (voir boxCalls).
- M.laneSeen(t,me)
- local due=d and d.pitDue or 0
- local dueChanged=t.pitDueSeen~=false and due~=t.pitDueSeen; t.pitDueSeen=due
- local need=lapDone or pitExit or dueChanged or t.solvedLap<0 or neutral~=t.neutral or ctx.now-t.solvedAt>30
+ local need=lapDone or pitExit or changed or t.solvedLap~=me.laps or neutral~=t.neutral or ctx.now-t.solvedAt>30
  t.neutral=neutral
  if not cfg.strategyOn then
   -- Stratégie coupée en course : plus de plan ni de « box » engagé (le dernier plan restait la cible du carburant, du
   -- temps au tour et des tours restants) ; remise en marche : recalcul tout de suite.
-  if t.plan or t.boxLap then t.plan=nil; t.ready=false; t.boxLap=false; t.boxTyreLap=nil; t.duel=nil; t.rejoin=nil; t.solvedLap=-1; t.status='learning' end
+  if t.plan or t.boxLap then
+   release(t,ctx)
+   t.plan=nil; t.ready=false; t.duel=nil; t.rejoin=nil; t.advice=nil; t.solvedLap=-1; t.status='learning'
+  end
   return false
  end
- if me.laps<1 and not lapDone and t.solvedLap>=0 then return false end
  if need then
   local started=ctx.clock and ctx.clock() or 0
-  solve(t,ctx)
+  local previous=t.plan
+  local plan=solve(t,ctx)
+  if t.boxLap and t.boxLap>me.laps and (not plan.ok or plan.optimal~=t.boxLap or t.boxTyre~=nil and t.boxTyre~=plan.tyres[1]) then
+   release(t,ctx)
+   t.announcedWindow=nil; t.announcedTyre=nil; t.tyreCand=nil
+  end
+  if previous and (previous.optimal~=plan.optimal or previous.mandatoryLost~=plan.mandatoryLost
+   or previous.tyres and previous.tyres[1]~=plan.tyres[1]) then cancel(ctx,PLAN_KEYS) end
   t.costMs=ctx.clock and (ctx.clock()-started)*1000 or 0
   t.solvedLap=me.laps; t.solvedAt=ctx.now
   M.announce(t,ctx,lapDone)
@@ -492,18 +687,22 @@ M.STAY_SWITCH=3
 function M.stopNow(t,ctx,extra,maxSpline)
  local F=ctx.F; local cfg=ctx.cfg; local me=F.cars[F.player]; local plan=t.plan; local d=ctx.link.d
  if not (cfg.boxCalls and F.isRace and t.ready and plan and plan.ok and plan.optimal and plan.window and plan.costs and plan.costs[1] and plan.cost) then return false end
- if t.boxLap or me.pitlane or me.spline>=maxSpline or d and d.pitsClosed then return false end
+ -- Un rival peut entrer dans la voie sur l'image du passage de la ligne du joueur, avant le recalcul.
+ if plan.done and plan.done~=me.laps then return false end
+ if t.boxLap or me.pitlane or me.finished or me.spline>=maxSpline or blocked(d) or Link.neutralised(d) or M.saving(t) then return false end
  local lap=me.laps+1
  if lap<plan.window[1] or lap>plan.window[2] or plan.optimal-lap>M.MOVE or plan.optimal<lap then return false end
  if plan.costs[1]-plan.cost>extra then return false end
- t.boxLap=lap; t.boxSaid[lap..'n']=true; t.boxSaid[lap..'t']=true
+ commitNow(t,ctx,lap)
  return true
 end
 -- Couverture : la voiture derrière rentre et menace l'undercut ; arrêt ce tour-ci au coût du plan (tolérance).
-function M.cover(t,ctx)
+function M.cover(t,ctx,index)
  if not (t.duel and t.duel.threat) then return false end
+ if index and (not t.duel.behind or t.duel.behind.index~=index) then return false end
  if not M.stopNow(t,ctx,ctx.cfg.tolerance,0.6) then return false end
- say(ctx,'box',2,{'coverStop','boxThisLap'},{ttl=12})
+ local parts=M.tyreParts(t,M.nextTyre(t),'fitTyres',{'coverStop','boxThisLap'})
+ boxMessage(t,ctx,'box',2,parts,{ttl=12})
  if ctx.journal then ctx.journal('stratégie : couverture de l\'undercut, box ce tour') end
  return true
 end
@@ -514,11 +713,12 @@ M.DUEL_LAPS=4
 -- Arrêt prévu assez proche pour juger un duel.
 local function duelRange(t,me)
  local plan=t.plan
- return plan~=nil and plan.ok and plan.optimal~=nil and plan.optimal-(me.laps+1)<=M.DUEL_LAPS
+ return plan~=nil and plan.ok and (not plan.done or plan.done==me.laps)
+  and plan.optimal~=nil and plan.optimal>me.laps and plan.optimal-(me.laps+1)<=M.DUEL_LAPS
 end
 function M.duelTalk(t,ctx)
  local F=ctx.F; local me=F.cars[F.player]; local d=ctx.link.d
- if not me or me.pitlane or me.finished or Link.neutralised(d) or t.boxLap or t.neutralBox then return false end
+ if not t.ready or not me or me.pitlane or me.finished or blocked(d) or Link.neutralised(d) or M.saving(t) or t.boxLap or t.neutralBox then return false end
  return duelRange(t,me)
 end
 -- Fenêtre : pas dans les 10 s qui suivent la sortie des stands (AdvancedIA décide parfois de l'arrêt après la sortie :
@@ -529,7 +729,7 @@ M.WINDOW_AGAIN=90
 function M.announce(t,ctx,lapDone)
  local plan=t.plan; local cfg=ctx.cfg
  -- Plan pas encore prêt (premiers tours, voir ready) : rien d'annoncé, ni fenêtre ni duel.
- if not plan or not plan.ok or not ctx.F.isRace or not t.ready then return end
+ if not plan or not plan.ok or not ctx.F.isRace or not t.ready or blocked(ctx.link and ctx.link.d) then return end
  -- Entre un « box » et l'arrêt, et dans la voie des stands : pas de fenêtre réannoncée (elle contredirait le box).
  local me=ctx.F.cars[ctx.F.player]
  local now=ctx.now or 0
@@ -597,7 +797,9 @@ function M.announce(t,ctx,lapDone)
    -- (undercutGain) pour juger le coût toléré de l'arrêt avancé.
    local margin=du.undercutGap or 0
    if cfg.strategyTalk and M.stopNow(t,ctx,math.max(0,du.undercutGain or 0)+cfg.tolerance*0.5,0.3) then
-    say(ctx,'box',2,{'undercutGo','boxThisLap',{text=Say.note(ctx.say,'undercutMargin',U.fixed(margin,1,Say.mark(ctx.say)))}},{ttl=15,tone='motivating'})
+    local parts=M.tyreParts(t,M.nextTyre(t),'fitTyres',{'undercutGo','boxThisLap'})
+    parts[#parts+1]={text=Say.note(ctx.say,'undercutMargin',U.fixed(margin,1,Say.mark(ctx.say)))}
+    boxMessage(t,ctx,'box',2,parts,{ttl=15,tone='motivating'})
     if ctx.journal then ctx.journal(string.format('stratégie : undercut décidé, box T%d (devant de %.1f s après les arrêts, gain %.1f s)',t.boxLap,margin,du.undercutGain or 0)) end
    else say(ctx,'duel',3,{'undercut'},{ttl=15}) end
   end
@@ -626,24 +828,40 @@ end
 function M.boxCalls(t,ctx)
  local F=ctx.F; local cfg=ctx.cfg; local me=F.cars[F.player]; local plan=t.plan
  local lap=me.laps+1
+ local d=ctx.link.d
+ if not (d and d.neutral) then
+  if t.neutralBox then
+   cancel(ctx,{boxNeutral=true})
+   local m=t.boxMessage
+   if t.boxLap and m and not (m.item and m.item.delivered) then t.boxSaid[t.boxLap..'t']=nil end
+   t.boxMessage=nil
+  end
+  if t.stayOutSaid then cancel(ctx,{stayOut=true}) end
+  t.neutralBox=false; t.stayOutSaid=false; t.neutralCostly=false
+ end
+ if blocked(d) or me.finished then
+  if not t.blocked or t.boxLap then release(t,ctx) end
+  t.blocked=true
+  return
+ end
+ t.blocked=false
  -- Engagement : un « box » dit pour le tour L ne change plus (le plan peut bouger d'un tour d'un calcul à l'autre) tant
  -- que l'arrêt n'est pas fait (voie des stands) ou que le tour L n'est pas passé : jamais « box ce tour » puis « box au
  -- prochain tour » (constaté en course le 05/11/2026). Libéré avant tout retour (tour passé, appels coupés) : un plan
  -- sans arrêt le gardait jusqu'à l'arrivée (carburant muet, plan publié sur un tour passé).
  -- Tour du « box ce tour-ci » passé sans entrer dans la voie : dit une fois (Beta 2.1.1), puis le plan se refait.
- if t.boxLap and lap>t.boxLap and cfg.boxCalls and t.boxSaid[t.boxLap..'t'] and not t.stopDone and F.isRace then
+ if t.boxLap and lap>t.boxLap and cfg.boxCalls and t.boxSaid[t.boxLap..'t'] and not t.stopDone and F.isRace
+  and (not t.boxMessage or t.boxMessage.item and (t.boxMessage.item.delivered or not t.boxMessage.item.dropped)) then
   say(ctx,'missedBox',3,{'missedBox'},{ttl=10})
  end
- if t.boxLap and (lap>t.boxLap or not cfg.boxCalls) then t.boxLap=false; t.boxTyreLap=nil end
+ if t.boxLap and (lap>t.boxLap or not cfg.boxCalls) then release(t,ctx) end
  -- Un « box » engagé est tenu même quand un recalcul ne prévoit plus d'arrêt (revue du 16/11/2026 : « box au prochain
  -- tour » dit, puis ni « box ce tour-ci » ni rien alors que le plan publié restait boxnow) : seul le plan sans arrêt
  -- ni « box » engagé ne dit rien.
  if not cfg.boxCalls or not F.isRace or not t.ready or not plan or not plan.ok or me.pitlane then return end
- -- Voie des stands fermée (AdvancedIA, sous neutralisation) : aucun « box » ; il sera dit à sa réouverture.
- local d=ctx.link.d
- if d and d.pitsClosed then return end
+ checkBoxMessage(t,ctx,lap,me)
  local L=M.stopLap(t)
- if not L then return end
+ if not L or L<lap then return end
  -- Neutralisation : s'arrêter ce tour-ci (n1 = 1) coûte-t-il moins que le meilleur plan ?
  -- Seul l'arrêt fait maintenant profite de la neutralisation (perte de voie réduite) ; le reste du plan, non.
  -- Jugé avant les appels du plan (revue du 16/11/2026) : « box au prochain tour » dit dans la même image passait après
@@ -654,38 +872,44 @@ function M.boxCalls(t,ctx)
  -- Audit du 14/12/2026 : arrêt de ce tour jugé (plan, tour et place sur le tour le permettent) ; s'il coûte trop,
  -- t.neutralCostly : « on reste dehors » n'est dit qu'après ce jugement (neutralisation venue tard dans le tour : jamais
  -- « on reste dehors » puis « box » au tour suivant).
- local judged=d and d.neutral and cfg.neutralBox and plan.optimal and plan.costs and plan.costs[1] and plan.cost and L~=lap and not t.neutralBox and me.spline<M.BOX_NOW_TO
+ local judged=d and d.neutral and cfg.neutralBox and plan.optimal and plan.costs and plan.costs[1] and plan.cost
+  and (L~=lap or plan.earlyLap==lap and not t.boxSaid[lap..'t']) and not t.neutralBox and me.spline<M.BOX_NOW_TO
  if judged and plan.costs[1]-cheap-plan.cost>cfg.tolerance then t.neutralCostly=true end
  if judged and plan.costs[1]-cheap-plan.cost<=cfg.tolerance
   and (not t.stayOutSaid or plan.cost-(plan.costs[1]-cheap)>=M.STAY_SWITCH) then
   -- Engagé comme tout « box » (1.3.1) : jamais « box au prochain tour » ensuite dans le même tour, et le plan publié
   -- pour AdvancedIA passe à ce tour. Un « box au prochain tour » encore en file (dit à une image précédente) est
   -- retiré : il contredirait ce « box ».
-  t.neutralBox=true; t.boxLap=lap; t.boxSaid[lap..'n']=true; t.boxSaid[lap..'t']=true
-  local v=ctx.voice or (ctx.say and ctx.say.voice)
-  if v then Voice.purge(v,function(q) return q.key=='box' end,false) end
+  local tyre=commitNow(t,ctx,lap)
+  t.neutralBox=true
   -- Stratégie commentée (1.3.0) : pourquoi, et ce que l'arrêt fait gagner sur le plan.
   local gain=plan.cost-(plan.costs[1]-cheap)
-  if cfg.strategyTalk then
-   local parts={'scBoxGain','boxThisLap'}
-   if gain>=1 then parts[#parts+1]='weGain'; parts[#parts+1]={n=gain,unit='s'} end
-   say(ctx,'boxNeutral',1,parts,{ttl=15,tone='motivating'})
-  else say(ctx,'boxNeutral',1,{'boxThisLap',{text=Say.note(ctx.say,'neutralised')}},{ttl=15}) end
+  local parts=cfg.strategyTalk and {'scBoxGain','boxThisLap'} or {'boxThisLap',{text=Say.note(ctx.say,'neutralised')}}
+  if tyre~=nil then M.tyreParts(t,tyre,'fitTyres',parts) end
+  if cfg.strategyTalk and gain>=1 then parts[#parts+1]='weGain'; parts[#parts+1]={n=gain,unit='s'} end
+  boxMessage(t,ctx,'boxNeutral',1,parts,{ttl=15,tone=cfg.strategyTalk and 'motivating' or nil,fresh=true})
   L=lap
  end
  if lap==L-1 and me.spline>M.BOX_NEXT_AT and not t.boxSaid[L..'n'] then
+  cancel(ctx,PLAN_KEYS)
   t.boxSaid[L..'n']=true; t.boxLap=L
   -- Composé à monter (Beta 2.2.0), quand le plan en choisit un.
   local tyre=M.nextTyre(t)
-  say(ctx,'box',2,tyre~=nil and M.tyreParts(t,tyre,'fitTyres',{'boxNextLap'}) or {'boxNextLap'},{ttl=20})
+  boxMessage(t,ctx,'box',2,tyre~=nil and M.tyreParts(t,tyre,'fitTyres',{'boxNextLap'}) or {'boxNextLap'},{ttl=20},true)
  end
- if lap==L and me.spline>M.BOX_NOW_FROM and me.spline<M.BOX_NOW_TO and not t.boxSaid[L..'t'] then t.boxSaid[L..'t']=true; t.boxLap=L; say(ctx,'box',1,{'boxThisLap'},{ttl=20}) end
+ if lap==L and me.spline>M.BOX_NOW_FROM and me.spline<M.BOX_NOW_TO and not t.boxSaid[L..'t'] then
+  cancel(ctx,BOX_KEYS)
+  t.boxSaid[L..'t']=true; t.boxLap=L
+  local tyre=M.nextTyre(t)
+  local parts={'boxThisLap'}
+  if tyre~=nil and not t.boxSaid[L..'n'] then M.tyreParts(t,tyre,'fitTyres',parts) end
+  boxMessage(t,ctx,'box',1,parts,{ttl=20,fresh=true})
+ end
  -- Neutralisation qui ne vaut pas un arrêt (1.3.0) : dit une fois, après 5 s de neutralisation, quand un arrêt reste
  -- prévu plus tard (le pilote se pose la question) et que la voie est ouverte.
  if d and d.neutral and cfg.neutralBox and cfg.strategyTalk and not t.neutralBox and not t.stayOutSaid and t.neutralCostly and (d.neutralFor or 0)>5 and L-lap>=2 then
   t.stayOutSaid=true; say(ctx,'stayOut',3,{'stayOutNeutral'},{ttl=12,tone='calm'})
  end
- if not (d and d.neutral) then t.neutralBox=false; t.stayOutSaid=false; t.neutralCostly=false end
 end
 -- Plan d'arrêt publié pour AdvancedIA (contrat v1 avec sa session, 10/11/2026 ; son overlay d'arrêt suit ce plan) :
 -- ac.store('SpotterEngineer.pitplan','v=1;lap=<N>;compound=-;state=planned|boxnow|done|none;window=<a>-<b>;boxcalls=0|1;
@@ -709,20 +933,23 @@ function M.pitplan(t,ctx,on)
  local state,lap,a,b='none',0,0,0
  local compound='-'
  -- Course finie : plus de plan publié (relecture du 15/11/2026 : « planned » restait après le damier).
- if on and F.isRace and me and me.valid and not me.finished and t.ready and plan and plan.ok then
+ if on and not t.suspended and F.isRace and me and me.valid and not me.finished and t.ready and plan and plan.ok then
   local cur=me.laps+1
   local L=M.stopLap(t)
   -- Arrêt fait : voie des stands empruntée pendant un plan ; tenu jusqu'à ce qu'un arrêt suivant soit prévu.
-  if me.pitlane and (L or t.stopDone) then t.stopDone=cur end
+  if me.pitlane and (L or t.stopDone) then t.stopDone=t.entryLap or cur end
   if t.stopDone and (me.pitlane or not L or L<=t.stopDone) then state='done'; lap=t.stopDone
-  elseif L then
+  elseif L and L>=cur and not blocked(ctx.link and ctx.link.d) then
    t.stopDone=false
    lap=L; state=cur==L and (me.spline>M.BOX_NOW_FROM or t.neutralBox) and 'boxnow' or 'planned'
    -- Composé du prochain arrêt (Beta 2.2.0, accepté par AdvancedIA et SuperHUD le 16/11/2026) : nom court d'AC.
    local c=M.compound(t,M.nextTyre(t))
    if c then compound=Compounds.publishName(c.short) end
   end
-  if plan.window then a,b=plan.window[1] or 0,plan.window[2] or 0 end
+  if plan.window and state~='none' then
+   a,b=plan.window[1] or 0,plan.window[2] or 0
+   if state~='done' and (lap<a or lap>b) then a,b=lap,lap end
+  end
  end
  local c=t.published
  if not c then c={}; t.published=c end
@@ -746,7 +973,7 @@ function M.strategy(t,ctx,on)
  local stamp=math.max(0,math.floor(tonumber(F.clock) or 0))
  local mode,rival,gain,lap='none',-1,-1,0
  if on and ctx.cfg.duels and F.isRace and me and me.valid and not me.pitlane and not me.finished and t.ready and du
-  and not Link.neutralised(ctx.link.d) and duelRange(t,me) then
+  and not blocked(ctx.link.d) and not M.saving(t) and not Link.neutralised(ctx.link.d) and duelRange(t,me) then
   -- Arrêt pour ce tour-ci : ni overcut ni couverture publiés (comme à la radio, voir stopping).
   local now1=stopping(t,me)
   if du.undercut and du.ahead then mode='undercut'; rival=du.ahead.index; gain=math.max(0,tonumber(du.undercutGain) or 0)

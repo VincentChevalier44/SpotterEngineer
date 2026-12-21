@@ -60,7 +60,8 @@ function M.feed(s,kind,text,now)
  if text==(k.seen or nil) then return end
  k.seen=text or false
  local v=M.parse(kind,text)
- if v then k.value=v; k.live=true; k.at=now end
+ -- Une clé effacée ou devenue illisible invalide également l'ancienne consigne.
+ k.value=v; k.live=v~=nil; k.at=v and now or nil
 end
 -- À chaque image : relecture toutes les EVERY s (read(key) -> texte), horloge de l'app (now).
 function M.step(s,read,now)

@@ -102,7 +102,7 @@ function M.applyWindow(st,screen)
   if st.x and st.y and st.w and st.h then
    local bw,bh,bx,by=st.w,st.h,st.x,st.y
    if screen then
-    bw=math.min(bw,math.max(560,screen.x)); bh=math.min(bh,math.max(420,screen.y))
+    bw=math.min(bw,math.max(480,screen.x)); bh=math.min(bh,math.max(390,screen.y))
     bx=math.max(0,math.min(bx,math.max(0,screen.x-bw))); by=math.max(0,math.min(by,math.max(0,screen.y-bh)))
    end
    w:move(vec2(bx,by)); w:resize(vec2(bw,bh))
@@ -143,14 +143,22 @@ end
 -- exprès (protocole figé, src/bridge_layout.lua) : ne pas les renommer.
 -- Dossiers possibles d'AdvancedIA (nouveau nom d'abord) : une seule liste, celle de la mise à jour (src/update.lua).
 -- Module de la mise à jour illisible (remplaçant posé par SpotterEngineer.lua, sans cette liste) : les deux noms connus.
+local imports
 do
  local ok,up=pcall(require,'src/update')
+ if ok and type(up)=='table' and type(rawget(up,'imports'))=='function' then imports=up.imports end
  local list=ok and type(up)=='table' and type(up.companion)=='table' and up.companion.folders
  M.aaiFolders=type(list)=='table' and list or {'AdvancedIA','ACAdvancedIA'}
 end
--- Texte cherché dans le script principal d'AdvancedIA (pont chargé). Écrit en deux morceaux : le contrôle des paquets de
--- la mise à jour (src/update.lua, M.requires) prend tout require('src/…') écrit en clair pour un module à livrer.
-local AAI_BRIDGE_REQUIRE="require('src/".."bridge')"
+-- Les imports de commentaires et d'exemples ne signalent pas un pont actif.
+local function usesBridge(text)
+ if type(text)~='string' then return false end
+ if imports then
+  for _,name in ipairs(imports(text)) do if name=='src/bridge' then return true end end
+  return false
+ end
+ return text:find("require%s*%(?%s*['\"]src/bridge['\"]")~=nil
+end
 function M.detect()
  local root=M.luaAppsDir()
  local installed=false; local hasBridge=false; local release=''; local folder=nil
@@ -162,7 +170,7 @@ function M.detect()
     -- Pont présent seulement s'il est chargé par le script principal (fichiers seuls : version sans raccordement).
     local main=io.load(dir..'/'..name..'.lua','')
     hasBridge=io.fileExists(dir..'/src/bridge.lua') and io.fileExists(dir..'/src/bridge_layout.lua')
-     and type(main)=='string' and main:find(AAI_BRIDGE_REQUIRE,1,true)~=nil
+     and usesBridge(main)
     local text=io.load(dir..'/manifest.ini','')
     release=type(text)=='string' and (text:match('\nVERSION%s*=%s*([^\r\n]+)') or text:match('^VERSION%s*=%s*([^\r\n]+)')) or ''
     return
@@ -303,10 +311,53 @@ end
 -- - fin du clip vue TAIL s avant sa fin réelle (blanc de fin des clips) par sa position dans sa durée (getDuration,
 --   getTimelinePosition), et dès que l'événement n'est plus valide (lu jusqu'au bout).
 -- TAIL sous le plus court blanc de fin des clips (20 ms mesurés) : jamais une fin de mot coupée.
+-- Les prises optionnelles ont un identifiant stable, indépendant du nom localisé.
+-- Le pack reste la source de repli, y compris pour les variantes féminines partagées.
+local fallback={}
+function M.raceFiles(dir,lang,files)
+ local bank={lang=lang,spotter={},engineer={}}
+ for _,role in ipairs({'spotter','engineer'}) do
+  local root=dir..'/sounds/race/'..lang..'/'..role
+  local map=bank[role]
+  pcall(io.scanDir,root,'*',function(name,attr)
+   if type(name)~='string' or attr and attr.isDirectory then return end
+   local id,rank=name:match('^([%w_]+)%-(%d)%.mp3$')
+   id=id or name:match('^([%w_]+)%.mp3$')
+   local clip=id and Catalog.clips[id]
+   if not clip or not clip[lang] then return end
+   local base=clip.of or id
+   local spotter=Catalog.isSpotterOnly[base]
+   if not Catalog.isShared[base] and (role=='spotter')~=(spotter==true) then return end
+   local rel=lang..'/'..clip[lang]
+   if not files[rel] then return end
+   local female=lang..'/'..Catalog.femaleDir..clip[lang]
+   if role=='spotter' and files[female] then rel=female end
+   local variants=map[id]
+   if not variants then variants={}; map[id]=variants end
+   local path=root..'/'..name
+   variants[tonumber(rank) or 1]=path
+   fallback[path]=dir..'/vox/'..rel
+  end)
+ end
+ return bank
+end
+-- Au moins une prise expressive installée (sounds/race/<langue>/<rôle>/*.mp3) : sinon le réglage n'est pas montré.
+function M.hasRaceVoices(dir)
+ local root,found=dir..'/sounds/race',false
+ pcall(io.scanDir,root,'*',function(lang)
+  if found or type(lang)~='string' then return end
+  for _,role in ipairs({'spotter','engineer'}) do
+   pcall(io.scanDir,root..'/'..lang..'/'..role,'*',function(name)
+    if type(name)=='string' and name:match('%.mp3$') then found=true end
+   end)
+  end
+ end)
+ return found
+end
 M.TAIL=0.012
 local WARM_PER_FRAME=2
-local warmed,warmQueue,warmQueued,warmHead={},{},{},1
-local function newEvent(path,volume)
+local warmed,warmQueue,warmQueued,warmHead,warmTail={},{},{},1,0
+local function newEvent(path)
  if not ac.AudioEvent or not callable(ac.AudioEvent.fromFile) then return nil end
  local ok,ev=pcall(ac.AudioEvent.fromFile,{filename=path,use3D=false,loop=false},false)
  if not ok or not ev then return nil end
@@ -320,18 +371,44 @@ end
 -- File bornée : un chemin n'y est qu'une fois (warmQueued), lue par un index (jamais table.remove en tête).
 local function enqueue(p)
  if warmed[p] or warmQueued[p] then return end
- warmQueued[p]=true; warmQueue[#warmQueue+1]=p
+ -- Les cases déjà lues sont vides, donc #warmQueue n'est pas une borne fiable.
+ warmQueued[p]=true; warmTail=warmTail+1; warmQueue[warmTail]=p
 end
 function M.warm(paths) for _,p in ipairs(paths) do enqueue(p) end end
+-- Garder toutes les prises d'une alerte courte. La voix du pack reste à
+-- précharger pour les appels partagés, notamment les ordres suivis du pneu.
+function M.warmRadio(dir,lang,files,bank,chirp)
+ local hot={}
+ local function add(takes)
+  if not takes or not takes[1] then return false end
+  for _,path in ipairs(takes) do hot[#hot+1]=path end
+  return true
+ end
+ for _,id in ipairs(Catalog.hot) do
+  local c=Catalog.clips[id]
+  local rel=lang..'/'..c[lang]
+  local spotter=bank and add(bank.spotter[id])
+  local engineer=bank and add(bank.engineer[id])
+  local shared=Catalog.isShared[c.of or id]
+  if files[rel] and (shared or not spotter and not engineer) then hot[#hot+1]=dir..'/vox/'..rel end
+  if shared then
+   local female=lang..'/'..Catalog.femaleDir..c[lang]
+   if files[female] then hot[#hot+1]=dir..'/vox/'..female end
+  end
+ end
+ if chirp then hot[#hot+1]=chirp end
+ M.warm(hot)
+end
 function M.warmStep()
  for _=1,WARM_PER_FRAME do
+  if warmHead>warmTail then return end
   local p=warmQueue[warmHead]
-  if not p then
-   if warmHead>1 then for k=#warmQueue,1,-1 do warmQueue[k]=nil end; warmHead=1 end
-   return
-  end
   warmQueue[warmHead]=nil; warmHead=warmHead+1; warmQueued[p]=nil
-  if not warmed[p] then warmed[p]=newEvent(p) or false end
+  if warmHead>warmTail then warmHead=1; warmTail=0 end
+  if not warmed[p] then
+   warmed[p]=newEvent(p) or false
+   if not warmed[p] and fallback[p] then enqueue(fallback[p]) end
+  end
  end
 end
 -- Clips préchargés libérés (avant la copie des fichiers d'une mise à jour : aucun clip tenu par FMOD), file de
@@ -341,24 +418,47 @@ function M.release()
   if ev then pcall(function() ev:dispose() end) end
   warmed[path]=nil
  end
- for k=#warmQueue,1,-1 do warmQueue[k]=nil end
+ for k=warmHead,warmTail do warmQueue[k]=nil end
  for path in pairs(warmQueued) do warmQueued[path]=nil end
- warmHead=1
+ warmHead=1; warmTail=0
 end
-function M.prepare(path,volume)
+local function prepareOne(path,volume)
  local ev=warmed[path]
  if ev then warmed[path]=nil; enqueue(path) else ev=newEvent(path) end
  if not ev then return nil end
  if not pcall(configure,ev,volume) then pcall(function() ev:dispose() end); return nil end
- return {ev=ev,path=path,at=M.clock()}
+ return ev
+end
+function M.prepare(path,volume)
+ local ev=prepareOne(path,volume)
+ local backup=fallback[path]
+ if not ev and backup then ev=prepareOne(backup,volume); backup=nil end
+ if not ev then return nil end
+ return {ev=ev,path=path,at=M.clock(),backup=backup,volume=volume}
+end
+local function launch(ev) return ev:start() end
+local function tryOriginal(h)
+ if not h.backup then return false end
+ local path=h.backup
+ h.backup=nil
+ M.stop(h)
+ h.ev=prepareOne(path,h.volume)
+ if not h.ev then return false end
+ local ok,started=pcall(launch,h.ev)
+ if not ok or started==false then M.stop(h); return false end
+ h.at=M.clock()
+ return true
 end
 function M.start(h)
- h.ev:start(); h.at=M.clock()
+ local ok,started=pcall(launch,h.ev)
+ if not ok or started==false then return tryOriginal(h) end
+ h.at=M.clock()
+ return true
 end
 function M.play(path,volume)
  local h=M.prepare(path,volume)
  if not h then return nil end
- if not pcall(M.start,h) then pcall(function() h.ev:dispose() end); return nil end
+ if not M.start(h) then M.stop(h); return nil end
  return h
 end
 local function state(ev)
@@ -378,8 +478,9 @@ function M.playing(h)
  end
  -- Juste après start(), FMOD peut ne pas encore dire « en lecture » : 0,3 s de grâce, seulement tant que la lecture
  -- n'a pas été vue et que l'événement reste valide (un clip lu jusqu'au bout ne l'est plus).
- if ok and valid==false then return false end
- return not h.seen and M.clock()-h.at<0.3
+ if h.seen then return false end
+ if ok and valid~=false and M.clock()-h.at<0.3 then return true end
+ return tryOriginal(h)
 end
 function M.stop(h) if h and h.ev then pcall(function() h.ev:stop() end); pcall(function() h.ev:dispose() end); h.ev=nil end end
 -- Son de la voiture du joueur baissé pendant la radio : multiplicateur propre à la voiture (ac.setAudioVolume avec un
@@ -388,15 +489,13 @@ function M.stop(h) if h and h.ev then pcall(function() h.ev:stop() end); pcall(f
 local DUCK={'engine','transmission','tyres','wind','surfaces','dirt'}
 local ducked={car=-1,orig={}}
 function M.duckCar(index,level)
- if not callable(ac.setAudioVolume) or not index or index<0 then return false end
- if ducked.car~=index then
-  if ducked.car>=0 then for _,ch in ipairs(DUCK) do pcall(ac.setAudioVolume,ch,ducked.orig[ch] or 1,ducked.car) end end
+ if not callable(ac.setAudioVolume) then return false end
+ if ducked.car>=0 and (ducked.car~=index or level>=0.999) then
+  for _,ch in ipairs(DUCK) do pcall(ac.setAudioVolume,ch,ducked.orig[ch] or 1,ducked.car) end
   ducked.car=-1
  end
- if level>=0.999 then
-  if ducked.car>=0 then for _,ch in ipairs(DUCK) do pcall(ac.setAudioVolume,ch,ducked.orig[ch] or 1,ducked.car) end; ducked.car=-1 end
-  return true
- end
+ if level>=0.999 then return true end
+ if not index or index<0 then return false end
  if ducked.car<0 then
   ducked.car=index
   for _,ch in ipairs(DUCK) do
@@ -453,8 +552,10 @@ function M.keep.resume(session,again)
  keepStore('epoch',epoch); keepStore('session',tostring(session)); scope=epoch..'.'
  return same
 end
+local pending,pendingBytes={},0
 function M.journalOpen()
- journal.path=nil; journal.bytes=0; journal.failures=0
+ journal.path=nil; journal.bytes=0; journal.failures=0; journal.full=false
+ pending={}; pendingBytes=0
  local continued=false
  local ok=pcall(function()
   if not io or type(io.open)~='function' or not ac.getFolder or not ac.FolderID or not ac.FolderID.Logs then return end
@@ -476,27 +577,41 @@ function M.journalOpen()
 end
 -- Journal tamponné (1.3.1) : les lignes sont gardées en mémoire et écrites une fois par seconde (journalFlush, appelé
 -- par l'app), jamais sur le chemin d'une annonce de sécurité.
-local pending,pendingBytes={},0
 function M.journalWrite(text)
- if not journal.path or type(text)~='string' or text=='' then return false end
+ if not journal.path or journal.full or type(text)~='string' or text=='' then return false end
  if journal.bytes+pendingBytes+#text>journal.max then
   pending[#pending+1]='=== journal limité à '..journal.max..' octets pour ce lancement ===\n'
-  M.journalFlush(); journal.path=nil
+  journal.full=true; M.journalFlush()
   return false
  end
  pending[#pending+1]=text; pendingBytes=pendingBytes+#text
  return true
 end
+-- Un descripteur CSP peut ne rien retourner lors d'une écriture réussie.
+-- Les erreurs Lua classiques renvoient nil suivi d'un message, ou lèvent une exception.
+local function appendJournal(text)
+ local f=io.open(journal.path,'a')
+ if not f then return false end
+ local ok,res,err=pcall(f.write,f,text)
+ local closed,closeErr=f:close()
+ return ok and res~=false and not (res==nil and err~=nil) and closed~=false and not (closed==nil and closeErr~=nil)
+end
 function M.journalFlush()
  if #pending==0 then return true end
+ if not journal.path then return false end
  local text=table.concat(pending)
+ local ok,written=pcall(appendJournal,text)
+ if not ok or not written then
+  journal.failures=journal.failures+1
+  if journal.failures<3 then return false end
+  journal.path=nil
+ else
+  journal.bytes=journal.bytes+#text; journal.failures=0
+  if journal.full then journal.path=nil end
+ end
  for k=#pending,1,-1 do pending[k]=nil end
  pendingBytes=0
- if not journal.path then return false end
- local ok=pcall(function() local f=io.open(journal.path,'a'); f:write(text); f:close() end)
- if ok then journal.bytes=journal.bytes+#text else journal.failures=journal.failures+1 end
- if journal.failures>=3 then journal.path=nil end
- return ok
+ return ok and written or false
 end
 function M.clockText()
  if not os or type(os.date)~='function' then return '----------' end
@@ -595,6 +710,17 @@ local function readWheels(me,car)
   local disc=num(w.discTemperature); me.brakes[k+1]=disc>0 and disc or num(w.brakeTemperature)
  end
 end
+local function wheels(me,car)
+ me.wheelsValid=car~=nil and pcall(readWheels,me,car) or false
+ if me.wheelsValid then return end
+ -- Une exception à la quatrième roue annule aussi les trois premières.
+ for k=1,4 do
+  local t=me.tyres[k]
+  t.core=0; t.inner=0; t.mid=0; t.outer=0; t.opt=80
+  t.wear=0; t.vkm=0; t.grain=0; t.blister=0; t.flat=0; t.blown=false; t.dirty=0
+  me.brakes[k]=0
+ end
+end
 -- Lectures protégées sans fermeture créée à chaque image (relecture du 15/11/2026).
 local function yawOf(car) return car.localAngularVelocity.y end
 local function forwardOf(car) return car.localVelocity.z end
@@ -625,8 +751,9 @@ function M.read(F,dt)
  F.rainComing=F.weatherNext>=0 and wetTypes[F.weatherNext]==true and not (F.weatherNow>=0 and wetTypes[F.weatherNow]==true)
  local okS,session=pcall(ac.getSession,F.session)
  if okS and session then F.laps=num(session.laps); F.additional=session.hasAdditionalLap==true; F.timed=F.timed or session.isTimedRace==true; F.isRace=num(session.type)==3
- else F.laps=0; F.isRace=F.sessionType==3 end
- local count=math.min(num(sim.carsCount),Layout.maxCars)
+ else F.laps=0; F.additional=false; F.isRace=F.sessionType==3 end
+ local count=math.max(0,math.min(math.floor(num(sim.carsCount)),Layout.maxCars))
+ local playerCar,firstCar
  F.count=count; F.player=-1
  for i=0,Layout.maxCars-1 do
   local c=F.cars[i]
@@ -648,28 +775,29 @@ function M.read(F,dt)
    c.len=dim[1]
    if not names[i] then local okn,n=pcall(ac.getDriverName,i); names[i]=okn and type(n)=='string' and n or ('#'..(i+1)) end
    c.name=names[i]
-   if c.user and F.player<0 then F.player=i end
+   if i==0 then firstCar=car end
+   if c.user and F.player<0 then F.player=i; playerCar=car end
   else c.valid=false end
  end
- if F.player<0 and count>0 then F.player=0 end
+ if F.player<0 and count>0 then F.player=0; playerCar=firstCar end
  -- Voiture suivie par la caméra (comme SuperHUD : sim.focusedCar entier, voiture valide) : carburant, pneus, freins,
  -- dégâts, lus seulement quand ce n'est pas le joueur. Jamais utilisée par la radio (overlays seulement).
  local fc=num(sim.focusedCar,-1)
  F.focus=(fc==math.floor(fc) and fc>=0 and fc<count and F.cars[fc].valid) and fc or -1
- local v=F.view; v.ok=false
+ local v=F.view; v.ok=false; v.index=-1; v.wheelsValid=false
  if F.focus>=0 and F.focus~=F.player then
   local okV,vc=pcall(ac.getCar,F.focus)
   if okV and vc then
    v.ok=true; v.index=F.focus
    v.fuel=num(vc.fuel); v.maxFuel=num(vc.maxFuel,100); v.compound=num(vc.compoundIndex)
    if not pcall(readDamage,v,vc) then for k=1,5 do v.damage[k]=0 end end
-   if not pcall(readWheels,v,vc) then for k=1,4 do v.tyres[k].core=0 end end
+    wheels(v,vc)
   end
  end
  -- Voiture du joueur : pneus, freins, carburant, dégâts, aides.
- local okMe,car=pcall(ac.getCar,math.max(0,F.player))
+ local car=playerCar
  local me=F.me
- if okMe and car then
+ if car then
   me.fuel=num(car.fuel); me.maxFuel=num(car.maxFuel,me.maxFuel or 100); me.fuelPerLapAC=num(car.fuelPerLap)
   me.fuelMaps=num(car.fuelMaps)
   me.hasBias=car.hasUserBrakeBias==true; me.compound=num(car.compoundIndex)
@@ -687,8 +815,8 @@ function M.read(F,dt)
   local okY,yaw=pcall(yawOf,car); me.yaw=okY and num(yaw) or 0
   -- Vitesse le long de la voiture (m/s, négative : elle recule ; 1.3.3 : marche arrière, jamais « à contresens »).
   local okZ,vz=pcall(forwardOf,car); me.vz=okZ and num(vz) or 0
-  pcall(readWheels,me,car)
  end
+ wheels(me,car)
  return true
 end
 -- Données de la voiture (lues une fois par voiture et composé) : courbes d'usure avant/arrière du composé monté,

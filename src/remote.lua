@@ -14,12 +14,12 @@
 -- existe déjà (boot.txt réécrit au lancement qui le compte) : ce reste est effacé à chaque écriture et à chaque
 -- suppression ; tout autre reste (paquet extrait, copie des fichiers remplacés, fichiers inconnus) est effacé par
 -- p.tidy, seulement sans repère ni démarrage surveillé (M.tidy de src/update.lua).
--- Chaque source garde la liste de ses fichiers (.files) : une source n'est utilisée que si tous ses fichiers sont là.
+-- Les nouvelles sources gardent, en plus de la liste .files, les tailles et empreintes dans .checksums.
 -- current/ puis backup/ gardent aussi la version par-dessus laquelle ils valent (.over) : ils ne portent que les fichiers
 -- qu'une copie a remplacés, et ne défont que cette copie-là (voir previous dans src/update.lua).
 -- Ce module peut tourner un lancement avec le src/update.lua d'une autre version (copie interrompue) : il n'en lit que
--- prefix, manifestVersion, parseReport et newer (présents depuis la 1.1.0) ; companion n'est lu que par p.companionLayout,
--- appelé par le seul src/update.lua qui le définit.
+-- prefix, manifestVersion, parseReport et newer (présents depuis la 1.1.0) ; companion n'est lu que par
+-- p.companionLayout et p.companionVersion, appelés par le seul src/update.lua qui le définit.
 -- Rappel facultatif posé par le script principal sur le port : port.beforeCopy(), appelé juste avant la copie finale
 -- (fichiers de l'app tenus ouverts à rendre : clips de voix préchargés).
 -- Le dossier de l'app (sur un autre disque que Documents, le plus souvent) ne reçoit que la copie finale : chaque fichier
@@ -46,7 +46,7 @@ end
 -- (pour les effacer une fois vides).
 local function scan(dir,rel,out,dirs)
  io.scanDir(dir,'*',function(name,attr)
-  if name=='.' or name=='..' or name=='' then return end
+  if name=='.' or name=='..' or name=='' or name:find('[/\\:]') then return end
   local path=rel=='' and name or rel..'/'..name
   if attr and attr.isDirectory then scan(dir..'/'..name,path,out,dirs); if dirs then out[#out+1]=path end
   elseif not dirs then out[#out+1]=path end
@@ -65,6 +65,7 @@ end
 -- Liste des fichiers d'une source (.files) : un chemin par ligne, chemins sûrs seulement, jugés par segment comme ceux du
 -- paquet (Update.safeRel, récrit ici : voir l'en-tête) : « notes..md » est un nom, « .. » jamais.
 local function safeRel(rel)
+ if type(Update.appFile)=='function' then return Update.appFile(rel) end
  if rel:find('[\\:]') then return false end
  for segment in (rel..'/'):gmatch('([^/]*)/') do
   local last=segment:sub(-1)
@@ -74,10 +75,11 @@ local function safeRel(rel)
 end
 local function parseList(text)
  if type(text)~='string' then return nil end
- local out={}
+ local out,seen={},{}
  for line in (text..'\n'):gmatch('([^\r\n]*)\r?\n') do
   if line~='' then
-   if not safeRel(line) then return nil end
+   if not safeRel(line) or seen[line:lower()] then return nil end
+   seen[line:lower()]=true
    out[#out+1]=line
   end
  end
@@ -90,6 +92,7 @@ local needed={'load','save','fileExists','deleteFile','copyFile','move','createD
 M.work='SpotterEngineer-update'
 M.list='.files'
 M.over='.over'
+M.checks='.checksums'
 -- Comparaison du paquet extrait : durée d'une tranche (s) ; la suite à l'image suivante (p.step).
 M.compareSlice=0.003
 -- Beta 2.3.0 : vérification d'un paquet téléchargé une étape par image (p.defer) ; false : tout de suite (tests).
@@ -117,7 +120,7 @@ function M.new(onRelease)
   pcall(io.createFileDir,f)
   local ok,r=pcall(io.save,f,t,true)
   if exists(f..'.bak') then pcall(io.deleteFile,f..'.bak') end
-  return ok and r~=false
+  return ok and r~=false and load(f)==t
  end
  local function delete(f)
   if exists(f) then pcall(io.deleteFile,f) end
@@ -157,10 +160,39 @@ function M.new(onRelease)
   return true
  end
  local function listOf(root) return root and parseList(load(root..'/'..M.list)) or nil end
+ -- Les sauvegardes historiques n'ont que .files. Les nouvelles portent aussi
+ -- une longueur et une empreinte par chemin, conservées lors de la promotion.
+ local function checksum(rel,data)
+  if type(data)~='string' or data=='' and rel:lower():match('%.lua$') then return nil end
+  local h=p.sha256(data)
+  return h and (#data..' '..h..' '..rel) or nil
+ end
+ local function checks(root,all)
+  local file=root..'/'..M.checks
+  if not exists(file) then return {} end
+  local body=load(file)
+  if not body then return nil end
+  local out,n={},0
+  for line in body:gmatch('[^\r\n]+') do
+   n=n+1
+   local path=line:match('^%d+ %x+ (.+)$')
+   if not path or path~=all[n] then return nil end
+   out[path]=line
+  end
+  if n==#all then return out end
+ end
+ local function verified(rel,data,index)
+  if data==nil or data=='' and rel:lower():match('%.lua$') then return false end
+  return not index[rel] or checksum(rel,data)==index[rel]
+ end
  local function complete(root)
   local all=listOf(root)
-  if not all then return false end
-  for _,rel in ipairs(all) do if not exists(root..'/'..rel) then return false end end
+  if not all then return false,M.list end
+  local index=checks(root,all)
+  if not index then return false,M.checks end
+  for _,rel in ipairs(all) do
+   if not verified(rel,load(root..'/'..rel),index) then return false,rel end
+  end
   return true
  end
  function p.get(url,headers,cb)
@@ -194,7 +226,14 @@ function M.new(onRelease)
  function p.markerFile() return marker end
  function p.marker() return load(marker) end
  -- Repère écrit puis relu : un repère qui ne s'écrit pas (disque plein, lecture seule) arrête l'opération.
- function p.mark(text) return save(marker,text) and load(marker)==text end
+ function p.mark(text,target,from)
+  -- Enregistrer la surveillance avant d'autoriser la première écriture dans
+  -- l'app. Un arrêt brutal après la levée du repère reste ainsi couvert.
+  if target and not p.bootSet(target,from,0) then return false end
+  if save(marker,text) then return true,target~=nil end
+  if target then p.bootClear() end
+  return false
+ end
  -- Repère levé : vrai seulement s'il n'existe plus.
  function p.clearMarker() return delete(marker) end
  function p.report(text) return save(report,text) end
@@ -210,8 +249,12 @@ function M.new(onRelease)
  end
  function p.bootSet(version,from,count) return save(bootFile,version..'\n'..(count or 0)..'\n'..(from or '')) end
  function p.bootClear() return delete(bootFile) end
- -- Première image atteinte : la version installée démarre ; la surveillance s'arrête.
- function p.bootOk() if exists(bootFile) then delete(bootFile) end end
+ -- Le script confirme sa version après plusieurs images et dessins valides.
+ function p.bootOk(running)
+  if not exists(bootFile) then return true end
+  if running and (p.boot()~=running or p.installedVersion()~=running) then return false end
+  return delete(bootFile)
+ end
  function p.failedNote(text) return save(failedFile,text) end
  function p.failed() return load(failedFile) end
  function p.clearFailed() return delete(failedFile) end
@@ -235,6 +278,19 @@ function M.new(onRelease)
   end
   return nil
  end
+ -- Version d'AdvancedIA installé (VERSION de son manifeste, « Beta 2.1.0 » -> « 2.1.0 »), ou nil s'il est absent ou
+ -- illisible : comparée à la version minimale d'un paquet (REQUIRES_ADVANCEDIA, relecture du 21/12/2026). Même dossier
+ -- que p.companionLayout ; appelé seulement par un src/update.lua qui définit companion.
+ function p.companionVersion()
+  if not app then return nil end
+  local parent=app:match('^(.*)/[^/]+$')
+  if not parent then return nil end
+  for _,name in ipairs(Update.companion.folders) do
+   local file=parent..'/'..name..'/manifest.ini'
+   if exists(file) then return Update.manifestVersion(load(file)) end
+  end
+  return nil
+ end
  -- Texte d'un fichier de l'app installée, ou nil.
  function p.appText(rel) return app and load(app..'/'..rel) or nil end
  -- Texte d'un fichier d'une source (next, current, backup), ou nil.
@@ -245,7 +301,15 @@ function M.new(onRelease)
  -- millier de fichiers) se fait par tranches de M.compareSlice : la première dès la fin de l'extraction, les suivantes
  -- à chaque image (p.step, appelé par Update.tick) : le pilote a pu repartir, jamais une longue image en piste. Rien
  -- n'est copié dans l'app avant la fin : une comparaison abandonnée laisse next/ sans liste, donc inutilisable.
- local job,staging=nil,nil
+ local job,staging,stageId=nil,nil,0
+ local pendingClean={}
+ local function discardDir(root)
+  pendingClean[#pendingClean+1]=root
+ end
+ function p.discard()
+  if job and job.copyFrom then discardDir(job.tmp) end
+  job=nil; staging=nil
+ end
  function p.step()
   local j=job
   if not j then return end
@@ -254,34 +318,47 @@ function M.new(onRelease)
    local rel=j.names[j.at]
    if not rel then
     job=nil
-    j.cb(not save(roots.next..'/'..M.list,table.concat(j.names,'\n')) and 'liste des fichiers' or nil)
+    if j.copyFrom then discardDir(j.tmp) end
+    local ok=save(roots.next..'/'..M.checks,table.concat(j.index,'\n'))
+     and save(roots.next..'/'..M.list,table.concat(j.names,'\n'))
+   -- Cette tentative a déjà vérifié tous les octets par tranches. La seconde
+   -- lecture complète aura lieu à l'arrêt, juste avant de remplacer les fichiers.
+   if not ok then j.cb('liste des fichiers') else j.cb(nil,true) end
     return
    end
+   local dst=roots.next..'/'..rel
    local want=p.entry(j.data,Update.prefix..rel)
-   if want==nil or load(roots.next..'/'..rel)~=want then job=nil; j.cb('fichier extrait different du paquet : '..rel); return end
+   local line=checksum(rel,want)
+   if not line or j.copyFrom and not copy(j.copyFrom..'/'..rel,dst) or load(dst)~=want then
+    p.discard(); j.cb('fichier extrait different du paquet : '..rel); return
+   end
+   j.index[j.at]=line
    j.at=j.at+1
   until clock()-started>=M.compareSlice
  end
  function p.stage(data,names,cb)
   if not ready then cb('unavailable'); return end
-  -- Une extraction plus ancienne (annulée) qui finirait après celle-ci est ignorée.
-  local mine={data=data,names=names,cb=cb,at=1}
-  job=nil; staging=mine
-  pcall(io.createDir,work); clear(work..'/next'); pcall(io.createDir,work..'/next')
-  local ok,err=pcall(io.extractFromZipAsync,data,work..'/next',{crucial=Update.prefix..'manifest.ini'},function(e)
-   if staging~=mine then return end
+  p.discard()
+  stageId=stageId+1
+  -- Deux extractions asynchrones ne ciblent jamais le même dossier. On ne rend
+  -- le résultat courant visible sous next/ qu'après le rappel de CSP.
+  local tmp=work..string.format('/incoming-%.0f-%.0f-%d',os.time(),math.floor(clock()*1000000),stageId)
+  local mine={data=data,names=names,cb=cb,at=1,index={},tmp=tmp}
+  staging=mine
+  pcall(io.createDir,work); pcall(io.createDir,tmp)
+  local ok,err=pcall(io.extractFromZipAsync,data,tmp,{crucial=Update.prefix..'manifest.ini'},function(e)
+   if mine.called then return end
+   mine.called=true
+   if staging~=mine then discardDir(tmp); return end
    staging=nil
-   if e and e~='' then cb(tostring(e)); return end
+   if e and e~='' then discardDir(tmp); cb(tostring(e)); return end
+   clear(work..'/next')
+   local moved,r=pcall(io.move,tmp,work..'/next',false)
+   if not moved or r==false then mine.copyFrom=tmp..'/'..Update.prefix:gsub('/$','') end
    job=mine; p.step()
   end)
-  if not ok then staging=nil; cb('extraction: '..tostring(err)) end
+  if not ok and staging==mine then staging=nil; discardDir(tmp); cb('extraction: '..tostring(err)) end
  end
- -- Fichiers de l'app que la copie d'une source va remplacer (contenu différent de la source ; le manifeste toujours),
- -- copiés dans current/ avec leur liste ; les fichiers identiques n'y vont pas (Beta 1.37 : la copie d'une mise à jour
- -- n'en écrit plus que la part qui change). Renvoie true, nil et les chiffres, ou false et le fichier en cause.
- -- Beta 2.3.1 : les chiffres portent aussi changed, les fichiers que la copie aura à écrire (différents, absents de
- -- l'app, le manifeste) : p.place(source,changed), dans la même image, ne relit plus les autres (un millier de
- -- fichiers lus deux fois à l'arrêt).
  function p.snapshot(source)
   if not ready then return false,'indisponible' end
   local started=clock()
@@ -290,28 +367,29 @@ function M.new(onRelease)
   if not names then return false,'liste des fichiers de '..tostring(source) end
   local root=roots.current
   clear(root); pcall(io.createDir,root)
-  local kept,seen,changed={},{},{}
+  local index=checks(from,names)
+  if not index then return false,M.checks end
+  local kept,seen,changed,signatures={},{},{},{}
   for _,rel in ipairs(names) do seen[rel]=true end
   if not seen['manifest.ini'] then names[#names+1]='manifest.ini' end
   for _,rel in ipairs(names) do
    local dst=app..'/'..rel
    if exists(dst) then
-    local keep=rel=='manifest.ini'
-    if not keep then
-     -- Source illisible : arrêt ici (jamais « identique » parce que les deux lectures ont échoué).
-     local new=load(from..'/'..rel)
-     if new==nil then return false,rel end
-     keep=load(dst)~=new
-    end
-    if keep then
-     if not copy(dst,root..'/'..rel) then return false,rel end
-     kept[#kept+1]=rel
+    local have=load(dst)
+    local new=load(from..'/'..rel)
+    if have==nil or not verified(rel,new,index) then return false,rel end
+    if rel=='manifest.ini' or have~=new then
+     local sig=checksum(rel,have)
+     if not sig or not copy(dst,root..'/'..rel) or load(root..'/'..rel)~=have then return false,rel end
+     kept[#kept+1]=rel; signatures[#signatures+1]=sig
      changed[#changed+1]=rel
     end
+   -- Les ajouts font toujours partie des fichiers relus par place avant la moindre écriture.
    else changed[#changed+1]=rel end
   end
   -- Version que la copie va installer : la seule par-dessus laquelle ces fichiers valent ; liste en dernier.
   if not save(root..'/'..M.over,p.sourceVersion(source) or '') then return false,M.over end
+  if not save(root..'/'..M.checks,table.concat(signatures,'\n')) then return false,M.checks end
   if not save(root..'/'..M.list,table.concat(kept,'\n')) then return false,M.list end
   if p.sourceVersion('current')~=p.installedVersion() or not complete(root) then return false,'manifest.ini' end
   return true,nil,{saved=#kept,ms=(clock()-started)*1000,changed=changed}
@@ -324,7 +402,10 @@ function M.new(onRelease)
   local root=roots[name]
   if not ready or not root then return false,'indisponible' end
   local all=listOf(root)
-  if not all or not complete(root) then return false,'source incomplete' end
+  if not all then return false,'source incomplete' end
+  local index=checks(root,all)
+  if not index then return false,M.checks end
+  -- Relire les données avant toute écriture, même après une longue attente à l'arrêt.
   if type(only)=='table' then
    local want={}
    for _,rel in ipairs(only) do want[rel]=true end
@@ -332,14 +413,19 @@ function M.new(onRelease)
    for _,rel in ipairs(all) do if want[rel] then some[#some+1]=rel end end
    all=some
   end
+  local content={}
+  for _,rel in ipairs(all) do
+   local data=load(root..'/'..rel)
+   if not verified(rel,data,index) then return false,rel end
+   content[rel]=data
+  end
   ordered(all)
   local started,copied=clock(),0
   watch(true)
   for _,rel in ipairs(all) do
    local src,dst=root..'/'..rel,app..'/'..rel
    -- Source illisible (antivirus, disque) : échec dit, jamais un fichier sauté comme « identique » (nil des deux côtés).
-   local want=load(src)
-   if want==nil then watch(false); return false,rel end
+   local want=content[rel]
    if want~=load(dst) then
     -- Surveillance réaffirmée à chaque fichier : CSP la rétablit seule au bout de quelques secondes.
     watch(true)
@@ -382,6 +468,7 @@ function M.new(onRelease)
   clear(bak); pcall(io.createDir,bak)
   for _,rel in ipairs(listOf(cur) or {}) do if not copy(cur..'/'..rel,bak..'/'..rel) then return false,rel end end
   if exists(cur..'/'..M.over) and not copy(cur..'/'..M.over,bak..'/'..M.over) then return false,M.over end
+  if exists(cur..'/'..M.checks) and not copy(cur..'/'..M.checks,bak..'/'..M.checks) then return false,M.checks end
   if not copy(cur..'/'..M.list,bak..'/'..M.list) or not complete(bak) then return false,M.list end
   clear(cur); clear(old)
   return true
@@ -421,6 +508,8 @@ function M.new(onRelease)
   local n=sweep and sweep.n or 0; sweep=nil
   local function gone(path) if exists(path) then pcall(io.deleteFile,path); if not exists(path) then n=n+1 end end end
   local dirs={work..'/next'}
+  for _,dir in ipairs(pendingClean) do dirs[#dirs+1]=dir end
+  pendingClean={}
   -- Copie d'une installation finie et ancienne version précédente : effacées seulement avec une version précédente
   -- complète dans backup/ (après une promotion refusée, elles peuvent porter la seule copie de cette version). current/
   -- encore à promouvoir (complet, version plus ancienne que l'installée, .over = version installée) : gardé, même avec
@@ -442,7 +531,7 @@ function M.new(onRelease)
   for _,name in ipairs(stray) do gone(work..'/'..name) end
   local listed=listOf(roots.backup)
   if listed then
-   local keep={[M.list]=true,[M.over]=true}; for _,rel in ipairs(listed) do keep[rel]=true end
+   local keep={[M.list]=true,[M.over]=true,[M.checks]=true}; for _,rel in ipairs(listed) do keep[rel]=true end
    for _,rel in ipairs(list(roots.backup) or {}) do if not keep[rel] then gone(roots.backup..'/'..rel) end end
    prune(roots.backup)
   end

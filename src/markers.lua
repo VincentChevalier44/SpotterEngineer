@@ -137,7 +137,11 @@ function M.ack(version)
 end
 function M.new() return {readAt=-1e9,text=nil,key=nil,serial=nil,fileSerial=nil,list={},said={},pending={},st={},dirty=false,ackAt=-1e9,lastAt=-1e9} end
 -- Nouvelle séance : chaque marqueur redevient « jamais dit » ; la clé est relue tout de suite.
-function M.reset(m) m.said={}; m.pending={}; m.st={}; m.text=nil; m.readAt=-1e9; m.lastAt=-1e9 end
+function M.reset(m)
+ m.said={}; m.pending={}; m.st={}; m.text=nil; m.readAt=-1e9; m.lastAt=-1e9
+ m.key=nil; m.serial=nil; m.list={}; m.dirty=false
+ m.fileSerial=nil; m.fileKey=nil; m.fileList=nil
+end
 -- Message reçu sur le canal de la suite. Renvoie le texte de l'ack à envoyer, ou nil.
 function M.onMessage(m,data,now,version)
  local f=M.message(data)
@@ -149,7 +153,7 @@ end
 -- Lecture de la clé (toutes les M.READ s, ou tout de suite après un message « markers ») ; ctx.recall(clé),
 -- ctx.trackKey (clé du circuit chargé ou nil), ctx.markersFile(clé) : texte du fichier ou nil.
 function M.read(m,ctx,now)
- if not m.dirty and now-m.readAt<M.READ then return end
+ if not m.dirty and now>=m.readAt and now-m.readAt<M.READ then return end
  m.dirty=false; m.readAt=now
  local text=ctx.recall and ctx.recall(M.KEY) or nil
  if type(text)~='string' then text=nil end

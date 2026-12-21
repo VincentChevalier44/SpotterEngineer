@@ -73,6 +73,17 @@ function M.note(s,id,...) local n=Catalog.notes[id]; return string.format(n[s.la
 local function singular(lang,v) if Catalog.rule(lang,'singular')=='lt2' then return v<2 end return v==1 end
 -- Unités accordées (clip au pluriel -> clip au singulier) quand elles suivent un nombre.
 local SINGULAR={laps='lapOne',seconds='secondOne',placesGained='placeGained',placesLost='placeLost',overtakes='overtakeOne'}
+local UNIT={minutes=true}
+for plural,one in pairs(SINGULAR) do UNIT[plural]=true; UNIT[one]=true end
+-- Même accord pour les durées lues chiffre par chiffre et les autres quantités.
+local function appendUnit(out,lang,value,plural)
+ local unit=singular(lang,value) and SINGULAR[plural] or plural
+ local prev=out[#out]
+ if value==1 and type(prev)=='table' and prev.int==1 and not prev.digit and Catalog.oneWord(lang,unit) then
+  prev.one=unit
+ end
+ out[#out+1]=unit
+end
 -- Nombre en atomes : signe, entier (0 à Catalog.maxSpoken ; au-delà de Catalog.maxNumber, dit avec le clip « cent »,
 -- voir hundreds ; plus grand : écrit seulement), virgule et chiffres des décimales (zéros de fin retirés : « 1 », jamais
 -- « 1,0 »). Renvoie la valeur dite.
@@ -114,20 +125,14 @@ function M.expand(s,parts,joined)
    local v,tenths=secondsValue(p.n,p.dec)
    if tenths and joined~=false then out[#out+1]={sec=tenths}
    else
-    if (p.dec or 0)>=2 and math.abs(p.n)<=Catalog.maxTenths/10 then v=numberParts(out,math.abs(p.n),p.dec)
+    if (p.dec or 0)>=2 and math.abs(p.n)<(Catalog.maxTenths+1)/10 then v=numberParts(out,math.abs(p.n),p.dec)
     else v=numberParts(out,v,tenths and 1 or 0) end
-    out[#out+1]=singular(s.lang,v) and 'secondOne' or 'seconds'
+    appendUnit(out,s.lang,v,'seconds')
    end
    last=nil
   elseif type(p)=='table' and p.n~=nil then last=numberParts(out,p.n,p.dec)
   elseif type(p)=='string' and last and SINGULAR[p] then
-   local unit=singular(s.lang,last) and SINGULAR[p] or p
-   -- 1 entier suivi d'une unité au singulier : le « un » accordé de la langue (Catalog.oneWord), écrit « 1 ».
-   local prev=out[#out]
-   if last==1 and unit~=p and type(prev)=='table' and prev.int==1 and not prev.digit and Catalog.oneWord(s.lang,unit) then
-    out[#out]={int=1,one=unit}
-   end
-   out[#out+1]=unit; last=nil
+   appendUnit(out,s.lang,last,p); last=nil
   else out[#out+1]=p; last=nil end
  end
  return out
@@ -174,7 +179,9 @@ local function hundreds(s,n,list)
  return true
 end
 -- Chemins des clips des atomes (textes écrits seulement ignorés), ou nil si l'un manque.
-function M.paths(s,atoms)
+-- Un nombre peut occuper plusieurs clips. Repérer les mots du catalogue pendant l'expansion
+-- pour ne jamais remplacer un chiffre par la prise du commentaire qui suit.
+function M.paths(s,atoms,slots)
  local list={}
  for k=1,#atoms do
   local a=atoms[k]
@@ -183,6 +190,7 @@ function M.paths(s,atoms)
   elseif not (type(a)=='table' and a.text) then
    local rel=relative(s,a)
    if not rel or not s.files[rel] then return nil end
+   if slots and type(a)=='string' then slots[k]=#list+1 end
    list[#list+1]=s.root..'/'..voiced(s,rel)
   end
  end
@@ -200,8 +208,9 @@ local function textOf(s,atoms)
  local words={}
  local open=false   -- dernier mot : nombre en cours (virgule et chiffres collés)
  local spoken=false -- dernier mot : clip, nombre ou position (pas un texte écrit seulement)
- local function add(word,isSpoken)
-  if spoken and capital(word) and #words>0 and not words[#words]:find('[%.!?:;]$') then words[#words]=words[#words]..'.' end
+ local function add(word,isSpoken,unit)
+  -- Les noms allemands prennent une majuscule, y compris les unités après un nombre.
+  if spoken and not (open and unit) and capital(word) and #words>0 and not words[#words]:find('[%.!?:;]$') then words[#words]=words[#words]..'.' end
   words[#words+1]=word; spoken=isSpoken; open=false
  end
  for k=1,#atoms do
@@ -214,7 +223,7 @@ local function textOf(s,atoms)
   elseif type(a)=='table' and a.text then add(a.text,false)
   else
    local c=Catalog.clips[a]
-   if c then add(c['text'..s.lang] or c.textEN,true) end
+   if c then add(c['text'..s.lang] or c.textEN,true,UNIT[a]) end
   end
  end
  -- Espace retirée devant un point ou une virgule seulement (« : » garde l'espace de la typographie française).
@@ -227,6 +236,51 @@ function M.secondsText(lang,v,dec)
  local mark=Catalog.rule(lang,'decimal')
  if mark~='.' then num=num:gsub('%.',function() return mark end) end
  return num..' '..Catalog.rule(lang,singular(lang,v) and 'second' or 'seconds')
+end
+local function raceTake(s,takes)
+ local n=s.vary~=false and (takes.last or 0)+1 or 1
+ if not takes[n] then n=1 end
+ takes.last=n
+ return takes[n]
+end
+-- L'écart et son unité restent ensemble. Chaque commentaire suivant une mesure
+-- constitue une phrase autonome, y compris entre l'écart devant et celui derrière.
+local GAP_COMMENTS={closing=true,escaping=true,gapStable=true,hesClosing=true,pullingAway=true}
+local function raceClips(s,role,atoms,clips,slots)
+ local bank=s.race
+ local byID=bank and bank.lang==s.lang and bank[role]
+ if not byID or not next(byID) then return end
+ local first,last=1,#atoms
+ local verdict=atoms[last]
+ if atoms[1]=='gapAhead' or atoms[1]=='gapBehind' then
+  for i=2,last do
+   local part=atoms[i]
+   local takes=byID[part]
+   if takes and takes[1] and GAP_COMMENTS[Catalog.clips[part].of or part] then
+    clips[slots[i]]=raceTake(s,takes)
+   end
+  end
+  return
+ elseif type(verdict)=='string' and verdict:match('^debrief') then
+  first=last
+ elseif atoms[1]=='liftCoast' and atoms[2]=='fuelTarget' then
+  last=1 -- Consigne autonome avant la cible chiffrée.
+ end
+ -- Une position est un clip autonome du pack, même au milieu de « dernier tour, P3, défends ».
+ -- Pour le reste, toute la consigne doit être disponible avant de choisir la moindre prise.
+ for i=first,last do
+  local part=atoms[i]
+  if type(part)=='table' then
+   if not part.text and not part.pos then return end
+  else
+   local takes=byID[part]
+   if not takes or not takes[1] then return end
+  end
+ end
+ for i=first,last do
+  local part=atoms[i]
+  if type(part)=='string' then clips[slots[i]]=raceTake(s,byID[part]) end
+ end
 end
 -- Annonce : role 'spotter' ou 'engineer', key (dédoublonnage), prio 1..5, parts, opts {ttl, cooldown, text, kind, once,
 -- fresh, tone}. once : annonce d'un instant, jamais redite si une annonce plus urgente la coupe ; fresh : un état nouveau,
@@ -266,18 +320,20 @@ function M.say(s,role,key,prio,parts,now,opts)
  -- Clips groupés (« 9,3 secondes ») d'abord ; s'il en manque, la durée est lue chiffre par chiffre.
  local atoms=M.expand(s,parts)
  s.female=role~='engineer'
- local clips=M.paths(s,atoms)
+ local slots=s.race and {} or nil
+ local clips=M.paths(s,atoms,slots)
  if not clips then
   local digits=M.expand(s,parts,false)
-  clips=M.paths(s,digits)
+  clips=M.paths(s,digits,slots)
   if clips then atoms=digits end
  end
  -- s.prefix (Beta 2.0.0, radio de la voiture regardée, src/spectator.lua) : nom de la voiture et CAMÉRA devant le texte.
+ if clips and slots then raceClips(s,role,atoms,clips,slots) end
  local text=opts.text or textOf(s,atoms)
  if s.prefix then text=s.prefix..text end
  return Voice.say(s.voice,{key=key,role=role,prio=prio,clips=clips,text=text,ttl=opts.ttl or Voice.TTL,
   cooldown=opts.cooldown or 0,kind=opts.kind,chirp=s.chirp,once=opts.once,fresh=opts.fresh,sense=sense,tone=opts.tone,
   -- Annonce de la voiture regardée (src/spectator.lua) : jamais gardée dans la mémoire du joueur au rechargement.
-  cam=s.prefix~=nil},now)
+  cam=s.prefix~=nil,attack=opts.attack},now)
 end
 return M
