@@ -8,7 +8,7 @@
 
 ❤️ **Support my work:** SpotterEngineer is free and stays free. If you enjoy it and want to give me a little boost, you can support me on Patreon: [WHK Racing](https://www.patreon.com/cw/WHKRacing). Thank you!
 
-<p align="center"><a href="https://www.patreon.com/cw/WHKRacing" target="_blank"><img src="docs/patreon.png" alt="Support SpotterEngineer on Patreon" width="100%"></a></p>
+<p align="center"><a href="https://www.patreon.com/cw/WHKRacing" target="_blank"><img src="docs/patreon.gif" alt="Support SpotterEngineer on Patreon" width="70%"></a></p>
 
 SpotterEngineer is a Lua app for Assetto Corsa running on Custom Shaders Patch (CSP). It talks to you on the radio, in English, or in French, Italian, Spanish or German with a language pack, with two separate roles:
 
