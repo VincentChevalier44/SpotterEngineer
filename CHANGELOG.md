@@ -14,7 +14,7 @@ All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires A
 
 - Race information and engineer calls (priority 3 and below) wait for a calm moment on track: 2 s after the end of each safety call, then until no car is alongside, being confirmed, coming up or within 5 m in the next lane. They no longer start in the middle of a fight, only to be cut by a side-by-side call two or three times in a row.
 - A priority 3 call valid for at least 10 s still goes 2 s before it expires, even in traffic. Calls about the nearby car (blue flag coming, place given back, backmarker, faster car behind) only wait for the end of the alert. Nothing is held during the formation lap or a rolling start.
-- An engineer priority call ("Box, box", damage) cut off by the spotter is said again up to twice (was once).
+- An engineer priority call ("Box, box", damage) cut off by the spotter is said again at most twice (until now it could be cut and said again as long as it was valid).
 - Camera hops: an arrival briefing still waiting for a calm moment when the camera moves on no longer uses up the next one, so the next car watched gets its briefing.
 - *"You're within a second"* and *"He's within a second behind"* are no longer cut mid-sentence when the gap hovers around one second: they stop only above 1.4 s.
 - The session journal notes the calls said again after a cut and the calls stopped while being said.
