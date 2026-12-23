@@ -192,22 +192,36 @@ function M.companionManifest(folder)
 end
 function M.superhudManifest() return M.companionManifest('SuperHUD') end
 function M.setupLabManifest() return M.companionManifest('SetupLab') end
-function M.aiLineStudioManifest() return M.companionManifest('AILineStudio') end
--- Clé du circuit chargé, règle de TrackFile.key d'AdvancedIA (reprise par AILineStudio, contrat confirmé le 30/11/2026) :
--- « track », ou « track__layout » ; lettres, chiffres, « _ » et « - » seulement, 96 caractères au plus ; sinon nil.
+-- AILineStudio : dossier WHK_AILineStudio depuis sa 2.0 (« WHK AI LineStudio »), sinon l'ancien dossier AILineStudio.
+function M.aiLineStudioManifest() return M.companionManifest('WHK_AILineStudio') or M.companionManifest('AILineStudio') end
+-- Clé du circuit chargé, règle de TrackFile.key d'AdvancedIA (src/trackfile.lua, reprise par AILineStudio, contrat
+-- confirmé le 30/11/2026) : « track », ou « track__layout » ; lettres, chiffres, « _ » et « - » seulement, 96
+-- caractères au plus ; sinon nil. Un tracé de Content Manager avec des espaces (« AE NordTouristBTGB ») devient
+-- « -sp-AE_sNordTouristBTGB » (« _ » doublé, espace en « _s ») ; un tracé qui commence par « -sp- » est préfixé de même.
 local function plainId(v,allowEmpty)
  if type(v)~='string' or #v>96 then return false end
  if v=='' then return allowEmpty end
  return v:match('^[%w_%-]+$')~=nil
+end
+function M.trackKeyOf(track,layout)
+ if not plainId(track,false) then return nil end
+ if layout==nil then layout='' end
+ if not plainId(layout,true) then
+  if type(layout)~='string' or #layout>96 or not layout:match('^[%w_%-][%w_ %-]*[%w_%-]$') then return nil end
+  layout='-sp-'..layout:gsub('_','__'):gsub(' ','_s')
+ elseif layout:sub(1,4):lower()=='-sp-' then
+  layout='-sp-'..layout:gsub('_','__')
+ end
+ local key=layout=='' and track or track..'__'..layout
+ return #key<=96 and key or nil
 end
 function M.trackKey()
  if not callable(ac.getTrackID) then return nil end
  local okT,track=pcall(ac.getTrackID)
  local layout=''
  if callable(ac.getTrackLayout) then local okL,l=pcall(ac.getTrackLayout); if okL and type(l)=='string' then layout=l end end
- if not okT or not plainId(track,false) or not plainId(layout,true) then return nil end
- local key=layout=='' and track or track..'__'..layout
- return #key<=96 and key or nil
+ if not okT then return nil end
+ return M.trackKeyOf(track,layout)
 end
 -- Dossier Documents/Assetto Corsa (ac.FolderID.ACDocuments, comme AILineStudio ; sinon le parent de cfg/extension/state).
 local function acDocuments()

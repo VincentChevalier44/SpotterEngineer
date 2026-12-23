@@ -65,4 +65,27 @@ check(not m.key and not m.fileKey and not m.fileList and not m.serial and #m.lis
 track.recall=function()return 'v=1;key=bbb;serial=1;count=1;m=0.20:narrow' end
 Markers.read(m,track,2+Markers.READ+.1)
 check(m.key=='bbb' and #m.list==1 and m.list[1].pos==.2,'même numéro de série sur une autre piste')
+
+-- AILineStudio 2.0 (dossier WHK_AILineStudio, NAME « WHK AI LineStudio ») et clé des tracés de CM avec espaces.
+check(Markers.installed('[ABOUT]\r\nNAME = WHK AI LineStudio\r\nVERSION = 2.0.1\r\n'),'nom de la 2.0')
+check(Markers.installed('[ABOUT]\nNAME=AILineStudio\n'),'ancien nom')
+check(not Markers.installed('NAME = WHK AI LineStudio Pro') and not Markers.installed('NAME = SuperHUD')
+ and not Markers.installed(nil),'autre app')
+ac=ac or {}
+local Port=require('src/port')
+local companion,seen=Port.companionManifest,{}
+Port.companionManifest=function(f) seen[#seen+1]=f; return f=='WHK_AILineStudio' and 'NAME = WHK AI LineStudio' or nil end
+check(Markers.installed(Port.aiLineStudioManifest()) and seen[1]=='WHK_AILineStudio','nouveau dossier cherché d\'abord')
+Port.companionManifest=function(f) return f=='AILineStudio' and 'NAME=AILineStudio' or nil end
+check(Markers.installed(Port.aiLineStudioManifest()),'ancien dossier')
+Port.companionManifest=function() return nil end
+check(Port.aiLineStudioManifest()==nil,'aucun dossier')
+Port.companionManifest=companion
+check(Port.trackKeyOf('ks_nordschleife','AE NordTouristBTGB')=='ks_nordschleife__-sp-AE_sNordTouristBTGB','tracé avec espaces')
+check(Port.trackKeyOf('imola','')=='imola' and Port.trackKeyOf('imola',nil)=='imola','sans tracé')
+check(Port.trackKeyOf('ks_nordschleife','touristenfahrten')=='ks_nordschleife__touristenfahrten','tracé simple')
+check(Port.trackKeyOf('t','a_b c')=='t__-sp-a__b_sc','« _ » doublé')
+check(Port.trackKeyOf('t','-sp-x_y')=='t__-sp--sp-x__y','tracé qui commence par -sp-')
+check(not Port.trackKeyOf('t',' a') and not Port.trackKeyOf('t','a ') and not Port.trackKeyOf('t','a.b c'),'bord ou point')
+check(not Port.trackKeyOf('my track','x') and not Port.trackKeyOf(('t'):rep(90),'layout one'),'circuit, longueur')
 print('links: '..checks..' checks passed')

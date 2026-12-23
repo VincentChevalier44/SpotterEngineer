@@ -137,6 +137,8 @@ end
 -- Un ordre déjà en cours est aussi périmé que sa reprise en file. Une purge
 -- sans diffusion, au contraire, doit réarmer une alerte qui reste vraie.
 local function missed(call) return call and call.dropped and not call.completed end
+-- Zone jaune redevenue simple : tenue ZONE_DOWN s (horloge réelle) avant d'être redite.
+M.ZONE_DOWN=1
 local function flags(s,ctx,cur,p)
  local v=ctx.voice
  local enabled=ctx.cfg.raceControl and ctx.cfg.spotterOn~=false
@@ -156,9 +158,19 @@ local function flags(s,ctx,cur,p)
  end
  if s.redCall then Voice.cancel(v,RED); s.redCall=nil end
  cur.redCall=nil
- if not cur.zone then s.zoneCall=nil; return end
+ if not cur.zone then s.zoneCall=nil; s.zoneLevel=nil; s.zoneDownAt=nil; return end
  local entry=not p or not p.zone or p.red
- local changed=p and p.zoneDouble~=cur.zoneDouble
+ -- Niveau annoncé (s.zoneLevel) : la montée en double est dite aussitôt, la redescente en simple après ZONE_DOWN s à ce
+ -- niveau ; un aller-retour plus court n'est pas redit (essais du 22/12/2026 à Spa : niveau publié par AdvancedIA
+ -- basculé deux fois en une seconde, « jaune, double jaune, jaune » dits coup sur coup).
+ local double=cur.zoneDouble==true
+ local changed=false
+ if entry or s.zoneLevel==nil then s.zoneLevel=double; s.zoneDownAt=nil
+ elseif double and not s.zoneLevel then changed=true; s.zoneLevel=true; s.zoneDownAt=nil
+ elseif not double and s.zoneLevel then
+  s.zoneDownAt=s.zoneDownAt or ctx.real
+  if ctx.real-s.zoneDownAt>=M.ZONE_DOWN then changed=true; s.zoneLevel=false; s.zoneDownAt=nil end
+ else s.zoneDownAt=nil end
  if entry or changed then
   Voice.cancel(v,AFTER_ZONE)
   s.zoneCall=nil
@@ -166,10 +178,10 @@ local function flags(s,ctx,cur,p)
  if entry then Voice.cancel(v,AFTER_GREEN); s.greenPending=false; s.vscGo=false end
  s.zoneAt=ctx.real
  if not enabled or s.zoneCall and not missed(s.zoneCall) then return end
- local parts={cur.zoneDouble and 'yellow2' or 'yellow'}
+ local parts={s.zoneLevel and 'yellow2' or 'yellow'}
  local m=ctx.link.d.zoneDistance
  if m and m>0 then parts[2]={text=Say.note(ctx.say,'inMeters',math.floor(m/10+0.5)*10)} end
- if say(ctx,'zone',cur.zoneDouble and 1 or 2,parts,{ttl=4}) then s.zoneCall=Voice.find(v,'zone') end
+ if say(ctx,'zone',s.zoneLevel and 1 or 2,parts,{ttl=4}) then s.zoneCall=Voice.find(v,'zone') end
 end
 -- Un rappel de fermeture peut rester vrai sans nouveau front (fenêtre courte,
 -- plan devenu irréalisable, stands rouverts). Ne le taire que pour un plan
@@ -817,6 +829,20 @@ local SLOW_HOLD=3
 -- interdit : « voiture à gauche, toujours là, dégagé » à chaque voisine).
 -- (Les « dégagé » y sont tus plus bas, dans leur propre branche.)
 local ROLL_SILENT={stillLeft=true,stillRight=true}
+-- Circulation proche (essai du 23/12/2026 : écarts, position et « dans la seconde » coupés quatre fois en 25 s) : voiture
+-- à côté (confirmée, en confirmation ou à la portière), qui arrive (M.incoming), ou dans la voie voisine à moins de
+-- TRAFFIC.gap m pare-chocs à pare-chocs. La radio garde alors les annonces de priorité 3 et plus (Voice.hold), et
+-- TRAFFIC.hold s après : elles ne commencent plus pour être coupées par le côte à côte.
+local TRAFFIC={hold=1.5,gap=5}
+local function traffic(s,p,pc)
+ if p.left or p.right or p.rawLeft or p.rawRight or p.candL or p.candR or s.incomingCar or next(s.incomingSince) then return true end
+ for k=1,p.count do
+  local c=p.list[k]
+  local alat=math.abs(c.lat)
+  if alat>=pc.laneMin and alat<=pc.laneMax and math.abs(c.long)<pc.length+TRAFFIC.gap then return true end
+ end
+ return false
+end
 local function announceSide(s,ctx,e)
  local key='side:'..e
  if e=='three' then Voice.cancel(ctx.voice,BOTH_SIDES) end
@@ -864,6 +890,9 @@ local function side(s,ctx,audible)
  elseif s.incomingCar or next(s.incomingSince) then
   U.wipe(s.incomingSince); s.incomingCar=nil; Voice.cancel(ctx.voice,INCOMING_CALL)
  end
+ -- Sous Proximity.minKmh (grille, épingle), le côte à côte est gelé ; tour de formation et départ lancé (deux colonnes,
+ -- côtés tus après la première annonce) : aucune garde.
+ if not roll and me.kmh>=pc.minKmh and traffic(s,p,pc) then Voice.hold(ctx.voice,ctx.real+TRAFFIC.hold) end
  -- Début de chaque épisode (voiture qui arrive de ce côté) : « dégagé » ne vaut que si son annonce a été entendue.
  if p.left and not s.wasL then s.sideAtL=ctx.real end
  if p.right and not s.wasR then s.sideAtR=ctx.real end
@@ -1012,13 +1041,18 @@ local function live(s,ctx)
  -- derrière dont l'écart n'est pas connu ne laisse pas « libre ».
  local free=not (behind and not gb) and (not gb or gb>LIVE.free)
  if free then for _,h in pairs(s.closing) do if #h>0 and h[#h].g<LIVE.free then free=false; break end end end
- if not ga or ga>LIVE.attackOut or s.inAheadCar~=ahead and s.inAhead then Voice.cancel(ctx.voice,ATTACK)
+ -- Écart repassé juste au-dessus du seuil (essai du 23/12/2026) : l'annonce est retirée de la file, mais une phrase
+ -- commencée finit (un écart qui oscille autour d'une seconde ne la coupe plus en plein mot) ; arrêtée au-dessus de
+ -- LIVE.out, sans écart connu ou pour une autre voiture.
+ if not ga or ga>LIVE.out or s.inAheadCar~=ahead and s.inAhead then Voice.cancel(ctx.voice,ATTACK)
+ elseif ga>LIVE.attackOut then Voice.drop(ctx.voice,'inSecond'); Voice.drop(ctx.voice,'clearBehind')
  elseif not free then
   Voice.cancel(ctx.voice,CLEAR_BEHIND)
   local call=Voice.find(ctx.voice,'inSecond')
   if call and call.sense and call.sense:find('clearBehind',1,true) then Voice.cancel(ctx.voice,ATTACK) end
  end
- if not gb or gb>LIVE.inside or s.inBehindCar~=behind and s.inBehind then Voice.cancel(ctx.voice,HE_IN_SECOND) end
+ if not gb or gb>LIVE.out or s.inBehindCar~=behind and s.inBehind then Voice.cancel(ctx.voice,HE_IN_SECOND)
+ elseif gb>LIVE.inside then Voice.drop(ctx.voice,'heInSecond') end
  local attack=not conserve and cfg.anticipation and free and ctx.now-s.clearBehindAt>LIVE.again
  if cfg.gaps and cfg.gapEvents then
   if ahead~=s.inAheadCar or not ga or ga>LIVE.out then s.inAhead=false; s.inAheadCar=ahead end
@@ -1363,9 +1397,13 @@ local function extras(s,ctx)
  end
 end
 -- Limites de piste du joueur : coupe comptée par AC ou tour invalidé (avertissements officiels d'AdvancedIA : extras).
+-- Voiture conduite par l'IA (pilote automatique de CSP, essais du 22/12/2026) : il invalide chaque tour, qui repartait
+-- valide sur la ligne ; « coupe de piste » était dite à chaque passage, sans personne au volant à prévenir.
 local function limits(s,ctx)
  local F=ctx.F; local me=F.me; local car=F.cars[F.player]
- if not ctx.cfg.trackLimits or not car or not car.valid or car.pitlane then s.cuts=me.cuts or 0; s.lapValid=me.lapValid; return end
+ if not ctx.cfg.trackLimits or not car or not car.valid or car.pitlane or car.ai then
+  s.cuts=me.cuts or 0; s.lapValid=me.lapValid; return
+ end
  -- Après une reprise (Spotter.resync, s.cuts nil) : compteur du moment pris comme référence, en silence.
  if s.cuts~=nil and ((me.cuts or 0)>s.cuts or (s.lapValid and me.lapValid==false)) then say(ctx,'limits',2,{'trackCut'},{ttl=4,cooldown=5}) end
  s.cuts=me.cuts or 0; s.lapValid=me.lapValid

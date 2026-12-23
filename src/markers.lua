@@ -112,10 +112,14 @@ function M.parseFile(text)
  table.sort(list,function(a,b) return a.pos<b.pos end)
  return list
 end
--- Manifeste d'AILineStudio installé (NAME=AILineStudio).
+-- Manifeste d'AILineStudio installé : NAME=AILineStudio, ou NAME=WHK AI LineStudio depuis sa 2.0 (WHK_AILineStudio).
+M.NAMES={['AILineStudio']=true,['WHK AI LineStudio']=true}
 function M.installed(text)
  if type(text)~='string' then return false end
- for line in text:gmatch('[^\r\n]+') do if line:match('^%s*NAME%s*=%s*AILineStudio%s*$') then return true end end
+ for line in text:gmatch('[^\r\n]+') do
+  local name=line:match('^%s*NAME%s*=%s*(.-)%s*$')
+  if name and M.NAMES[name] then return true end
+ end
  return false
 end
 -- Message du canal de la suite : champs (v, type, from…) ou nil.

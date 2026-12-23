@@ -43,6 +43,14 @@ V.step(v,a.radioNow+.35)
 check(v.current and v.current.key=='urgent' and #v.queue==0,'une alerte coupe le test sans redite')
 check(v.heard.boxThisLap==nil,'les essais ne masquent jamais un ordre à venir')
 V.stop(v)
+-- Journal de session (essai du 23/12/2026) : reprise après une coupure et phrase arrêtée en cours, notées.
+do
+ local m=#logs
+ v.onEvent('replay',{key='gaps'}); v.onEvent('stopped',{key='side:stillLeft'},'cancel'); v.onEvent('stopped',{key='hazard'},'obsolete')
+ check(#logs==m+3 and logs[m+1]:find('radio reprise après coupure : gaps',1,true) and logs[m+2]:find('radio arrêtée en cours (annulée) : side:stillLeft',1,true)
+  and logs[m+3]:find('radio arrêtée en cours (plus valable) : hazard',1,true),'reprise et arrêt au journal')
+ for k=#logs,m+1,-1 do logs[k]=nil end
+end
 -- Une tentative d'enregistrement perdue ne consomme pas la demande.
 a.set('volume',1.3);failSave=true;frames(24)
 check(writes>=1 and not saved,'échec simulé')

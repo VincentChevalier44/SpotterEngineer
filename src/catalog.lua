@@ -2,8 +2,9 @@
 -- Beta 2.3.0 : l'app ne porte que l'anglais ; chaque autre langue vient d'un pack (src/langpack.lua, C.install) qui
 -- donne ses textes, ses noms de fichiers (sinon ceux de l'anglais), ses précisions écrites et ses règles des nombres. Les annonces sont des
 -- suites de clips (phrases composées) ; un clip absent du disque rend l'annonce écrite seulement (radio de l'overlay).
--- Les textes sont ceux réellement dits. Tous les clips sont générés par tools/generer_voix.py (ingénieur : même voix que
--- les clips d'origine 01 à 34, edge-tts en-US-GuyNeural, packs : meta.voice ; spotter : voix féminine, voir C.femaleVoices) ; liste : vox/VOICE_CLIPS.md, refaite par
+-- Les textes sont ceux réellement dits. Voix Qwen3-TTS depuis la Beta 2.3.3, générées hors du dépôt puis traitées par la
+-- chaîne radio de tools/generer_voix.py ; C.voices et C.femaleVoices (packs : meta.voice, meta.femaleVoice) : voix
+-- edge-tts des brouillons de cet outil ; liste : vox/VOICE_CLIPS.md, refaite par
 -- tests/run.py à partir de ce fichier. Sous-dossiers : nombres (num/), durées (sec/), positions (pos/) ; bornes et
 -- nombre de fichiers attendus définis ici seulement (C.maxNumber, C.maxTenths, C.maxPosition, C.fileCount).
 local C={}

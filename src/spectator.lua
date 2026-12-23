@@ -20,6 +20,8 @@ M.PARK=10
 -- Audit du 14/12/2026 (journal du 14/12 : « Tu es P10 », « P8 », « P6 » en 7 s, la caméra passant d'une voiture à
 -- l'autre) : un briefing d'arrivée au plus toutes les BRIEF_AGAIN s, d'une voiture regardée à l'autre.
 M.BRIEF_AGAIN=20
+-- Délai du briefing d'arrivée (s) : au-delà, il n'est plus dit.
+M.BRIEF_TTL=6
 -- Champs du pont communs à toutes les voitures (liste blanche) : tout le reste garde sa valeur neutre.
 -- standing (départ, tour de formation, départ lancé) et serial (redémarrage d'AdvancedIA) : sans eux, une formation
 -- se disait « FCY » et un départ lancé donnait du côte à côte (relecture du 15/11/2026).
@@ -112,7 +114,7 @@ local function briefing(x,i)
  local parts={}
  if x.cfg.positionCalls~=false then parts[1]={pos=me.position} end
  if x.cfg.gaps==false or Link.neutralised(d) then
-  if #parts>0 then return saySpotter(x,'gaps',3,parts,{ttl=6}) end
+  if #parts>0 then return saySpotter(x,'gaps',3,parts,{ttl=M.BRIEF_TTL}) end
   return
  end
  local ahead,behind=Position.neighbours(F,me)
@@ -120,7 +122,7 @@ local function briefing(x,i)
  if g then parts[#parts+1]='gapAhead'; parts[#parts+1]={n=g,dec=x.cfg.gapDecimals,unit='s'} end
  local gb=behind and Timing.gap(x.timing,i,behind,x.now,true) or nil
  if gb then parts[#parts+1]=g and 'andBehind' or 'gapBehind'; parts[#parts+1]={n=gb,dec=x.cfg.gapDecimals,unit='s'} end
- if #parts>0 then return saySpotter(x,'gaps',3,parts,{ttl=6}) end
+ if #parts>0 then return saySpotter(x,'gaps',3,parts,{ttl=M.BRIEF_TTL}) end
 end
 -- Première image sur la voiture (e vide) : appel aux stands, pneus et freins du moment pris comme référence, en silence
 -- (revue du 16/11/2026 : « box ce tour-ci », « pneus en surchauffe », « freins très chauds » dits d'un coup à l'arrivée
@@ -183,6 +185,9 @@ function M.step(st,ctx,i,playerSpotter)
   local was=st.index
   st.index=i
   ctx.voice.logStartSerial=ctx.voice.serial or 0
+  -- Briefing d'arrivée encore en file au départ de la caméra (Beta 2.3.3 : gardé par la circulation autour de la voiture
+  -- quittée, Voice.hold) : jamais entendu, il ne compte pas dans BRIEF_AGAIN, la voiture suivante a le sien.
+  if st.briefAt and ctx.real-st.briefAt<=M.BRIEF_TTL and Voice.pending(ctx.voice,'gaps') then st.briefAt=nil end
   if was>=0 or i>=0 then Voice.purge(ctx.voice,function(q) return tostring(q.key):sub(1,5)~='test:' end,true) end
   if i<0 then
    -- Retour au joueur : rien de ce qui a changé pendant ce temps n'est redit (chaque détecteur de son spotter repart de

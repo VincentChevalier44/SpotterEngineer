@@ -1,6 +1,6 @@
 # Voice clips (English, built in)
 
-Engineer: en-US-GuyNeural; spotter: en-US-JennyNeural (edge-tts). The spotter's own calls are in place;
+Engineer and spotter: original voices made with Qwen3-TTS (Apache 2.0, generated offline, no real person cloned), British accent. The spotter's own calls are in place;
 her copies of the shared calls, numbers, durations and positions are in `F/`. Radio effect, VBR MP3 24 kHz mono,
 named .wav: Assetto Corsa reads the content, not the extension.
 

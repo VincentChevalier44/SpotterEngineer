@@ -189,7 +189,9 @@ voice.onEvent=function(kind,item,again)
  elseif kind=='incomplete' then jlog('radio incomplète (clip qui ne démarre pas), texte gardé : '..tostring(item.key))
  elseif kind=='expired' then jlog('radio périmée sans être dite : '..tostring(item.key))
  elseif kind=='evicted' then jlog('radio chassée de la file pleine : '..tostring(item.key))
- elseif kind=='repeat' then jlog('radio non redite (déjà entendue) : '..tostring(item.key)) end
+ elseif kind=='repeat' then jlog('radio non redite (déjà entendue) : '..tostring(item.key))
+ elseif kind=='replay' then jlog('radio reprise après coupure : '..tostring(item.key))
+ elseif kind=='stopped' then jlog(string.format('radio arrêtée en cours (%s) : %s',again=='obsolete' and 'plus valable' or 'annulée',tostring(item.key))) end
 end
 local app={active=false,cfg=cfg,run=run,link=link,voice=voice,F=F,timing=timing,spotter=spotter,engineer=engineer,emergency=emergency,fontDir=Port.fontDir(),logo=Port.appFile('icon_v2.png'),whkLogo=Port.appFile('whk_logo.png'),openURL=Port.openURL,
  oldFolder=Port.oldFolderInstalled(),has={raceVoices=Port.hasRaceVoices(appDir),setuplab=SetupLab.installed(Port.setupLabManifest()),superhud=SuperHUD.installed(Port.superhudManifest()),ailinestudio=Markers.installed(Port.aiLineStudioManifest())},superhud=SuperHUD.new(),focus=Focus.new(),spectator=Spectator.new(),version=Port.ownVersion(),updater=nil,updatePort=updatePort,updateStopped=false,voicePresent=present,voiceTotal=Catalog.fileCount({'EN'}),packs=packs,packPort=packPort,now=0,real=0,errors=errors,bridgeWhy=bridgeWhy}

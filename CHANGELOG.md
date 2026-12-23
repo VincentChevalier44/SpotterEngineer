@@ -2,6 +2,39 @@
 
 All notable changes to SpotterEngineer. Newest first. SpotterEngineer requires AdvancedIA: see [COMPATIBILITY.md](COMPATIBILITY.md).
 
+## Beta 2.3.3 — 23 December 2026
+
+### New voices
+
+- Every voice is new: original voices made offline with Qwen3-TTS (Apache 2.0), designed from a description, no real person cloned. One engineer and one spotter per language, with a British accent in English. Each call is said with its own tone (calm, urgent, motivating, disappointed).
+- French, Italian and Spanish gaps are said the way a race engineer says them, without « virgule »: « deux secondes cinq », « due secondi e cinque decimi », « dos segundos y cinco décimas ».
+- The English voices come with the app. French, German, Italian and Spanish voices come with the 1.1.0 language packs: when you use one of them, the header shows **Update …**.
+
+### Radio priorities
+
+- Race information and engineer calls (priority 3 and below) wait for a calm moment on track: 2 s after the end of each safety call, then until no car is alongside, being confirmed, coming up or within 5 m in the next lane. They no longer start in the middle of a fight, only to be cut by a side-by-side call two or three times in a row.
+- A priority 3 call valid for at least 10 s still goes 2 s before it expires, even in traffic. Calls about the nearby car (blue flag coming, place given back, backmarker, faster car behind) only wait for the end of the alert. Nothing is held during the formation lap or a rolling start.
+- An engineer priority call ("Box, box", damage) cut off by the spotter is said again up to twice (was once).
+- Camera hops: an arrival briefing still waiting for a calm moment when the camera moves on no longer uses up the next one, so the next car watched gets its briefing.
+- *"You're within a second"* and *"He's within a second behind"* are no longer cut mid-sentence when the gap hovers around one second: they stop only above 1.4 s.
+- The session journal notes the calls said again after a cut and the calls stopped while being said.
+
+### Hazards, track limits and yellow zones
+
+- Hazards ahead are no longer repeated or cut off: a car stays the target until its call ends, other hazards within 100 m on the same side count as said, and a call is corrected only once, after 0.6 s, if the side it gave becomes wrong (a spin was called ten times in 2.5 s at Spa).
+- No track-limit or rejoin calls while the AI drives your car (CSP's autopilot): it invalidates every lap, which gave false "track limits" calls.
+- A double yellow zone that turns back to single is said only after 1 s, so a flickering zone is not called again and again.
+- Stopped on track with no call yet: the first *"wait"* now says why, *"You're stopped on track, watch the traffic."*
+
+### WHK AI LineStudio 2.0
+
+- The line markers recognise WHK AI LineStudio 2.0 (folder `WHK_AILineStudio`, name "WHK AI LineStudio") as well as the former AILineStudio.
+- Content Manager track layouts with spaces in their name (such as "AE NordTouristBTGB") get the same track key as in AdvancedIA and AI LineStudio.
+
+### Icon
+
+- New app icon: the official SpotterEngineer emblem.
+
 ## Beta 2.3.2 — 21 December 2026
 
 ### Review of 20 and 21 December

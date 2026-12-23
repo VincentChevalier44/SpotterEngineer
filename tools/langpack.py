@@ -35,7 +35,7 @@ TEMPLATE_HEAD = [
     '# Optional: "one" agreed with a singular unit, said instead of the number 1 (Spanish: num.1.lapOne=una, num.1.secondOne=un).',
     '#   Units: lapOne, secondOne, placeGained, placeLost, overtakeOne. Without it, the number clip 1 is said.',
     '# Interface texts (ui.*): keep them about as short as the English, buttons and tabs are narrow.',
-    '# Radio phrases (clip.*) are written on the overlay AND read by the voice (edge-tts).',
+    '# Radio phrases (clip.*) are written on the overlay AND read by the voice.',
 ]
 
 
@@ -145,7 +145,8 @@ def voice_list(lua, code):
     last_num, last_sec, last_pos = int(cat.maxNumber), int(cat.maxTenths), int(cat.maxPosition)
     name = 'English, built in' if code == 'EN' else f'{code} language pack'
     lines = [f'# Voice clips ({name})', '',
-             f'Engineer: {cat.voices[code]}; spotter: {cat.femaleVoices[code]} (edge-tts). The spotter\'s own calls are in place;',
+             'Engineer and spotter: original voices made with Qwen3-TTS (Apache 2.0, generated offline, no real person cloned)'
+             + (', British accent' if code == 'EN' else '') + '. The spotter\'s own calls are in place;',
              'her copies of the shared calls, numbers, durations and positions are in `F/`. Radio effect, VBR MP3 24 kHz mono,',
              'named .wav: Assetto Corsa reads the content, not the extension.', '',
              '## Your own voices', '',

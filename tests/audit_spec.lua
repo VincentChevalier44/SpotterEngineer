@@ -333,7 +333,8 @@ function T.box_call_survives_two_spotter_cuts()
   Voice.step(v,clock.t)
  end
  local starts=0; for _,p in ipairs(played) do if p==box then starts=starts+1 end end
- check(starts>=3,'box call started three times (cut twice, then said): '..starts)
+ -- Beta 2.3.3 : la reprise attend le calme (2 s après chaque alerte) ; le jaune passe avant elle, coupée une fois seulement.
+ check(starts>=2,'box call cut, then said after the alerts: '..starts)
  local last=0; for i,p in ipairs(played) do if p==box then last=i end end
  check(last>0 and played[#played]~=nil and not played[#played]:find('yellow',1,true) and not played[#played]:find('incoming',1,true),'box said last: '..tostring(played[#played]))
 end

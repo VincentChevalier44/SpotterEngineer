@@ -45,7 +45,7 @@ local MIN_TRACK=U.MIN_TRACK
 function M.new()
  return {contactAt=-1e9,noneAt=-1e9,aT=nil,aK=0,bT=nil,bK=0,prevAt=nil,hit=-1,kmhPrev=0,dmgBase=nil,suspBase=nil,contact=nil,reportUntil=-1e9,blown={},spinWas=false,wrongWas=false,
   stranded=false,stopFor=0,doneFor=0,waiting=false,waits=0,guideFor=0,freeFor=0,checkAt=-1e9,traffic=false,off=false,onFor=0,
-  rejoinSaid=false,offFor=0,moved=false,yawFor=0}
+  rejoinSaid=false,offFor=0,moved=false,yawFor=0,told=false}
 end
 function M.reset(em) U.refill(em,M.new()) end
 -- Impossible de mesurer une perte de vitesse ou de confirmer une voie libre
@@ -190,7 +190,8 @@ local function puncture(em,ctx)
   if engineer(ctx,'puncture',1,{'puncture'},{ttl=8,tone='urgent'}) then em.puncture=Voice.find(ctx.voice,'puncture') end
  end
 end
--- Tête-à-queue, arrêt sur la piste, contresens : épisode guidé jusqu'à la reprise.
+-- Tête-à-queue, arrêt sur la piste, contresens : épisode guidé jusqu'à la reprise. Voiture du joueur conduite par
+-- l'IA (pilote automatique de CSP, essais du 22/12/2026) : ni guidage ni reprise, personne au volant à guider.
 local function stranded(em,ctx,me,dt)
  local F=ctx.F; local d=ctx.link.d
  local lc=Link.car(ctx.link,F.player)
@@ -198,7 +199,7 @@ local function stranded(em,ctx,me,dt)
  -- Arrêt sur la piste jugé seulement après avoir roulé au-dessus de STOP.moved km/h depuis le départ ou la sortie des
  -- stands (jamais au départ arrêté ni à une sortie lente de la voie).
  if me.pitlane or not F.started then em.moved=false elseif me.kmh>M.STOP.moved then em.moved=true end
- local running=F.started and not held and not me.pitlane and not me.finished and em.moved
+ local running=F.started and not held and not me.pitlane and not me.finished and em.moved and not me.ai
  local yaw=math.abs(tonumber(F.me.yaw) or 0)
  em.yawFor=running and yaw>M.SPIN.yaw and yaw*me.kmh/3.6>=M.SPIN.lat and em.yawFor+dt or 0
  local spin=running and (lc and lc.spin and lc.incident or em.yawFor>=M.SPIN.hold) or false
@@ -214,6 +215,7 @@ local function stranded(em,ctx,me,dt)
  if instruction and (not running or go and (em.traffic or wrong) or instruction.sense=='youWrongWay' and not wrong) then Voice.cancel(ctx.voice,GUIDE) end
  if not em.stranded and running and (spin and not em.spinWas or wrong and not em.wrongWas or em.stopFor>=M.STOP.hold) then
   em.stranded=true; em.doneFor=0; em.freeFor=0; em.waiting=em.traffic; em.waits=em.traffic and 1 or 0; em.guideFor=0
+  em.told=wrong or spin or em.traffic
   if wrong then spotter(ctx,'stranded',1,{'youWrongWay'},{ttl=4,tone='urgent'})
   elseif spin then
    if em.traffic then spotter(ctx,'stranded',1,{'spunYou'},{ttl=4,tone='urgent'}) else spotter(ctx,'stranded',2,{'spunClear'},{ttl=4,tone='calm'}) end
@@ -229,7 +231,7 @@ local function stranded(em,ctx,me,dt)
     em.freeFor=0
     if not em.wrongWas then
      Voice.cancel(ctx.voice,GUIDE)
-     spotter(ctx,'stranded',1,{'youWrongWay'},{ttl=4,tone='urgent'})
+     spotter(ctx,'stranded',1,{'youWrongWay'},{ttl=4,tone='urgent'}); em.told=true
     end
    elseif em.traffic then
     em.freeFor=0
@@ -237,7 +239,12 @@ local function stranded(em,ctx,me,dt)
     if not em.waiting and em.waits<M.STOP.waits and em.guideFor<M.STOP.guide then
      -- Audit du 14/12/2026 : sans délai de clé (celui-ci comptait depuis le « vas-y », même clé : une 2e voiture arrivée
      -- moins de 4 s après était passée sous silence) ; « attends » compté seulement s'il est entré dans la file.
-     if spotter(ctx,'stranded',1,{'waitTraffic'},{ttl=3,tone='urgent'}) then em.waiting=true; em.waits=em.waits+1 end
+     -- Arrêt resté sans annonce faute de trafic (essais du 22/12/2026 : « attends » entendu seul, sans sa raison) :
+     -- la première attente dit d'abord que le joueur est arrêté sur la piste.
+     local parts={em.told and 'waitTraffic' or 'stoppedYou'}
+     if spotter(ctx,'stranded',1,parts,{ttl=3,tone='urgent'}) then
+      em.waiting=true; em.waits=em.waits+1; em.told=true
+     end
     end
    elseif em.waiting then
     em.freeFor=em.freeFor+dt

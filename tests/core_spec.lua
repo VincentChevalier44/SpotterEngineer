@@ -40,7 +40,8 @@ function T.voice_instant_rules()
  now=3.0; Voice.step(v,now)
  Voice.say(v,{key='c',role='engineer',prio=3,clips={'c.wav'},text='c',ttl=5},now)
  Voice.step(v,now); check(port.log[4]==nil,'information keeps the short gap')
- now=3.2; Voice.step(v,now); check(port.log[4]=='c.wav','then plays')
+ now=3.2; Voice.step(v,now); check(port.log[4]==nil,'information waits for the calm after the safety call (Beta 2.3.3)')
+ now=5.0; Voice.step(v,now); check(port.log[4]=='c.wav','then plays: '..tostring(port.log[4]))
  check(v.done.a and v.done.b and not v.done.c,'heard once said to the end only')
  -- Information du spotter juste après une information : pas d'infoGap (elle n'est vraie que quelques secondes).
  local v2=Voice.new(fakePort(function() return now end))
@@ -127,8 +128,12 @@ function T.voice_cut_announcement_replayed_once()
  local function side(t,key) now=t; Voice.say(v,{key=key,role='spotter',prio=1,clips={'left.wav'},text=key,ttl=2,once=true},now); Voice.step(v,now) end
  side(0.2,'s1'); now=1.5; Voice.step(v,now); now=1.7; Voice.step(v,now)
  local plays=0; for _,p in ipairs(port.log) do if p=='plan.wav' then plays=plays+1 end end
+ -- Beta 2.3.3 : la reprise attend 2 s de calme après la fin de l'alerte (vue finie à 1,5 s).
+ check(plays==1,'replay waits for the calm after the alert: '..plays)
+ for t=1.8,4.0,0.1 do now=t; Voice.step(v,now) end
+ plays=0; for _,p in ipairs(port.log) do if p=='plan.wav' then plays=plays+1 end end
  check(plays==2,'replayed once after the first cut: '..plays)
- side(1.8,'s2'); for t=3,8,0.1 do now=t; Voice.step(v,now) end
+ side(4.1,'s2'); for t=4.2,11,0.1 do now=t; Voice.step(v,now) end
  plays=0; for _,p in ipairs(port.log) do if p=='plan.wav' then plays=plays+1 end end
  check(plays==2,'cut again: not replayed a second time: '..plays)
 end
@@ -512,7 +517,8 @@ function T.voice_opening_tone()
  now=now+0.2; Voice.step(v,now)
  Voice.say(v,{key='side',role='spotter',prio=1,clips={'left.wav'},text='left',ttl=2,once=true,chirp='tone.wav'},now)
  for t=now+0.1,now+6,0.1 do now=t; Voice.step(v,now) end
- check(table.concat(port.log,' ')=='c.wav left.wav c.wav','right after the previous one: no tone; side call (priority 1): no tone; replay chained: '..table.concat(port.log,' '))
+ -- Beta 2.3.3 : la reprise attend 2 s de calme après l'alerte, nouvelle transmission avec sa tonalité.
+ check(table.concat(port.log,' ')=='c.wav left.wav tone.wav c.wav','right after the previous one: no tone; side call (priority 1): no tone; replay after the calm: tone: '..table.concat(port.log,' '))
  -- Nouvelle transmission plus d'une seconde après : avec la tonalité ; priorité 1 seule : sans.
  port.log={}
  for t=now+0.1,now+2,0.1 do now=t; Voice.step(v,now) end

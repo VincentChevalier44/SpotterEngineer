@@ -36,6 +36,14 @@ M.TANGLE={range=700,loss=25,wait=1.2,again=30,sample=0.2}
 -- Même voiture : ni accrochage ni erreur dits dans les QUIET s qui suivent son danger (une seule transmission par
 -- incident), ni pour la voiture de la zone jaune d'AdvancedIA tant qu'elle dure.
 M.QUIET=10
+-- Annonce déjà entendue (essais du 22/12/2026 à Spa : un tête-à-queue dit dix fois en 2,5 s, son côté changeant à
+-- chaque image ; quatre voitures arrêtées annoncées tour à tour ; chaque annonce coupait la précédente). Sa voiture
+-- reste la cible tant qu'elle est un danger devant, sauf danger plus grave ou plus proche de CLUSTER m ; son côté ne la
+-- refait que s'il contredit l'ordre donné (ou si une voiture hors piste revient en piste), tenu SETTLE s, une fois par
+-- cible ; de même pour un ordre devenu faux (second obstacle, portière occupée), redit sans l'ordre. Annonce entendue
+-- jusqu'au bout : les autres dangers à moins de CLUSTER m d'elle et du même côté comptent comme dits.
+M.CLUSTER=100
+M.SETTLE=0.6
 local MIN_TRACK=U.MIN_TRACK
 function M.new() return {said={},hits={},pending={},tangleAt=-1e9,kA={},tA={},kB={},tB={}} end
 -- Nature du danger d'une voiture (clé du clip, priorité) ou nil.
@@ -114,10 +122,33 @@ function M.stop(h,ctx)
  if h.tangleCar then Voice.cancel(ctx.voice,TANGLE); h.tangleCar=nil end
  if #h.pending>0 then U.wipe(h.pending) end
 end
-local function confirm(h,target,now)
+-- Autres dangers devant à moins de CLUSTER m de la voiture index et du côté annoncé (même incident ; une voiture d'un
+-- autre côté reste à dire) : relevés au début de l'annonce et à sa fin (une file qui s'arrête derrière l'accident
+-- pendant qu'il est annoncé, essais du 22/12/2026).
+local function group(ctx,me,length,index,list,side)
+ local F=ctx.F; local d=ctx.link.d
+ local c0=F.cars[index]
+ if not (c0 and c0.valid) then return list end
+ local ahead=U.ahead(me,c0,length,F.open)
+ for i=0,F.count-1 do
+  local c=F.cars[i]
+  if i~=F.player and i~=index and c and c.valid and not c.pitlane then
+   local dist=U.ahead(me,c,length,F.open)
+   if dist>0 and math.abs(dist-ahead)<=M.CLUSTER then
+    local lc=Link.car(ctx.link,i)
+    local k=not (lc and lc.safety) and M.kind(c,lc,d) or nil
+    if k and M.where(ctx,c,lc)==side then list[#list+1]={i=i,kind=k} end
+   end
+  end
+ end
+ return list
+end
+local function confirm(h,target,ctx,me,length)
  if target.call.delivered and not target.counted then
   target.counted=true
+  local now=ctx.now
   h.said[target.i]={kind=target.kind,at=now}
+  for _,g in ipairs(group(ctx,me,length,target.i,target.group,target.where)) do h.said[g.i]={kind=g.kind,at=now} end
  end
 end
 -- Chaque image (spotter actif, réglage Dangers devant). Anticipation coupée : danger annoncé au dernier moment
@@ -130,7 +161,7 @@ function M.step(h,ctx,prox)
  local length=math.max(MIN_TRACK,F.trackLength or 0)
  local target=h.target
  if target then
-  confirm(h,target,ctx.now)
+  confirm(h,target,ctx,me,length)
   if target.call.dropped or Voice.find(ctx.voice,'hazard')~=target.call then h.target=nil; target=nil end
  end
  if h.tangleCar then
@@ -143,6 +174,8 @@ function M.step(h,ctx,prox)
  -- jamais laisser le dernier indice écraser un danger plus proche sur la piste.
  local index,kind,prio,eta,ahead,where
  local other=math.huge
+ -- Cible en cours, si elle est encore un danger devant : nature, priorité, délai, distance et côté de cette image.
+ local actKind,actPrio,actEta,actAhead,actWhere
  for i=0,F.count-1 do
   local c=F.cars[i]
   if i~=F.player and c and c.valid and not c.pitlane then
@@ -162,6 +195,7 @@ function M.step(h,ctx,prox)
      if (delay<=lead or dist<=near) and (active or not recent) then
       local w,off=M.where(ctx,c,lc)
       if off then p=2 end
+      if active then actKind,actPrio,actEta,actAhead,actWhere=k,p,delay,dist,w end
       if not index or p<prio or p==prio and (delay<eta or delay==eta and dist<ahead) then
        if prio==1 then other=math.min(other,ahead) end
        index,kind,prio,eta,ahead,where=i,k,p,delay,dist,w
@@ -173,16 +207,44 @@ function M.step(h,ctx,prox)
    end
   end
  end
+ -- Annonce déjà entendue : voir CLUSTER et SETTLE.
+ local heard=target and target.call.voiced
+ local fixing=false
+ if heard and actKind then
+  if index~=target.i and prio>=actPrio and ahead>=actAhead-M.CLUSTER then
+   other=math.min(other,ahead)
+   index,kind,prio,eta,ahead,where=target.i,actKind,actPrio,actEta,actAhead,actWhere
+  end
+  if index==target.i then
+   kind=target.kind
+   local turned=target.order and where==(target.where==LEFT and RIGHT or target.where==RIGHT and LEFT or nil)
+   local back=target.where==OFF and (where==LEFT or where==RIGHT or where==MIDDLE)
+   if where~=target.where and (turned or back) and not target.fixed then
+    if h.moveWhere~=where then h.moveWhere=where; h.moveAt=ctx.now end
+    if ctx.now-h.moveAt<M.SETTLE then where=target.where else fixing=true end
+   else
+    where=target.where; h.moveWhere=nil
+   end
+  end
+ end
  -- Pas d'ordre vers une portière occupée, un second obstacle ou une voiture
  -- à contresens dont la trajectoire reste imprévisible.
  local order=where and where[2]
  if order and (other<=ahead+30 or kind=='wrongWay' or prox and
     (where==LEFT and (prox.rawRight or prox.right) or where==RIGHT and (prox.rawLeft or prox.left))) then order=nil end
  local brief=order and eta<=M.BRIEF
- if target and (target.i~=index or target.kind~=kind or target.where~=where or target.order and not order
+ local lost=target and target.order and not order
+ if lost and heard and index==target.i then
+  if target.fixed then lost=false
+  else
+   h.lostAt=h.lostAt or ctx.now
+   if ctx.now-h.lostAt<M.SETTLE then lost=false else fixing=true end
+  end
+ else h.lostAt=nil end
+ if target and (target.i~=index or target.kind~=kind or target.where~=where or lost
    or not target.brief and brief and not target.call.voiced) then
   Voice.cancel(ctx.voice,HAZARD)
-  confirm(h,target,ctx.now)
+  confirm(h,target,ctx,me,length)
   h.target=nil
  end
  if index and not h.target then
@@ -190,7 +252,9 @@ function M.step(h,ctx,prox)
   if brief then parts={order,kind,where[1]}
   elseif where[1] then parts[2]=where[1]; parts[3]=order end
   if say(ctx,'hazard',prio,parts,{ttl=math.min(3,eta),tone='urgent',once=brief or false}) then
-   h.target={i=index,kind=kind,where=where,order=order,brief=brief,call=Voice.find(ctx.voice,'hazard')}
+   h.moveWhere=nil; h.lostAt=nil
+   h.target={i=index,kind=kind,where=where,order=order,brief=brief,call=Voice.find(ctx.voice,'hazard'),fixed=fixing,
+    group=group(ctx,me,length,index,{},where)}
    if ctx.journal then
     local c=F.cars[index]
     ctx.journal(string.format('danger devant : %s %s, à %.0f m (%.1f s), %.0f km/h',c.name or '?',kind,ahead,eta,c.kmh))
